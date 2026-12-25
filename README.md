@@ -1,48 +1,43 @@
-# Burnish
+# ![Burnish icon](docs/brand/readme.svg) Burnish
 
-Burnish runs offline code checks on macOS. The desktop and bundled CLI share profiles, a project
-queue, diagnostic history and exclusions. Burnish does not install tools or apply fixes.
+**Check your changes before you commit.** Run stricter checks without editing your project’s
+settings.
 
-## First check
+[Download for Apple Silicon](https://github.com/Joynik/Burnish/releases/latest) ·
+[Guide](docs/GUIDE.md) · [CLI](docs/CLI.md)
 
-1. Install the tools you want to run. Use only trusted tools and projects.
-2. Open Burnish and add a project. Check the detected languages in Projects.
-3. Select a level. Use the information button to inspect the planned steps.
-4. Run the check. Review individual findings or compare with a previous run.
+## What changed?
 
-| Language | Light | Standard | Strict |
-| --- | --- | --- | --- |
-| Python | Basic Ruff rules | Ruff and ty | More Ruff rules and stricter ty |
-| Rust | Cargo check | Cargo check and Clippy | Adds Clippy pedantic |
-| JavaScript and TypeScript | Bun lint errors | Bun lint with warnings | Adds Bun format check |
+A stricter linter can flag hundreds of issues in an existing project. Burnish lets you save a
+baseline, check your changes and see which problems you introduced or fixed.
 
-Choose a single language when a project uses multiple toolchains. Set the working directory in a
-preset for nested manifests. Cargo requires a current lockfile and locally available dependencies.
-Bun and Cargo can read project settings. Review [isolation limits](docs/ISOLATION.md) before use.
+- **Choose the scope.** Check a whole project, changed files or just what you staged.
+- **Set the bar.** Pick Light, Standard or Strict. Browse rules and build your own profiles.
+- **Review the results.** Filter by tool or severity and see new and resolved findings.
+- **Work with a coding agent.** Use the same profiles from the bundled CLI with compact or JSON
+  output.
 
-## Local data
+Burnish runs locally on macOS. It uses tools you already have, such as Ruff, ty and Clippy. It does
+not install checkers or apply fixes.
 
-Burnish stores its settings, logs, database and caches under `~/.config/.burnish` by default. The
-database includes raw tool output. It can contain source fragments and private paths. Do not publish
-it. The optional manual Git workflow uses a dedicated trusted repository and includes only level
-mappings, global profiles and presets in `burnish.toml`. Review the file before sending.
+## Install
 
-## Build on macOS
+On an Apple Silicon Mac with [Homebrew](https://brew.sh), run
 
-Use Rust, Apple command line tools, Bun and mise. Install frontend dependencies with
-`bun install --frozen-lockfile`. Run `mise run app:build`. The local bundle is
-`src-tauri/target/release/bundle/macos/Burnish.app`. Run `mise run test` from a terminal that can
-start sandbox-exec. Integration tests require Ruff, ty, Bun and a rustup toolchain with Clippy.
+```sh
+brew install --cask joynik/tap/burnish
+```
 
-## Guides
+The app is ad hoc signed and not notarized by Apple. The cask removes the quarantine flag from
+Burnish.app. Use it only if you trust this publisher.
 
-- [CLI and exit codes](docs/CLI.md)
-- [Custom tools](docs/TOOLS.md)
-- [Parser templates](docs/PARSERS.md)
-- [Offline catalogs](docs/CATALOGS.md)
+Prefer a manual install? [Download the DMG](https://github.com/Joynik/Burnish/releases/latest) and
+drag Burnish to Applications.
 
-## Move history
+## Your first check
 
-Use Settings → Paths → Database. Choose a folder without an existing `runs.sqlite`. Finish all
-checks before confirming. Burnish verifies the new copy before switching and keeps the original. If
-an external database is unavailable, reconnect the volume. Burnish will not create a replacement.
+1. Open **Projects** and add your project folder.
+2. In **Check**, select the languages and a level.
+3. Run the check. Review the findings and save a baseline for your next run.
+
+[Tool setup](docs/TOOLS.md) · [Isolation limits](docs/ISOLATION.md) · [Release notes](CHANGELOG.md)
