@@ -4,6 +4,8 @@
 
 ### Added
 
+- Give Burnish a new app icon. Show tool discovery results, explain storage paths and group catalog
+  rules by topic. Highlight the current preset and Skill installation scope.
 - Select multiple languages per check and restrict Bun to TypeScript or JavaScript files.
 - Group launch options, simplify result filters and show relative storage usage. Add keyboard
   confirmation dialogs, contextual help and named accent swatches in both themes.

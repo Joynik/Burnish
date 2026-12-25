@@ -8,6 +8,7 @@ import { Switch } from "./components/ui/switch";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row } from "./fields";
 import { api, type Preset, type Translate } from "./model";
+import { topicNames, topics } from "./topics";
 type Rule = { code: string; group: string; en: string; ru?: string; url: string; preview: boolean };
 type Diff = {
     issuer: string;
@@ -33,6 +34,7 @@ export function Catalog({
 }) {
     const [pack, load] = useState<Pack>(),
         [q, search] = useState(""),
+        [topic, setTopic] = useState(0),
         [group, select] = useState(""),
         [state, setState] = useState(0),
         [page, move] = useState(0),
@@ -58,6 +60,22 @@ export function Catalog({
         () => [all, ...new Set(pack?.rules.map((r) => r.group))],
         [pack, all],
     );
+    const names = React.useMemo(() => topicNames(t), [t]);
+    const tagged = React.useMemo(
+        () => pack?.rules.map((rule) => ({ rule, ids: topics(rule) })) ?? [],
+        [pack],
+    );
+    const byTopic = React.useMemo(
+        () =>
+            tagged
+                .filter((entry) => !topic || entry.ids.includes(topic))
+                .map((entry) => entry.rule),
+        [tagged, topic],
+    );
+    const chooseTopic = useEvent((v: string) => {
+        setTopic(names.indexOf(v));
+        move(0);
+    });
     const filters = React.useMemo(
         () => [
             t("All rules", "Все правила"),
@@ -80,7 +98,7 @@ export function Catalog({
                 x === r.group,
         ) && !p.ignore.includes(r.code);
     const filtered =
-        pack?.rules.filter(
+        byTopic.filter(
             (r) =>
                 (!group || r.group === group) &&
                 (!state || (state === 3 ? r.preview : enabled(r) === (state === 1))) &&
@@ -122,6 +140,7 @@ export function Catalog({
                 show(undefined);
                 move(0);
                 select("");
+                setTopic(0);
             } catch (e) {
                 fail(String(e));
             }
@@ -166,21 +185,43 @@ export function Catalog({
                             t("Catalog", "Каталог") + " " + pack.version + " · " + filtered.length
                         }
                     />
-                    <div className="line">
+                    <div className="catalog-search">
                         <Input
+                            aria-label={t("Search rules", "Поиск правил")}
                             value={q}
                             placeholder={t("Search rules", "Поиск правил")}
                             onChange={updateSearch}
                         />
-                        <Pick
-                            label={filters[0]}
-                            items={filters}
-                            value={filters[state]}
-                            set={filterState}
-                        />
-                        <Pick label={all} items={groups} value={group || all} set={pick} />
+                        <div className="catalog-filters">
+                            <div className="field">
+                                <small>{t("Topic", "Тема")}</small>
+                                <Pick
+                                    label={t("Topic", "Тема")}
+                                    items={names}
+                                    value={names[topic]}
+                                    set={chooseTopic}
+                                />
+                            </div>
+                            <div className="field">
+                                <small>{t("Selection", "Отбор")}</small>
+                                <Pick
+                                    label={filters[0]}
+                                    items={filters}
+                                    value={filters[state]}
+                                    set={filterState}
+                                />
+                            </div>
+                            <div className="field">
+                                <small>
+                                    {tool === "ty"
+                                        ? t("Default severity", "Уровень по умолчанию")
+                                        : t("Tool group", "Группа инструмента")}
+                                </small>
+                                <Pick label={all} items={groups} value={group || all} set={pick} />
+                            </div>
+                        </div>
                     </div>
-                    {group && !p.project_mode && (
+                    {(!!group || !!topic) && filtered.length > 0 && !p.project_mode && (
                         <div className="line">
                             <Button variant="outline" onClick={batch(true)}>
                                 {t("Select filtered rules", "Выбрать отфильтрованные правила")}
@@ -189,6 +230,11 @@ export function Catalog({
                                 {t("Ignore filtered rules", "Исключить отфильтрованные правила")}
                             </Button>
                         </div>
+                    )}
+                    {!filtered.length && (
+                        <small className="empty">
+                            {t("No matching rules", "Нет подходящих правил")}
+                        </small>
                     )}
                     {filtered.slice(page * 30, page * 30 + 30).map((r) => (
                         <Row

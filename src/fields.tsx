@@ -89,11 +89,13 @@ export function Seg({
 }
 
 export function ConfirmAction({
+    icon,
     label,
     message,
     t,
     action,
 }: {
+    icon?: ReactNode;
     label: string;
     message: string;
     t: import("./model").Translate;
@@ -102,7 +104,9 @@ export function ConfirmAction({
     return (
         <AlertDialog.Root>
             <AlertDialog.Trigger asChild>
-                <Button variant="outline">{label}</Button>
+                <Button variant="outline" aria-label={label} title={label}>
+                    {icon ?? label}
+                </Button>
             </AlertDialog.Trigger>
             <AlertDialog.Portal>
                 <AlertDialog.Overlay className="shade" />
@@ -137,5 +141,25 @@ export function Help({ text }: { text: string }) {
                 </Tooltip.Portal>
             </Tooltip.Root>
         </Tooltip.Provider>
+    );
+}
+
+export function Selection({
+    title,
+    hint,
+    children,
+}: {
+    title: string;
+    hint: string;
+    children: ReactNode;
+}) {
+    return (
+        <section className="selection">
+            <div>
+                <b>{title}</b>
+                <small>{hint}</small>
+            </div>
+            {children}
+        </section>
     );
 }

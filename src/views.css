@@ -117,15 +117,6 @@ aside [data-slot="button"] {
     flex-wrap: wrap;
     font-size: 13px;
 }
-.options:has(details[open]) {
-    align-items: start;
-}
-.options details[open] {
-    flex-basis: 100%;
-}
-.options details[open] .line {
-    margin-top: 12px;
-}
 .doctor label {
     cursor: pointer;
 }

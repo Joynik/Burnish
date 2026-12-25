@@ -71,6 +71,10 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             )?))
         }
         "locations" => {
+            let mut settings = settings;
+            if !data.is_null() {
+                settings.paths = serde_json::from_value(data)?;
+            }
             let mut result = json!({"root":root,"tools":{}});
             for name in [
                 "ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise",

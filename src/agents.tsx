@@ -2,7 +2,7 @@ import * as React from "react";
 import { useEffect, useState } from "react";
 
 import { Button } from "./components/ui/button";
-import { Pick, Row } from "./fields";
+import { Pick, Row, Selection } from "./fields";
 import { label } from "./labels";
 import { api, type Settings, type Translate } from "./model";
 export function Jobs({ t }: { t: Translate }) {
@@ -72,12 +72,20 @@ export function Agents({ s, t }: { s: Settings; t: Translate }) {
     }
     return (
         <>
-            <Pick
-                label={t("Scope", "Область")}
-                value={scope || global}
-                items={items}
-                set={choose}
-            />
+            <Selection
+                title={t("Skill installation", "Установка Skill")}
+                hint={t(
+                    "Choose where agents can use the Skill. The CLI link is always global.",
+                    "Выберите, где агентам доступен Skill. Ссылка на CLI всегда общая.",
+                )}
+            >
+                <Pick
+                    label={t("Scope", "Область")}
+                    value={scope || global}
+                    items={items}
+                    set={choose}
+                />
+            </Selection>
             {["cli", "agents", "claude"].map((kind, i) => (
                 <Row
                     key={kind}

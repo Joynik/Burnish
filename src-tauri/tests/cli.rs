@@ -363,3 +363,28 @@ fn rustfmt_template_uses_installed_toolchain_with_private_home() {
         assert_eq!(fs::read_to_string(root.join("lib.rs")).unwrap(), source);
     }
 }
+
+#[test]
+fn python_and_typescript_leave_javascript_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("app");
+    fs::create_dir(&project).unwrap();
+    for (name, body) in [
+        ("app.py", "print(missing)\n"),
+        ("web.ts", "debugger;"),
+        ("other.js", "debugger;"),
+    ] {
+        fs::write(project.join(name), body).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", tmp.path().join("home"))
+        .arg("check")
+        .arg(project)
+        .args(["--lang", "python,typescript", "--format", "json"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("web.ts") && text.contains("app.py"), "{text}");
+    assert!(!text.contains("other.js"), "{text}");
+}

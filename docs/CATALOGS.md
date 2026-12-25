@@ -9,6 +9,14 @@ Use Tools → Presets to search by code, summary or group. Preview rules require
 toggle. Catalogs include Russian summaries for all 164 ty rules, 980 Ruff rules and 841 Clippy
 rules. Open the information control for the original explanation and documentation link.
 
+## Filter rules
+
+Use Topic for a cross-tool category, Selection for rule state, and the last list for the tool's own
+group or ty severity. Filters combine with the search field. Topics use a local keyword mapping over
+the rule code, English text and upstream group. They can overlap. For example, F401 belongs to both
+imports and unused code. Unmatched rules remain under Other. Changing the interface language does
+not change the matches.
+
 ## Offline updates
 
 1. Verify the publisher's public key through a trusted channel. Place its PEM file in

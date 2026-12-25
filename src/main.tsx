@@ -1,4 +1,14 @@
-import { Boxes, Folder, Info, Play, Plus, ScanLine, Settings2 } from "lucide-react";
+import {
+    ArrowUpRight,
+    Boxes,
+    Folder,
+    Info,
+    Play,
+    Plus,
+    ScanLine,
+    Settings2,
+    Trash2,
+} from "lucide-react";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,12 +24,15 @@ import { api, levels, pick, type Run, type Save, type Settings, translator } fro
 import { Preferences, Tools } from "./pages";
 import { accent, colors } from "./palette";
 import { Results } from "./results";
+import { LanguageScope } from "./scope";
+const noLanguages: string[] = [];
+const removeIcon = <Trash2 />;
 function App({ initial }: { initial: Settings }) {
     const [s, update] = useState(initial),
         [page, go] = useState(0),
         [project, choose] = useState(Object.keys(s.projects)[0] ?? ""),
         [level, setLevel] = useState("standard"),
-        [lang, language] = useState(""),
+        [lang, language] = useState<string[]>([]),
         [doctor, toggle] = useState(true),
         [busy, pending] = useState(false),
         [error, fail] = useState(""),
@@ -60,7 +73,7 @@ function App({ initial }: { initial: Settings }) {
         choose(path);
         scope("");
         chooseProfile("");
-        language("");
+        language([]);
         show(undefined);
         go(0);
     }
@@ -91,7 +104,7 @@ function App({ initial }: { initial: Settings }) {
             const req = {
                 level,
                 project,
-                lang: lang || null,
+                lang: profile && profile !== "—" ? null : lang.join(",") || null,
                 no_doctor: !doctor,
                 path: target
                     ? target
@@ -134,11 +147,6 @@ function App({ initial }: { initial: Settings }) {
             {t("Add project", "Добавить проект")}
         </Button>
     );
-    const all = t("All languages", "Все языки");
-    const scopeOptions = scopeLabels(all, s.projects[project]?.languages);
-    const changeScope = useEvent((v: string) => {
-        return language(v === all ? "" : v);
-    });
     const showPlan = useEvent(() => {
         return check(true);
     });
@@ -233,11 +241,12 @@ function App({ initial }: { initial: Settings }) {
                                         <small title={project}>{project}</small>
                                     </div>
                                     <div className="line">
-                                        <Pick
-                                            label={all}
-                                            items={scopeOptions}
-                                            value={lang || all}
-                                            set={changeScope}
+                                        <LanguageScope
+                                            value={lang}
+                                            set={language}
+                                            detected={s.projects[project]?.languages ?? noLanguages}
+                                            t={t}
+                                            explicit={!!profile && profile !== "—"}
                                         />
                                         <Pick
                                             label={t("Level", "Уровень")}
@@ -290,21 +299,32 @@ function App({ initial }: { initial: Settings }) {
                                                 "Пути и выбор профиля",
                                             )}
                                         </summary>
-                                        <div className="line">
-                                            <Input
-                                                placeholder={t(
-                                                    "Paths separated by commas",
-                                                    "Пути через запятую",
-                                                )}
-                                                value={target}
-                                                onChange={editTarget}
-                                            />
-                                            <Pick
-                                                label={t("Explicit profile", "Явный профиль")}
-                                                items={profileList}
-                                                value={profile || "—"}
-                                                set={chooseProfile}
-                                            />
+                                        <div className="target-fields">
+                                            <div className="field">
+                                                <label htmlFor="targets">
+                                                    {t("Files or folders", "Файлы или папки")}
+                                                </label>
+                                                <Input
+                                                    id="targets"
+                                                    placeholder={t(
+                                                        "Paths separated by commas",
+                                                        "Пути через запятую",
+                                                    )}
+                                                    value={target}
+                                                    onChange={editTarget}
+                                                />
+                                            </div>
+                                            <div className="field">
+                                                <small>
+                                                    {t("Override profile", "Заменить профиль")}
+                                                </small>
+                                                <Pick
+                                                    label={t("Explicit profile", "Явный профиль")}
+                                                    items={profileList}
+                                                    value={profile || "—"}
+                                                    set={chooseProfile}
+                                                />
+                                            </div>
                                         </div>
                                     </details>
                                 </div>
@@ -351,11 +371,13 @@ function App({ initial }: { initial: Settings }) {
                                         hint={p + " · " + s.projects[p].languages.join(", ")}
                                     >
                                         <Button variant="outline" onClick={openProject(p)}>
+                                            <ArrowUpRight />
                                             {t("Open", "Открыть")}
                                         </Button>
                                         {!busy && (
                                             <ConfirmAction
                                                 t={t}
+                                                icon={removeIcon}
                                                 action={removeProject(p)}
                                                 label={t("Remove from list", "Убрать из списка")}
                                                 message={t(
@@ -404,7 +426,3 @@ const root = createRoot(document.getElementById("root")!);
 api<Settings>("load")
     .then((initial) => root.render(<App initial={initial} />))
     .catch((e) => root.render(<pre>{String(e)}</pre>));
-
-function scopeLabels(all: string, labels: string[] = []) {
-    return [all, ...labels];
-}

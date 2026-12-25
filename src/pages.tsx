@@ -1,6 +1,7 @@
 import {
     Check,
     Folder,
+    FolderOpen,
     GitBranch,
     HardDrive,
     History,
@@ -24,8 +25,9 @@ import { Switch } from "./components/ui/switch";
 import { Factory, Retention, StepEditor } from "./controls";
 import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
-import { ConfirmAction, Help, Pick, Row, Seg } from "./fields";
+import { ConfirmAction, Help, Pick, Row, Seg, Selection } from "./fields";
 import { label } from "./labels";
+import { FolderSetting, ToolLocations, useLocations } from "./locations";
 import { api, pick, type Run, type Save, type Settings, type Translate } from "./model";
 import { Repository } from "./repository";
 import { Variables } from "./variables";
@@ -93,10 +95,6 @@ export function Tools({ s, t, save }: Props) {
     const enablePreview = useEvent((preview: boolean) => {
         return change({ preview });
     });
-    function changePath(tool: string) {
-        return (e: React.FocusEvent<HTMLInputElement>) =>
-            save({ paths: { ...s.paths, [tool]: e.target.value } });
-    }
     const tool = name.split("-")[0];
     function assignProfile(k: string) {
         return (x: string) => {
@@ -117,34 +115,23 @@ export function Tools({ s, t, save }: Props) {
         <Panel icons={toolIcons} items={toolPages}>
             {(j) => {
                 return j === 0 ? (
-                    <>
-                        <p className="description">
-                            {t(
-                                "Leave a path empty to detect the executable automatically. Use an absolute path to select a specific version.",
-                                "Оставьте поле пустым для автоматического поиска. Чтобы выбрать конкретную версию, укажите полный путь к файлу.",
-                            )}
-                        </p>
-                        {["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise"].map(
-                            (k) => (
-                                <Row key={k} title={k}>
-                                    <Input
-                                        aria-label={k}
-                                        placeholder={t("Auto", "Автоматически")}
-                                        defaultValue={s.paths[k] ?? ""}
-                                        onBlur={changePath(k)}
-                                    />
-                                </Row>
-                            ),
-                        )}
-                    </>
+                    <ToolLocations {...{ s, t, save }} />
                 ) : j === 1 ? (
                     <>
-                        <Pick
-                            label={t("Preset", "Пресет")}
-                            items={Object.keys(s.presets)}
-                            value={name}
-                            set={select}
-                        />
+                        <Selection
+                            title={t("Editing preset", "Редактируемый пресет")}
+                            hint={t(
+                                "Changes apply to every profile using this preset.",
+                                "Изменения затронут все профили с этим пресетом.",
+                            )}
+                        >
+                            <Pick
+                                label={t("Preset", "Пресет")}
+                                items={Object.keys(s.presets)}
+                                value={name}
+                                set={select}
+                            />
+                        </Selection>
                         <StepEditor key={name} {...{ s, t, save, name, select }} />
                         <Row
                             title={
@@ -358,11 +345,7 @@ export function Preferences({
     const switchTheme = useEvent((i: number) => {
         return save({ dark: !!i });
     });
-    function changeDirectory(k: "cache" | "database" | "temporary") {
-        return (e: React.FocusEvent<HTMLInputElement>) => {
-            return save({ [k]: e.target.value });
-        };
-    }
+    const { locations, error: locationError } = useLocations(s.paths);
     function changeAccent(color: number) {
         return () => {
             return save({ color });
@@ -413,29 +396,14 @@ export function Preferences({
                 ) : j === 3 ? (
                     <>
                         <Variables t={t} values={s.variables} change={variablesChanged} />
-                        {(["cache", "database", "temporary"] as const).map((k, i) => {
-                            if (k === "database") {
-                                return <DatabasePath key={k} s={s} t={t} save={save} />;
-                            }
-                            return (
-                                <Row
-                                    key={k}
-                                    title={
-                                        [
-                                            t("Cache", "Кеш"),
-                                            t("Database", "База данных"),
-                                            t("Temporary files", "Временные файлы"),
-                                        ][i]
-                                    }
-                                >
-                                    <Input
-                                        defaultValue={s[k]}
-                                        placeholder={t("Default", "По умолчанию")}
-                                        onBlur={changeDirectory(k)}
-                                    />
-                                </Row>
-                            );
-                        })}
+                        {locationError && <pre role="alert">{locationError}</pre>}
+                        <FolderSetting {...{ s, t, save }} root={locations?.root} kind="cache" />
+                        <DatabasePath {...{ s, t, save }} root={locations?.root} />
+                        <FolderSetting
+                            {...{ s, t, save }}
+                            root={locations?.root}
+                            kind="temporary"
+                        />
                     </>
                 ) : (
                     <>
@@ -452,7 +420,7 @@ function colorStyle(background: string) {
     return { background };
 }
 
-function DatabasePath({ s, save, t }: Props) {
+function DatabasePath({ s, save, t, root }: Props & { root?: string }) {
     const [target, choose] = useState(""),
         [error, fail] = useState("");
     const select = useEvent(async () => {
@@ -475,14 +443,22 @@ function DatabasePath({ s, save, t }: Props) {
     });
     return (
         <>
-            <Row
-                title={t("Database", "База данных")}
-                hint={s.database || "~/.config/.burnish/database"}
-            >
-                <Button variant="outline" onClick={select}>
-                    {t("Choose new folder", "Выбрать новую папку")}
-                </Button>
-            </Row>
+            <section className="folder-setting">
+                <b>{t("History database folder", "Папка базы данных проверок")}</b>
+                <small>
+                    {t(
+                        "Contains saved runs and comparisons. Changing folders copies the database.",
+                        "Здесь хранятся результаты и сравнения. При смене папки Burnish скопирует базу.",
+                    )}
+                </small>
+                <div className="folder-path">
+                    <code>{s.database || (root ? root + "/database" : "…")}</code>
+                    <Button variant="outline" onClick={select}>
+                        <FolderOpen />
+                        {t("Choose folder", "Выбрать папку")}
+                    </Button>
+                </div>
+            </section>
             {target && (
                 <Row
                     title={target}

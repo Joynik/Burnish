@@ -1,3 +1,4 @@
+import { Braces, Plus } from "lucide-react";
 import * as React from "react";
 import { useState } from "react";
 
@@ -55,33 +56,66 @@ export function Variables({
         };
     }
     return (
-        <details>
-            <summary>{t("Command variables", "Переменные команды")}</summary>
-            <small>
-                {t(
-                    "Use {name} in arguments or config text. Tool values override project values, then global defaults. Keep secrets out.",
-                    "Используйте {name} в аргументах и настройках. Значение инструмента имеет приоритет над проектным, проектное — над общим. Не вводите секреты.",
-                )}
-            </small>
-            {Object.entries(values).map(([k, v]) => (
-                <Row key={k} title={"{" + k + "}"} hint={v}>
-                    <Button variant="outline" onClick={load(k)}>
-                        {t("Edit", "Изменить")}
+        <details className="variables">
+            <summary>
+                <Braces />
+                {t("Command variables", "Переменные команды")}
+                <span className="count">{Object.keys(values).length}</span>
+            </summary>
+            <div className="variable-body">
+                <small>
+                    {t(
+                        "Use {name} in arguments or config text. Tool values override project values, then global defaults. Keep secrets out.",
+                        "Используйте {name} в аргументах и настройках. Значение инструмента имеет приоритет над проектным, проектное — над общим. Не вводите секреты.",
+                    )}
+                </small>
+                <div className="example">
+                    <small>{t("Example", "Пример")}</small>
+                    <code>{"{src} → ./src"}</code>
+                </div>
+                {Object.entries(values).map(([k, v]) => (
+                    <Row key={k} title={"{" + k + "}"} hint={v}>
+                        <Button variant="outline" onClick={load(k)}>
+                            {t("Edit", "Изменить")}
+                        </Button>
+                        <Button variant="outline" onClick={remove(k)}>
+                            {t("Remove", "Удалить")}
+                        </Button>
+                    </Row>
+                ))}
+                <div className="line">
+                    <div className="field">
+                        <small>{t("Name", "Имя")}</small>
+                        <Input
+                            aria-label={t("Name", "Имя")}
+                            value={key}
+                            onChange={nameChanged}
+                            placeholder="src"
+                        />
+                    </div>
+                    <div className="field">
+                        <small>{t("Value", "Значение")}</small>
+                        <Input
+                            aria-label={t("Value", "Значение")}
+                            value={value}
+                            onChange={valueChanged}
+                            placeholder="./src"
+                        />
+                    </div>
+                    <Button
+                        disabled={!/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key) || reserved.has(key)}
+                        onClick={add}
+                    >
+                        {Object.hasOwn(values, key) ? (
+                            t("Save", "Сохранить")
+                        ) : (
+                            <>
+                                <Plus />
+                                {t("Add", "Добавить")}
+                            </>
+                        )}
                     </Button>
-                    <Button variant="outline" onClick={remove(k)}>
-                        {t("Remove", "Удалить")}
-                    </Button>
-                </Row>
-            ))}
-            <div className="line">
-                <Input value={key} onChange={nameChanged} placeholder={t("Name", "Имя")} />
-                <Input value={value} onChange={valueChanged} placeholder={t("Value", "Значение")} />
-                <Button
-                    disabled={!/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key) || reserved.has(key)}
-                    onClick={add}
-                >
-                    {t("Save", "Сохранить")}
-                </Button>
+                </div>
             </div>
         </details>
     );
