@@ -122,6 +122,22 @@ impl Default for Settings {
                     .unwrap()
                     .push(format!("ty-{level}"));
             }
+            let js = format!("javascript-{level}");
+            let mut js_steps = vec![format!("bunlint-{level}")];
+            if level == "strict" {
+                js_steps.push(format!("bunfmt-{level}"));
+            }
+            for step in &js_steps {
+                s.presets.insert(
+                    step.clone(),
+                    Preset {
+                        project_mode: true,
+                        ..Default::default()
+                    },
+                );
+            }
+            s.profiles.insert(js.clone(), js_steps);
+            s.levels.insert(js.clone(), js);
             let rust = format!("rust-{level}");
             let mut steps = vec![format!("cargo-{level}")];
             if level != "light" {

@@ -110,15 +110,20 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
                         <Pick label={k} items={list} value={p.levels[k] ?? "—"} set={mapping(k)} />
                     </Row>
                 ))}
-            {["ruff", "ty", "cargo", "clippy", ...Object.keys(s.tools)].map((k) => (
-                <Row key={k} title={k}>
-                    <Input
-                        placeholder={t("Trusted executable path", "Путь к доверенной программе")}
-                        defaultValue={p.paths[k] ?? ""}
-                        onBlur={changePath(k)}
-                    />
-                </Row>
-            ))}
+            {["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", ...Object.keys(s.tools)].map(
+                (k) => (
+                    <Row key={k} title={k}>
+                        <Input
+                            placeholder={t(
+                                "Trusted executable path",
+                                "Путь к доверенной программе",
+                            )}
+                            defaultValue={p.paths[k] ?? ""}
+                            onBlur={changePath(k)}
+                        />
+                    </Row>
+                ),
+            )}
         </details>
     );
 }

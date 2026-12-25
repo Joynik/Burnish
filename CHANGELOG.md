@@ -14,3 +14,4 @@
 - Queue checks per project, cancel jobs and install optional CLI and Skill links.
 - Start from tool templates and review portable settings before manual Git synchronization.
 - Inspect per-project overrides, inherit rule sets and limit external caches and history.
+- Run Bun lint and formatting checks, reuse cached Cargo dependencies and report CLI errors as JSON.

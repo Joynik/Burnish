@@ -134,7 +134,6 @@ pub fn run(
     };
     match parsed {
         Ok((mut rows, bad)) => {
-            let diagnosed = !rows.is_empty();
             if !ty {
                 for f in &mut rows {
                     if let Ok(path) = step.directory.join(&f.file).strip_prefix(project) {
@@ -147,7 +146,9 @@ pub fn run(
             }
             r.status = if bad > 0 {
                 "partial"
-            } else if !out.status.success() && !diagnosed {
+            } else if !out.status.success()
+                && (rows.is_empty() || (!ty && !rows.iter().any(|f| f.severity == "error")))
+            {
                 "failed"
             } else if !rows.is_empty() {
                 "findings"

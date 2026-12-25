@@ -229,7 +229,22 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code.into(),
         Err(e) => {
-            eprintln!("burnish: {e:#}");
+            let cli = Cli::parse();
+            let json = match &cli.command {
+                Action::Check(input) | Action::Explain(input) | Action::Doctor(input) => {
+                    matches!(input.output.format, Format::Json)
+                }
+                Action::Results { output, .. } => matches!(output.format, Format::Json),
+                _ => false,
+            };
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"status":2,"error":format!("{e:#}")})
+                );
+            } else {
+                eprintln!("burnish: {e:#}");
+            }
             2.into()
         }
     }

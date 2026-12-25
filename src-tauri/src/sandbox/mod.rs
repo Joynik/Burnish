@@ -124,6 +124,24 @@ fn run_with(
         .parent()
         .filter(|p| p.join("rustc").is_file() && p.join("cargo").is_file())
     {
+        #[cfg(target_os = "macos")]
+        {
+            // Keep Cargo locks local. Only the already cached dependency trees are shared.
+            let cargo_home = work.join("cargo-home");
+            fs::create_dir(&cargo_home)?;
+            let source = std::env::var_os("CARGO_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|p| Path::new(&p).join(".cargo")));
+            if let Some(root) = source.filter(|r| r.is_absolute()) {
+                for item in ["registry", "git"] {
+                    let from = root.join(item);
+                    if from.is_dir() {
+                        std::os::unix::fs::symlink(from, cargo_home.join(item))?;
+                    }
+                }
+            }
+            command.env("CARGO_HOME", cargo_home);
+        }
         command
             .env(
                 "PATH",
@@ -158,6 +176,12 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
     let mut poll = start;
     let status = loop {
         if let Some(status) = child.try_wait()? {
+            // A successful launcher may still have children holding cache files.
+            #[cfg(unix)]
+            let _ = nix::sys::signal::killpg(
+                nix::unistd::Pid::from_raw(child.id() as i32),
+                nix::sys::signal::Signal::SIGKILL,
+            );
             break status;
         }
         let cancelled = if poll.elapsed() >= Duration::from_millis(200) {

@@ -20,6 +20,8 @@ pub struct Request {
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Step {
+    #[serde(default)]
+    pub revision: String,
     pub tool: String,
     pub executable: PathBuf,
     pub source: String,
@@ -120,7 +122,11 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                     s.tools
                         .get(tool)
                         .and_then(|v| v["executable"].as_str())
-                        .unwrap_or(tool),
+                        .unwrap_or(if matches!(tool, "bunlint" | "bunfmt") {
+                            "bun"
+                        } else {
+                            tool
+                        }),
                     "discovery",
                 )
             };
@@ -129,7 +135,20 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
             } else {
                 engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path))
             };
+            // Compare only runs with matching executables and effective custom definitions.
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut revision = DefaultHasher::new();
+            if let Ok(m) = executable.metadata() {
+                m.len().hash(&mut revision);
+                m.modified().ok().hash(&mut revision);
+            }
+            if let Some(definition) = s.tools.get(tool) {
+                definition.to_string().hash(&mut revision);
+                s.variables.hash(&mut revision);
+                local.variables.hash(&mut revision);
+            }
             out.push(Step {
+                revision: format!("{:016x}", revision.finish()),
                 tool: tool.to_owned(),
                 executable,
                 source: source.into(),

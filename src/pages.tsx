@@ -88,7 +88,7 @@ export function Tools({ s, t, save }: Props) {
         <Panel items={toolPages}>
             {(j) => {
                 return j === 0 ? (
-                    ["ruff", "ty", "cargo", "clippy"].map((k) => (
+                    ["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt"].map((k) => (
                         <Row key={k} title={k}>
                             <Input
                                 aria-label={k}
@@ -120,7 +120,7 @@ export function Tools({ s, t, save }: Props) {
                                     title={i ? t("Ignore", "Исключить") : t("Rules", "Правила")}
                                 >
                                     <Input
-                                        key={name + k}
+                                        key={name + k + p[k].join(",")}
                                         defaultValue={p[k].join(", ")}
                                         onBlur={changeRules(k)}
                                     />

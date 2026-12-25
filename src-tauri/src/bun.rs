@@ -1,0 +1,112 @@
+//! Read-only Bun commands. Project configuration can affect both checks.
+use crate::{diagnostics::Finding, engine::Report, plan::Step, sandbox};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use std::path::Path;
+
+#[derive(Deserialize)]
+struct File {
+    #[serde(rename = "filePath")]
+    path: String,
+    messages: Vec<Message>,
+}
+#[derive(Deserialize)]
+struct Message {
+    #[serde(rename = "ruleId")]
+    rule: Option<String>,
+    severity: u8,
+    message: String,
+    line: Option<u64>,
+    column: Option<u64>,
+}
+pub fn run(
+    step: &Step,
+    work: &Path,
+    root: &Path,
+    targets: &[String],
+    cache: &Path,
+) -> Result<Report> {
+    let fmt = step.tool == "bunfmt";
+    let mut args = if fmt {
+        vec!["fmt", "--no-script", "--check"]
+    } else {
+        vec!["lint", "--no-script", "--format", "json"]
+    };
+    if targets.is_empty() {
+        args.push(".")
+    } else {
+        args.extend(targets.iter().map(String::as_str))
+    }
+    let out = sandbox::cached(
+        &step.directory,
+        work,
+        &step.executable,
+        &args.iter().map(|v| v.as_ref()).collect::<Vec<_>>(),
+        step.settings.timeout,
+        cache,
+    )?;
+    let original = String::from_utf8(out.stdout)?;
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let mut findings = vec![];
+    let relative = |file: &str| -> Result<String> {
+        let path = step.directory.join(file);
+        Ok(path.strip_prefix(root)?.to_string_lossy().into_owned())
+    };
+    let code = out.status.code().context("Bun interrupted")?;
+    if fmt && code == 1 {
+        for file in original.lines().filter(|s| !s.is_empty()) {
+            ensure!(
+                step.directory.join(file).is_file(),
+                "unexpected formatter output: {stderr}"
+            );
+            findings.push(Finding {
+                tool: step.tool.clone(),
+                file: relative(file)?,
+                line: 0,
+                column: 0,
+                code: "format".into(),
+                severity: "warning".into(),
+                message: "File needs formatting".into(),
+                excluded: false,
+                change: String::new(),
+            });
+        }
+    } else if !fmt && matches!(code, 0 | 1) && !original.trim().is_empty() {
+        for file in serde_json::from_str::<Vec<File>>(&original)
+            .context(format!("invalid Bun output: {stderr}"))?
+        {
+            for m in file.messages {
+                if step.preset == "bunlint-light" && m.severity < 2 {
+                    continue;
+                }
+                findings.push(Finding {
+                    tool: step.tool.clone(),
+                    file: relative(&file.path)?,
+                    line: m.line.unwrap_or_default(),
+                    column: m.column.unwrap_or_default(),
+                    code: m.rule.unwrap_or_else(|| "syntax".into()),
+                    severity: if m.severity == 2 { "error" } else { "warning" }.into(),
+                    message: m.message,
+                    excluded: false,
+                    change: String::new(),
+                });
+            }
+        }
+    }
+    let status = if code > 1 || (code == 1 && findings.is_empty()) {
+        "failed"
+    } else if !fmt && original.trim().is_empty() {
+        "parse failed"
+    } else if findings.is_empty() {
+        "passed"
+    } else {
+        "findings"
+    };
+    Ok(Report {
+        tool: step.tool.clone(),
+        status: status.into(),
+        original,
+        stderr,
+        findings,
+    })
+}

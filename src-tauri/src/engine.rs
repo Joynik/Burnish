@@ -86,6 +86,8 @@ pub fn execute(req: &Request) -> Result<Run> {
 pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     let project = req.project.canonicalize()?;
     let root = home()?;
+    ensure!(project.is_dir(), "invalid project");
+    storage(&project, &root)?;
     let settings = Settings::load(&root)?;
     let plan = plan::build(req, &settings)?;
     let mut targets = vec![];
@@ -106,6 +108,21 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     if !settings.cache.is_empty() && cache != Path::new(&settings.cache) {
         warning = "External cache unavailable. Using local cache.".into()
     }
+    if plan.iter().any(|step| {
+        matches!(
+            step.tool.as_str(),
+            "bunlint" | "bunfmt" | "cargo" | "clippy"
+        )
+    }) {
+        warning.push_str(" Bun and Cargo may use project settings.");
+    }
+    if !targets.is_empty()
+        && plan
+            .iter()
+            .any(|step| matches!(step.tool.as_str(), "cargo" | "clippy"))
+    {
+        warning.push_str(" Cargo scans the project and filters diagnostics by path.");
+    }
     crate::maintenance::log(&root, "application", "check started");
     let mut reports = vec![];
     for step in &plan {
@@ -119,7 +136,8 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
             original: String::new(),
             findings: vec![],
         });
-        let stop = (report.status == "failed" && step.settings.stop_on_error)
+        let stop = (!matches!(report.status.as_str(), "passed" | "findings")
+            && step.settings.stop_on_error)
             || (report.status == "findings" && step.settings.stop_on_findings);
         crate::maintenance::log(
             &root,
@@ -173,9 +191,17 @@ fn run_step(
     if matches!(step.tool.as_str(), "cargo" | "clippy" | "ty") {
         return crate::native::run(step, work.path(), project, targets, cache);
     }
+    if matches!(step.tool.as_str(), "bunlint" | "bunfmt") {
+        ensure!(step.settings.project_mode, "Bun requires project mode");
+        return crate::bun::run(step, work.path(), project, targets, cache);
+    }
     ensure!(step.tool == "ruff", "unsupported tool");
     let p = &step.settings;
-    let mut args = vec!["check".to_string(), "--output-format=json".into()];
+    let mut args = vec![
+        "check".to_string(),
+        "--no-fix".into(),
+        "--output-format=json".into(),
+    ];
     if !p.project_mode {
         args.push("--isolated".into());
         if !p.rules.is_empty() {

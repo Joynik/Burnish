@@ -1,6 +1,7 @@
 //! Experimental isolation backend for Burnish checks.
 #![forbid(unsafe_code)]
 
+mod bun;
 pub mod custom;
 pub mod diagnostics;
 pub mod engine;

@@ -47,7 +47,7 @@ export function Editor({ s, save, t }: Props) {
         [trusted, trust] = useState(false);
     const fromTemplate = useEvent((v: string) => {
         const [selectedLanguage, program, parameters] = templates[v];
-        id(v);
+        id(v === "bunlint" || v === "bunfmt" ? v + "_custom" : v);
         path(program);
         lang(selectedLanguage);
         set(parameters);
@@ -123,7 +123,7 @@ export function Editor({ s, save, t }: Props) {
         try {
             if (
                 !/^[a-z][a-z0-9_]*$/.test(name) ||
-                ["ruff", "ty", "cargo", "clippy"].includes(name) ||
+                ["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt"].includes(name) ||
                 !exe
             ) {
                 throw Error(

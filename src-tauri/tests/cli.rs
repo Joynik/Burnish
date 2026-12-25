@@ -181,3 +181,47 @@ fn clients_queue_cancel_and_exit() {
     assert_eq!(b.wait().unwrap().code(), Some(2));
     assert!(jobs().is_empty())
 }
+
+#[test]
+fn bun_checks_never_run_package_scripts_or_reformat_sources() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("app");
+    fs::create_dir(&p).unwrap();
+    fs::write(
+        p.join("package.json"),
+        r#"{"scripts":{"lint":"exit 42","fmt":"exit 42"}}"#,
+    )
+    .unwrap();
+    let source = "if (true) {debugger;}";
+    fs::write(p.join("app.ts"), source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", tmp.path().join("home"))
+        .arg("check")
+        .arg(&p)
+        .args(["--level", "strict", "--format", "json"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("no-debugger") && text.contains("File needs formatting"),
+        "{text}"
+    );
+    assert_eq!(fs::read_to_string(p.join("app.ts")).unwrap(), source);
+}
+
+#[test]
+fn errors_are_machine_readable_and_storage_cannot_overlap_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let output = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", &home)
+        .arg("check")
+        .arg(dir.path())
+        .args(["--format", "json"])
+        .output()
+        .unwrap();
+    let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(error["status"], 2);
+    assert!(!home.exists());
+}
