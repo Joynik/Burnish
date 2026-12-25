@@ -16,6 +16,9 @@ pub struct Rendered {
 }
 #[derive(Args, serde::Deserialize)]
 pub struct Options {
+    #[command(flatten)]
+    #[serde(flatten)]
+    pub policy: crate::quality::Policy,
     #[arg(long, default_value = "compact")]
     pub format: Format,
     #[arg(long,value_parser=["error","warning","info"])]
@@ -52,6 +55,7 @@ pub enum Format {
     Compact,
     Json,
     Original,
+    Agent,
 }
 pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
     render_inner(run, o, None)
@@ -60,6 +64,8 @@ pub fn saved(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<R
     let tx = db.unchecked_transaction()?;
     let original = matches!(o.format, Format::Original);
     if !original
+        && !o.policy.enabled()
+        && !matches!(o.format, Format::Agent)
         && !o.new_only
         && o.change.is_none()
         && o.severity.is_none()
@@ -73,6 +79,7 @@ pub fn saved(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<R
             if o.summary { 0 } else { o.limit },
             o.tool.as_deref(),
         )?
+        && !is_review(&w.run)
     {
         return render_inner(&w.run, o, Some((w.total, w.resolved)));
     }
@@ -163,7 +170,28 @@ fn render_inner(
         }),
     );
     let run_status = overall as u8;
-    let code = overall.exit(selected);
+    let review = is_review(run);
+    let agent = matches!(o.format, Format::Agent);
+    let quality = if agent || o.policy.enabled() || review {
+        Some(o.policy.evaluate(run))
+    } else {
+        None
+    };
+    let code = quality
+        .as_ref()
+        .and_then(|q| q.code)
+        .unwrap_or_else(|| overall.exit(selected));
+    let numbers: std::collections::HashMap<_, _> = if agent {
+        run.reports
+            .iter()
+            .flat_map(|r| &r.findings)
+            .chain(&run.resolved)
+            .enumerate()
+            .map(|(i, f)| (std::ptr::from_ref(f), i + 1))
+            .collect()
+    } else {
+        Default::default()
+    };
 
     let encode = |length: usize| -> anyhow::Result<Rendered> {
         let page = &page[..length];
@@ -172,7 +200,30 @@ fn render_inner(
         let mut stdout = String::new();
         let mut stderr = String::new();
         match o.format {
+            Format::Agent => {
+                let items: Vec<_> = page
+                    .iter()
+                    .map(|&f| {
+                        serde_json::json!([
+                            numbers[&std::ptr::from_ref(f)],
+                            f.file,
+                            f.line,
+                            f.column,
+                            f.severity,
+                            f.tool,
+                            f.code,
+                            f.change,
+                            f.message
+                        ])
+                    })
+                    .collect();
+                let data = serde_json::json!({"id":run.id,"exit_code":code,"run_status":run_status,"quality":quality,"total":total,"next_offset":next,"items":items,"warning":run.warning});
+                writeln!(stdout, "{data}")?;
+            }
             Format::Compact => {
+                if let Some(q) = &quality {
+                    writeln!(stdout, "{q}")?;
+                }
                 writeln!(
                     stdout,
                     "#{} total={} returned={} remaining={} resolved={}",
@@ -217,13 +268,16 @@ fn render_inner(
                         })
                     })
                     .collect();
-                let data = serde_json::json!({
+                let mut data = serde_json::json!({
                     "schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
                     "id":run.id,"project":run.project,"git_scope":run.git_scope,"status":status,"run_status":run_status,
                     "exit_code":code,"compared_to":run.compared_to,"warning":run.warning,
                     "resolved":resolved_count,"total":total,"remaining":remaining,
                     "next_offset":next,"returned":page.len(),"findings":page,"steps":steps
                 });
+                if let Some(q) = &quality {
+                    data["quality"] = serde_json::to_value(q)?;
+                }
                 writeln!(stdout, "{data}")?;
             }
             Format::Original => {
@@ -268,15 +322,15 @@ fn render_inner(
 
 fn budget_error(format: &Format, budget: usize, id: i64) -> Rendered {
     let mut body=match format {
-        Format::Json=>serde_json::json!({"schema_version":1,"id":id,"status":2,"error":"increase --max-bytes"}).to_string(),
+        Format::Json|Format::Agent=>serde_json::json!({"schema_version":1,"id":id,"status":2,"error":"increase --max-bytes"}).to_string(),
         _=>format!("#{id} increase --max-bytes")
     };
     if body.len() > budget {
-        body = if matches!(format, Format::Json) && budget >= 12 {
+        body = if matches!(format, Format::Json | Format::Agent) && budget >= 12 {
             r#"{"status":2}"#.into()
-        } else if matches!(format, Format::Json) && budget >= 2 {
+        } else if matches!(format, Format::Json | Format::Agent) && budget >= 2 {
             "{}".into()
-        } else if matches!(format, Format::Json) && budget == 1 {
+        } else if matches!(format, Format::Json | Format::Agent) && budget == 1 {
             "2".into()
         } else {
             String::new()
@@ -288,4 +342,10 @@ fn budget_error(format: &Format, budget: usize, id: i64) -> Rendered {
         code: 2,
         remaining: 0,
     }
+}
+
+fn is_review(run: &engine::Run) -> bool {
+    run.git_scope
+        .as_ref()
+        .is_some_and(|v| v["options"]["review"] == true)
 }

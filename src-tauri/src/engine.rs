@@ -94,6 +94,7 @@ pub struct StepTime {
 #[serde(default)]
 pub struct Timings {
     pub git_ms: u64,
+    pub reference_ms: u64,
     pub history_ms: u64,
     pub cleanup_ms: u64,
     pub process_peak_bytes: Option<u64>,
@@ -194,7 +195,7 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         });
         ensure!(!plan.is_empty(), "no matching tools for changed files");
     }
-    if req.comparison.save_as.is_some() || req.comparison.compare.is_some() {
+    if req.git.review || req.comparison.save_as.is_some() || req.comparison.compare.is_some() {
         ensure!(
             !plan.iter().any(|s| s.settings.project_mode),
             "external project settings cannot be compared"
@@ -230,101 +231,81 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     {
         warning.push_str(" Cargo scans the project and filters diagnostics by path.");
     }
-    crate::maintenance::log(&root, "application", "check started");
-    let mut reports = vec![];
-    for step in &plan {
-        if let Err(e) = job.step(&step.tool) {
-            reports.push(Report {
-                tool: step.tool.clone(),
-                status: StepStatus::Cancelled,
-                stderr: e.to_string(),
-                original: String::new(),
-                findings: vec![],
-            });
-            break;
-        }
-        let step_start = Instant::now();
-        let lease = crate::maintenance::Cache::for_tool(&project, &cache, &step.tool)?;
-        let cache_nonempty = fs::read_dir(&lease.path)?.next().transpose()?.is_some();
-        let selected;
-        let step_targets = if let Some(scope) = &selection {
-            selected = scope.targets(step, settings.tools.contains_key(&step.tool));
-            &selected
-        } else {
-            &targets
-        };
-        let mut reused = 0;
-        let res = (|| -> Result<Report> {
-            ensure!(
-                step.executable.is_absolute() && step.executable.is_file(),
-                "missing tool {}",
-                step.tool
-            );
-            let work = crate::workspace::Workspace::create(&temp)?;
-            let ctx = crate::adapters::Context {
-                step,
-                project: check_root,
-                identity: &project,
-                work: work.path(),
-                cache: &lease.path,
-                targets: step_targets,
-                settings: &settings,
-            };
-            let adapter = crate::adapters::resolve(&step.tool, &settings)?;
-            if req.incremental && step.tool == "ruff" && !settings.tools.contains_key("ruff") {
-                adapter.validate(step, !step_targets.is_empty())?;
-                crate::incremental::run(&ctx, &mut reused)
-            } else {
-                crate::adapters::execute(adapter.as_ref(), &ctx)
+    let worker = Worker {
+        project: &project,
+        root: &root,
+        temp: &temp,
+        cache: &cache,
+        settings: &settings,
+        job: &job,
+        db: &db,
+    };
+    let reference = if req.git.review {
+        ensure!(req.comparison.compare.is_none(), "choose one comparison");
+        let git = selection.as_ref().context("review needs Git")?;
+        let git_started = Instant::now();
+        let before = git.reference(&project, &temp)?;
+        timings.git_ms += elapsed(git_started);
+        let mut base_plan = plan.clone();
+        for step in &mut base_plan {
+            step.directory = before.root.join(step.directory.strip_prefix(check_root)?);
+            if !before
+                .targets(step, settings.tools.contains_key(&step.tool))
+                .is_empty()
+            {
+                step.directory = step.directory.canonicalize()?;
+                ensure!(
+                    step.directory.starts_with(&before.root),
+                    "invalid base directory"
+                );
             }
-        })();
-        let mut report = res.unwrap_or_else(|e| Report {
-            tool: step.tool.clone(),
-            status: StepStatus::failure(&e),
-            stderr: format!("{e:#}"),
-            original: String::new(),
-            findings: vec![],
-        });
-        if let Some(scope) = &selection {
-            scope.filter(&mut report);
         }
-        crate::fingerprint::capture(check_root, &mut report.findings);
-        timings.steps.push(StepTime {
-            reused,
-            tool: step.tool.clone(),
-            elapsed_ms: elapsed(step_start),
-            cache_directory: lease.path.clone(),
-            cache_nonempty,
-            cache_bytes: crate::maintenance::bytes(&lease.path),
-        });
-        let stop = report.status == StepStatus::Cancelled
-            || (!report.status.complete() && step.settings.stop_on_error)
-            || (report.status == StepStatus::Findings
-                && step.settings.stop_on_findings
-                && crate::history::has_active(&db, &project.to_string_lossy(), &report)?);
-        crate::maintenance::log(
-            &root,
-            if report.status.complete() {
-                "runner"
-            } else {
-                "errors"
-            },
-            report.status.as_str(),
+        let mut base_times = Timings::default();
+        let start = Instant::now();
+        let reports = worker.run(&mut base_plan, Some(&before), &[], false, &mut base_times)?;
+        base_times.total_ms = elapsed(start);
+        timings.reference_ms = base_times.total_ms;
+        for step in &mut base_plan {
+            step.directory = project.join(step.directory.strip_prefix(&before.root)?);
+            step.candidates.clear();
+        }
+        ensure!(
+            reports.iter().all(|r| r.status.complete()
+                && (r.status != StepStatus::Findings || !r.findings.is_empty())),
+            "reference check incomplete or unstructured: {}",
+            reports
+                .iter()
+                .filter(|r| r.status != StepStatus::Passed)
+                .map(|r| format!("{} {} {}", r.tool, r.status, r.stderr))
+                .collect::<Vec<_>>()
+                .join(" ")
         );
-        reports.push(report);
-        if stop {
-            break;
-        }
-    }
-    for step in plan.iter().skip(reports.len()) {
-        reports.push(Report {
-            tool: step.tool.clone(),
-            status: StepStatus::Skipped,
-            stderr: String::new(),
-            original: String::new(),
-            findings: vec![],
-        });
-    }
+        Some(Run {
+            id: 0,
+            timings: Some(base_times),
+            git_scope: Some(serde_json::json!({"reference":git.base,"ranges":before.lines})),
+            targets: before
+                .files
+                .iter()
+                .map(|v| project.join(v).display().to_string())
+                .collect(),
+            compared_to: None,
+            resolved: vec![],
+            warning: String::new(),
+            project: project.display().to_string(),
+            plan: base_plan,
+            reports,
+        })
+    } else {
+        None
+    };
+    let reports = worker.run(
+        &mut plan,
+        selection.as_ref(),
+        &targets,
+        req.incremental,
+        &mut timings,
+    )?;
     if check_root != project {
         for step in &mut plan {
             step.directory = project.join(step.directory.strip_prefix(check_root)?);
@@ -334,9 +315,13 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     timings.total_ms = elapsed(started);
     let mut run = Run {
         timings: Some(timings),
-        git_scope: selection
-            .as_ref()
-            .map(|scope| serde_json::json!({"options":req.git,"ranges":scope.lines})),
+        git_scope: selection.as_ref().map(|scope| {
+            let mut meta = serde_json::json!({"options":req.git,"ranges":scope.lines});
+            if req.git.review {
+                meta["base"] = scope.base.clone().into();
+            }
+            meta
+        }),
         id: 0,
         targets,
         compared_to: None,
@@ -347,7 +332,7 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         reports,
     };
     let saving = Instant::now();
-    crate::history::record_with(&db, &mut run, &settings, &req.comparison)?;
+    crate::history::record_with(&db, &mut run, &settings, &req.comparison, reference)?;
     let t = run.timings.as_mut().context("missing timings")?;
     t.history_ms = elapsed(saving);
     let cleaning = Instant::now();
@@ -374,4 +359,142 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         crate::maintenance::log(&root, "errors", "timing update failed");
     }
     Ok(run)
+}
+
+struct Worker<'a> {
+    project: &'a Path,
+    root: &'a Path,
+    temp: &'a Path,
+    cache: &'a Path,
+    settings: &'a Settings,
+    job: &'a crate::jobs::Job<'a>,
+    db: &'a rusqlite::Connection,
+}
+impl Worker<'_> {
+    fn run(
+        &self,
+        plan: &mut [Step],
+        selection: Option<&crate::git_scope::Selection>,
+        targets: &[String],
+        incremental: bool,
+        timings: &mut Timings,
+    ) -> Result<Vec<Report>> {
+        let Self {
+            project,
+            root,
+            temp,
+            cache,
+            settings,
+            job,
+            db,
+        } = *self;
+        let check_root = selection.map_or(project, |s| s.root.as_path());
+        crate::maintenance::log(root, "application", "check started");
+        let mut reports = vec![];
+        for step in plan.iter_mut() {
+            if let Err(e) = job.step(&step.tool) {
+                reports.push(Report {
+                    tool: step.tool.clone(),
+                    status: StepStatus::Cancelled,
+                    stderr: e.to_string(),
+                    original: String::new(),
+                    findings: vec![],
+                });
+                break;
+            }
+            let step_start = Instant::now();
+            let lease = crate::maintenance::Cache::for_tool(project, cache, &step.tool)?;
+            let cache_nonempty = fs::read_dir(&lease.path)?.next().transpose()?.is_some();
+            let selected;
+            let step_targets = if let Some(scope) = selection {
+                selected = scope.targets(step, settings.tools.contains_key(&step.tool));
+                &selected
+            } else {
+                targets
+            };
+            if selection.is_some() && step_targets.is_empty() {
+                reports.push(Report {
+                    tool: step.tool.clone(),
+                    status: StepStatus::Passed,
+                    original: String::new(),
+                    stderr: String::new(),
+                    findings: vec![],
+                });
+                continue;
+            }
+            let mut reused = 0;
+            let res = (|| -> Result<Report> {
+                ensure!(
+                    step.executable.is_absolute() && step.executable.is_file(),
+                    "missing tool {}",
+                    step.tool
+                );
+                let work = crate::workspace::Workspace::create(temp)?;
+                let ctx = crate::adapters::Context {
+                    step,
+                    project: check_root,
+                    identity: project,
+                    work: work.path(),
+                    cache: &lease.path,
+                    targets: step_targets,
+                    settings,
+                };
+                let adapter = crate::adapters::resolve(&step.tool, settings)?;
+                if incremental && step.tool == "ruff" && !settings.tools.contains_key("ruff") {
+                    adapter.validate(step, !step_targets.is_empty())?;
+                    crate::incremental::run(&ctx, &mut reused)
+                } else {
+                    crate::adapters::execute(adapter.as_ref(), &ctx)
+                }
+            })();
+            let mut report = res.unwrap_or_else(|e| Report {
+                tool: step.tool.clone(),
+                status: StepStatus::failure(&e),
+                stderr: format!("{e:#}"),
+                original: String::new(),
+                findings: vec![],
+            });
+            if let Some(scope) = selection {
+                scope.filter(&mut report);
+            }
+            crate::fingerprint::capture(check_root, &mut report.findings, &mut step.source_hashes);
+            timings.steps.push(StepTime {
+                reused,
+                tool: step.tool.clone(),
+                elapsed_ms: elapsed(step_start),
+                cache_directory: lease.path.clone(),
+                cache_nonempty,
+                cache_bytes: crate::maintenance::bytes(&lease.path),
+            });
+            let stop = report.status == StepStatus::Cancelled
+                || (!report.status.complete() && step.settings.stop_on_error)
+                || (report.status == StepStatus::Findings
+                    && step.settings.stop_on_findings
+                    && crate::history::has_active(db, &project.to_string_lossy(), &report)?);
+            crate::maintenance::log(
+                root,
+                if report.status.complete() {
+                    "runner"
+                } else {
+                    "errors"
+                },
+                report.status.as_str(),
+            );
+            reports.push(report);
+            if stop {
+                break;
+            }
+        }
+        for step in plan.iter().skip(reports.len()) {
+            reports.push(Report {
+                tool: step.tool.clone(),
+                status: StepStatus::Skipped,
+                stderr: String::new(),
+                original: String::new(),
+                findings: vec![],
+            });
+        }
+
+        Ok(reports)
+    }
 }

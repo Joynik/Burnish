@@ -14,7 +14,7 @@ pub struct RuleCoverage {
     pub verified_active: Option<usize>,
 }
 
-fn score(tool: &str, id: &str, code: &str, group: &str) -> Option<usize> {
+pub(crate) fn score(tool: &str, id: &str, code: &str, group: &str) -> Option<usize> {
     if id == code {
         Some(usize::MAX)
     } else if id.eq_ignore_ascii_case("all") {

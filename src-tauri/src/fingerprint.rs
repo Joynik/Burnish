@@ -18,7 +18,7 @@ fn declaration(line: &str) -> Option<&str> {
         })
 }
 
-fn read_source(root: &Path, relative: &str) -> Option<String> {
+pub(crate) fn read_source(root: &Path, relative: &str) -> Option<String> {
     let path = Path::new(relative);
     if !path
         .components()
@@ -54,7 +54,11 @@ fn digest(names: &[(usize, &str)], line: &str) -> String {
     format!("v1-{value:016x}")
 }
 
-pub fn capture(root: &Path, rows: &mut [Finding]) {
+pub fn capture(
+    root: &Path,
+    rows: &mut [Finding],
+    hashes: &mut std::collections::BTreeMap<String, String>,
+) {
     let mut files = HashMap::<String, Vec<&mut Finding>>::new();
     for row in rows.iter_mut().filter(|f| f.line > 0 && !f.file.is_empty()) {
         files.entry(row.file.clone()).or_default().push(row);
@@ -63,6 +67,7 @@ pub fn capture(root: &Path, rows: &mut [Finding]) {
         let Some(source) = read_source(root, &file) else {
             continue;
         };
+        hashes.insert(file, crate::incremental::digest(source.as_bytes()));
         rows.sort_by_key(|r| std::cmp::Reverse(r.line));
         let mut names = Vec::new();
         for (index, line) in source.lines().enumerate() {

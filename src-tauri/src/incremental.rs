@@ -11,7 +11,7 @@ struct Clean {
     files: BTreeMap<String, String>,
     original: String,
 }
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(64);
     for b in Sha256::digest(bytes) {

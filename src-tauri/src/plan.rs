@@ -23,6 +23,8 @@ pub struct Request {
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub source_hashes: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub runner: String,
     #[serde(default)]
@@ -264,6 +266,7 @@ pub fn build_in(req: &Request, s: &Settings, root: &Path) -> Result<Vec<Step>> {
                 _ => anyhow::bail!("unknown runner {runner}"),
             };
             out.push(Step {
+                source_hashes: Default::default(),
                 runner,
                 launcher,
                 version: String::new(),

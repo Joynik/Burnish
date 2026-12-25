@@ -345,3 +345,106 @@ fn upgrades_v3_stderr_without_changing_the_stream() {
         stderr
     );
 }
+
+#[test]
+fn review_compares_index_and_ref_without_touching_worktree() {
+    let r = Repo::new();
+    r.write("a b.py", "print(old)\nprint(gone)\n");
+    r.commit();
+    r.write("a b.py", "print(old)\nprint(new)\n");
+    r.write("added.py", "print(added)\n");
+    r.git(&["add", "."]);
+    r.write("a b.py", "print(1)\n");
+    let index = fs::read(r.p.join(".git/index")).unwrap();
+    let d = r.json(&["check", "--review", "--staged", "--level", "light"], 1);
+    assert_eq!(d["quality"]["new_errors"], 2);
+    assert_eq!(d["quality"]["existing"], 1);
+    assert_eq!(d["quality"]["resolved"], 1);
+    assert_eq!(index, fs::read(r.p.join(".git/index")).unwrap());
+    assert_eq!(
+        fs::read_to_string(r.p.join("a b.py")).unwrap(),
+        "print(1)\n"
+    );
+    let d = r.json(
+        &[
+            "check", "--review", "--since", "HEAD", "--lines", "--level", "light",
+        ],
+        1,
+    );
+    assert_eq!(d["quality"]["new_errors"], 1);
+    assert_eq!(d["quality"]["resolved"], 2);
+}
+#[test]
+fn gates_ignore_filters_and_require_complete_coverage() {
+    let r = Repo::new();
+    r.write("a.py", "print(old)\n");
+    r.commit();
+    let mut settings = Settings::default();
+    settings
+        .presets
+        .get_mut("ruff-light")
+        .unwrap()
+        .rules
+        .push("F401".into());
+    settings.save(&r.home).unwrap();
+    r.write("a.py", "print(old)\nimport os\n");
+    let d = r.json(
+        &[
+            "check",
+            "--changed",
+            "--level",
+            "light",
+            "--gate",
+            "strict",
+            "--severity",
+            "info",
+        ],
+        1,
+    );
+    assert_eq!(d["total"], 0);
+    assert_eq!(d["quality"]["new_warnings"], 1);
+    let id = d["id"].to_string();
+    r.json(
+        &[
+            "results",
+            &id,
+            "--gate",
+            "strict",
+            "--max-new-warnings",
+            "1",
+        ],
+        0,
+    );
+    r.json(&["results", &id, "--require-tool", "ty"], 2);
+    let d = r.json(&["check", "--level", "light", "--gate", "strict"], 2);
+    assert_eq!(d["quality"]["reason"], "baseline");
+}
+
+#[test]
+fn agent_number_opens_exact_finding_and_guards_stale_source() {
+    let r = Repo::new();
+    r.write("x y.py", "print(a)\nprint(b)\n");
+    let out = r.cli(&[
+        "check",
+        "--level",
+        "light",
+        "--format",
+        "agent",
+        "--offset",
+        "1",
+        "--max-bytes",
+        "900",
+    ]);
+    assert!(out.stdout.len() <= 900);
+    let d: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let id = d["id"].to_string();
+    assert_eq!(d["items"][0][0], 2);
+    let args = ["finding", &id, "2", "--lang", "ru"];
+    let f = r.json(&args, 0);
+    assert_eq!(f["context"][1][1], "print(b)");
+    assert_eq!(f["rule"]["language"], "ru");
+    assert_eq!(f["preset"], "ruff-light");
+    r.write("x y.py", "print(a)\nprint(b)\n# change\n");
+    assert!(r.json(&args, 0)["context"].is_null());
+    assert_eq!(r.cli(&["finding", &id, "0"]).status.code(), Some(2));
+}

@@ -30,6 +30,15 @@ enum Action {
         #[arg(long,default_value="compact",value_parser=["compact","json"])]
         format: String,
     },
+    /// Inspect a one-based finding number from agent output.
+    Finding {
+        id: i64,
+        number: usize,
+        #[arg(long,default_value="en",value_parser=["en","ru"])]
+        lang: String,
+        #[arg(long,default_value="compact",value_parser=["compact","json"])]
+        format: String,
+    },
     History,
     Exclusions {
         #[arg(long, default_value = ".")]
@@ -129,6 +138,44 @@ fn run() -> anyhow::Result<u8> {
             }
             return Ok(0);
         }
+        Action::Finding {
+            id,
+            number,
+            lang,
+            format,
+        } => {
+            let item =
+                my_project::inspection::inspect(&*history::connection()?, id, number, &lang)?;
+            if format == "json" {
+                println!("{item}");
+            } else {
+                for key in [
+                    &item["summary"],
+                    &item["rule"]["description"],
+                    &item["example"],
+                ] {
+                    if let Some(text) = key.as_str() {
+                        println!("{text}");
+                    }
+                }
+                println!("{} · {}", item["profile"], item["preset"]);
+                if let Some(lines) = item["context"].as_array() {
+                    for line in lines {
+                        println!("{}  {}", line[0], line[1].as_str().unwrap_or_default());
+                    }
+                } else {
+                    println!(
+                        "{}",
+                        if lang == "ru" {
+                            "Исходный файл изменился или недоступен"
+                        } else {
+                            "Source changed or unavailable"
+                        }
+                    );
+                }
+            }
+            return Ok(0);
+        }
         Action::Jobs => {
             println!("{}", my_project::jobs::list()?);
             return Ok(0);
@@ -182,7 +229,7 @@ fn run() -> anyhow::Result<u8> {
             return Ok(0);
         }
     };
-    let req = Request {
+    let mut req = Request {
         project: a.project.or(a.root).unwrap_or_else(|| ".".into()),
         path: a.path,
         level: a.level,
@@ -219,6 +266,7 @@ fn run() -> anyhow::Result<u8> {
             0
         });
     }
+    a.output.policy.prepare(&mut req)?;
     let run = engine::execute(&req)?;
     render(run, a.output)
 }
@@ -238,11 +286,13 @@ fn main() -> ExitCode {
             let cli = Cli::parse();
             let json = match &cli.command {
                 Action::Check(input) | Action::Explain(input) | Action::Doctor(input) => {
-                    matches!(input.output.format, Format::Json)
+                    matches!(input.output.format, Format::Json | Format::Agent)
                 }
-                Action::Results { output, .. } => matches!(output.format, Format::Json),
+                Action::Results { output, .. } => {
+                    matches!(output.format, Format::Json | Format::Agent)
+                }
                 Action::Capabilities { .. } => true,
-                Action::Rule { format, .. } => format == "json",
+                Action::Rule { format, .. } | Action::Finding { format, .. } => format == "json",
                 _ => false,
             };
             let budget = match &cli.command {

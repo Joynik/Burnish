@@ -104,7 +104,7 @@ pub fn capabilities(project: &Path) -> Result<Value> {
     };
     Ok(
         json!({"schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
-        "formats":["compact","json","original"],"languages":languages,
+        "formats":["compact","json","original","agent"],"languages":languages,
         "profiles":settings.profiles.keys().collect::<Vec<_>>(),"levels":settings.levels,"tools":tools}),
     )
 }

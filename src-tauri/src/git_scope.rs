@@ -18,16 +18,23 @@ pub struct GitOptions {
     pub since: Option<String>,
     #[arg(long)]
     pub lines: bool,
+    /// Compare the selected files against their committed versions.
+    #[arg(long,conflicts_with_all=["compare","path"])]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub review: bool,
 }
 impl GitOptions {
     pub fn active(&self) -> bool {
-        self.changed || self.staged || self.since.is_some()
+        self.review || self.changed || self.staged || self.since.is_some()
     }
 }
 type Lines = BTreeMap<String, Vec<(u64, u64)>>;
 pub struct Selection {
     pub root: PathBuf,
     pub files: Vec<String>,
+    pub base: String,
+    previous_lines: Option<Lines>,
+    executable: PathBuf,
     pub lines: Option<Lines>,
     _workspace: Option<Workspace>,
 }
@@ -65,14 +72,17 @@ impl Git<'_> {
     }
 }
 fn hunks(patch: &str) -> Result<Vec<(u64, u64)>> {
+    ranges_for(patch, 2, '+')
+}
+fn ranges_for(patch: &str, index: usize, sign: char) -> Result<Vec<(u64, u64)>> {
     patch
         .lines()
         .filter(|s| s.starts_with("@@ "))
         .map(|line| {
             let span = line
                 .split_whitespace()
-                .nth(2)
-                .and_then(|s| s.strip_prefix('+'))
+                .nth(index)
+                .and_then(|s| s.strip_prefix(sign))
                 .context("invalid Git hunk")?;
             let (first, count) = span.split_once(',').unwrap_or((span, "1"));
             let first = first.parse::<u64>()?;
@@ -102,6 +112,14 @@ pub fn select(
         executable.is_absolute() && executable.is_file(),
         "Git executable unavailable"
     );
+    ensure!(
+        [options.staged, options.changed, options.since.is_some()]
+            .into_iter()
+            .filter(|v| *v)
+            .count()
+            <= 1,
+        "choose one Git scope"
+    );
     let git = Git {
         project,
         temp,
@@ -115,7 +133,8 @@ pub fn select(
         git.read(&["ls-files", "-u", "-z"])?.is_empty(),
         "resolve Git conflicts first"
     );
-    let base = if let Some(rev) = &options.since {
+    let base = if options.review || options.since.is_some() {
+        let rev = options.since.as_deref().unwrap_or("HEAD");
         git.read(&[
             "rev-parse",
             "--verify",
@@ -138,7 +157,7 @@ pub fn select(
     if options.staged {
         diff.push("--cached");
     }
-    if !options.staged {
+    if !options.staged || options.review {
         diff.push(&base);
     }
     let mut list = diff.clone();
@@ -163,6 +182,7 @@ pub fn select(
             work.path(),
             &[
                 "checkout-index",
+                "--ignore-skip-worktree-bits",
                 "--all",
                 &format!("--prefix={}/", dest.display()),
             ],
@@ -178,6 +198,7 @@ pub fn select(
         .canonicalize()?;
     let mut files = vec![];
     let mut lines = options.lines.then(Lines::new);
+    let mut previous_lines = (options.review && options.lines).then(Lines::new);
     if let Some(ranges) = &mut lines {
         // Raw -z names and patches share Git's order. Never parse quoted display names.
         let tracked: Vec<_> = names.split_terminator('\0').collect();
@@ -212,6 +233,9 @@ pub fn select(
                                     || l.starts_with("new file mode "))),
                     "cannot determine changed lines for {name}"
                 );
+                if let Some(prev) = &mut previous_lines {
+                    prev.insert(name.into(), ranges_for(section, 1, '-')?);
+                }
                 ranges.insert(name.into(), spans);
             }
             ensure!(
@@ -237,11 +261,77 @@ pub fn select(
         root,
         files,
         lines,
+        base,
+        previous_lines,
+        executable: executable.into(),
         _workspace: workspace,
     })
 }
 
 impl Selection {
+    /// Both Git operations use a private index. The worktree and live index stay read-only.
+    pub fn reference(&self, project: &Path, temp: &Path) -> Result<Self> {
+        let work = Workspace::create(temp)?;
+        let dest = work.path().join("base");
+        let scratch = work.path().join("metadata");
+        std::fs::create_dir(&scratch)?;
+        std::fs::create_dir(&dest)?;
+        let index = format!("GIT_INDEX_FILE={}/index", scratch.display());
+        let run = |dir: &Path, args: &[&str]| -> Result<()> {
+            let mut argv = vec![OsStr::new(&index), self.executable.as_os_str()];
+            argv.extend(
+                [
+                    "--no-optional-locks",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                ]
+                .into_iter()
+                .chain(args.iter().copied())
+                .map(OsStr::new),
+            );
+            let output = sandbox::timed(project, dir, Path::new("/usr/bin/env"), &argv, 60)?;
+            ensure!(
+                output.status.success(),
+                "Git reference checkout failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            Ok(())
+        };
+        run(&scratch, &["read-tree", &self.base])?;
+        run(
+            work.path(),
+            &[
+                "checkout-index",
+                "--ignore-skip-worktree-bits",
+                "--all",
+                &format!("--prefix={}/", dest.display()),
+            ],
+        )?;
+        let root = dest.canonicalize()?;
+        let mut files = Vec::new();
+        for path in &self.files {
+            let full = root.join(path);
+            ensure!(!full.is_symlink(), "unsupported reference path");
+            if full.try_exists()? {
+                ensure!(
+                    full.is_file() && full.canonicalize()?.starts_with(&root),
+                    "unsupported reference path"
+                );
+                files.push(path.clone())
+            }
+        }
+        Ok(Self {
+            root,
+            files,
+            lines: self.previous_lines.clone(),
+            previous_lines: None,
+            base: self.base.clone(),
+            executable: self.executable.clone(),
+            _workspace: Some(work),
+        })
+    }
     pub fn targets(&self, step: &crate::plan::Step, custom: bool) -> Vec<String> {
         self.files
             .iter()

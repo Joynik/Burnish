@@ -4,6 +4,8 @@
 
 ### Added
 
+- Review changed files against Git with `--review`, enforce quality gates, and inspect numbered
+  diagnostics with `--format agent` and `burnish finding`.
 - Opt in to incremental clean-file reuse for isolated Ruff checks with `--incremental`.
 
 ### Changed

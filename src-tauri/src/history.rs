@@ -85,6 +85,7 @@ pub(crate) fn coverage(run: &Run) -> Result<Value> {
     for step in plan.as_array_mut().context("invalid plan")? {
         if let Some(map) = step.as_object_mut() {
             map.remove("coverage");
+            map.remove("source_hashes");
             map.remove("candidates");
             map.remove("rule_sources");
         }
@@ -106,16 +107,29 @@ pub fn writer(db: &Connection) -> Result<rusqlite::Transaction<'_>> {
     )?)
 }
 pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
-    record_with(db, run, s, &Default::default())
+    record_with(db, run, s, &Default::default(), None)
 }
 pub fn record_with(
     db: &Connection,
     run: &mut Run,
     s: &Settings,
     comparison: &crate::snapshots::Comparison,
+    reference: Option<Run>,
 ) -> Result<()> {
     let tx = writer(db)?;
-    if complete(run)
+    if let Some(mut before) = reference {
+        if crate::quality::structured(run) {
+            tx.execute(
+                "INSERT INTO runs(project,body) VALUES(?1,?2)",
+                params![run.project, "{}"],
+            )?;
+            before.id = tx.last_insert_rowid();
+            crate::run_store::write(&tx, &before)?;
+            crate::fingerprint::compare(run, before);
+        } else {
+            run.warning.push_str(" Incomplete run");
+        }
+    } else if complete(run)
         && let Some(before) = comparison.previous(&tx, run)?
     {
         crate::fingerprint::compare(run, before);
