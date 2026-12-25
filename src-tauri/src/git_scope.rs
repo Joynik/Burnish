@@ -1,0 +1,265 @@
+//! Git is another offline subprocess. Index checkouts live only in a leased workspace.
+use crate::{engine::Report, outcome::StepStatus, sandbox, workspace::Workspace};
+use anyhow::{Context, Result, ensure};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
+
+#[derive(Default, Clone, Debug, serde::Serialize, serde::Deserialize, clap::Args)]
+#[serde(default)]
+pub struct GitOptions {
+    #[arg(long,conflicts_with_all=["staged","since","path"])]
+    pub changed: bool,
+    #[arg(long,conflicts_with_all=["since","path"])]
+    pub staged: bool,
+    #[arg(long, conflicts_with = "path")]
+    pub since: Option<String>,
+    #[arg(long)]
+    pub lines: bool,
+}
+impl GitOptions {
+    pub fn active(&self) -> bool {
+        self.changed || self.staged || self.since.is_some()
+    }
+}
+type Lines = BTreeMap<String, Vec<(u64, u64)>>;
+pub struct Selection {
+    pub root: PathBuf,
+    pub files: Vec<String>,
+    pub lines: Option<Lines>,
+    _workspace: Option<Workspace>,
+}
+
+struct Git<'a> {
+    project: &'a Path,
+    temp: &'a Path,
+    executable: &'a Path,
+}
+impl Git<'_> {
+    fn command(&self, work: &Path, args: &[&str]) -> Result<String> {
+        let args: Vec<_> = [
+            "--no-optional-locks",
+            "--literal-pathspecs",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ]
+        .into_iter()
+        .chain(args.iter().copied())
+        .map(OsStr::new)
+        .collect();
+        let out = sandbox::timed(self.project, work, self.executable, &args, 60)?;
+        ensure!(
+            out.status.success(),
+            "Git scope failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(String::from_utf8(out.stdout)?)
+    }
+    fn read(&self, args: &[&str]) -> Result<String> {
+        let work = Workspace::create(self.temp)?;
+        self.command(work.path(), args)
+    }
+}
+fn hunks(patch: &str) -> Result<Vec<(u64, u64)>> {
+    patch
+        .lines()
+        .filter(|s| s.starts_with("@@ "))
+        .map(|line| {
+            let span = line
+                .split_whitespace()
+                .nth(2)
+                .and_then(|s| s.strip_prefix('+'))
+                .context("invalid Git hunk")?;
+            let (first, count) = span.split_once(',').unwrap_or((span, "1"));
+            let first = first.parse::<u64>()?;
+            Ok((first, first.saturating_add(count.parse::<u64>()?)))
+        })
+        .collect()
+}
+
+pub fn select(
+    project: &Path,
+    temp: &Path,
+    options: &GitOptions,
+    configured: Option<&str>,
+) -> Result<Selection> {
+    let tools = Path::new("/Library/Developer/CommandLineTools/usr/bin/git");
+    let executable = configured
+        .filter(|s| !s.is_empty())
+        .map(Path::new)
+        .unwrap_or_else(|| {
+            if tools.is_file() {
+                tools
+            } else {
+                Path::new("/usr/bin/git")
+            }
+        });
+    ensure!(
+        executable.is_absolute() && executable.is_file(),
+        "Git executable unavailable"
+    );
+    let git = Git {
+        project,
+        temp,
+        executable,
+    };
+    ensure!(
+        git.read(&["rev-parse", "--show-prefix"])?.trim().is_empty(),
+        "select the repository root"
+    );
+    ensure!(
+        git.read(&["ls-files", "-u", "-z"])?.is_empty(),
+        "resolve Git conflicts first"
+    );
+    let base = if let Some(rev) = &options.since {
+        git.read(&[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{rev}^{{commit}}"),
+        ])?
+        .trim()
+        .to_string()
+    } else {
+        "HEAD".to_owned()
+    };
+    let mut diff = vec![
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--diff-filter=AMT",
+    ];
+    if options.staged {
+        diff.push("--cached");
+    }
+    if !options.staged {
+        diff.push(&base);
+    }
+    let mut list = diff.clone();
+    list.extend(["--name-only", "-z", "--"]);
+    let names = git.read(&list)?;
+    let untracked = if options.staged {
+        String::new()
+    } else {
+        git.read(&["ls-files", "--others", "--exclude-standard", "-z"])?
+    };
+    let added = untracked.split_terminator('\0').collect::<BTreeSet<_>>();
+    let paths = names
+        .split_terminator('\0')
+        .chain(added.iter().copied())
+        .collect::<BTreeSet<_>>();
+    ensure!(!paths.is_empty(), "no changed files to check");
+    let workspace = if options.staged {
+        let work = Workspace::create(temp)?;
+        let dest = work.path().join("index");
+        std::fs::create_dir(&dest)?;
+        git.command(
+            work.path(),
+            &[
+                "checkout-index",
+                "--all",
+                &format!("--prefix={}/", dest.display()),
+            ],
+        )?;
+        Some(work)
+    } else {
+        None
+    };
+    let root = workspace
+        .as_ref()
+        .map(|w| w.path().join("index"))
+        .unwrap_or_else(|| project.to_owned())
+        .canonicalize()?;
+    let mut files = vec![];
+    let mut lines = options.lines.then(Lines::new);
+    for path in paths {
+        let full = root.join(path);
+        ensure!(
+            full.is_file() && !full.is_symlink() && full.canonicalize()?.starts_with(&root),
+            "unsupported changed path {path}"
+        );
+        files.push(path.to_owned());
+        if let Some(ref mut ranges) = lines {
+            let spans = if added.contains(path) {
+                vec![(1, u64::MAX)]
+            } else {
+                let mut patch = diff.clone();
+                patch.extend(["--unified=0", "--", path]);
+                hunks(&git.read(&patch)?)?
+            };
+            ranges.insert(path.to_owned(), spans);
+        }
+    }
+    Ok(Selection {
+        root,
+        files,
+        lines,
+        _workspace: workspace,
+    })
+}
+
+impl Selection {
+    pub fn targets(&self, tool: &str, custom: bool) -> Vec<String> {
+        self.files
+            .iter()
+            .filter(|path| {
+                let ext = Path::new(path)
+                    .extension()
+                    .and_then(OsStr::to_str)
+                    .unwrap_or_default();
+                custom
+                    || match tool {
+                        "ruff" | "ty" => matches!(ext, "py" | "pyi" | "ipynb"),
+                        "cargo" | "clippy" => ext == "rs" || path.ends_with("Cargo.toml"),
+                        "bunfmt" | "bunlint" => matches!(
+                            ext,
+                            "js" | "ts" | "mjs" | "cjs" | "tsx" | "jsx" | "mts" | "cts"
+                        ),
+                        _ => true,
+                    }
+            })
+            .map(|p| self.root.join(p).display().to_string())
+            .collect()
+    }
+    pub fn filter(&self, report: &mut Report) {
+        if !report.status.complete() {
+            return;
+        }
+        if report.status == StepStatus::Findings && report.findings.is_empty() {
+            if self.lines.is_some() {
+                report.status = StepStatus::Partial;
+            }
+            return;
+        }
+        report.findings.retain(|f| {
+            if f.file.is_empty() || (self.lines.is_some() && f.line == 0) {
+                report.status = StepStatus::Partial;
+                return true;
+            }
+            self.files.binary_search(&f.file).is_ok()
+                && self.lines.as_ref().is_none_or(|lines| {
+                    lines.get(&f.file).is_some_and(|ranges| {
+                        ranges
+                            .iter()
+                            .any(|&(start, end)| f.line >= start && f.line < end)
+                    })
+                })
+        });
+        if report.status.complete() && report.findings.is_empty() {
+            report.status = StepStatus::Passed;
+        }
+    }
+}
+
+#[test]
+fn zero_context_hunks_do_not_include_removed_lines() {
+    assert_eq!(
+        hunks("@@ -1 +1,0 @@\n@@ -3 +2 @@\n@@ -5,2 +4,3 @@").unwrap(),
+        [(1, 1), (2, 3), (4, 7)]
+    );
+}

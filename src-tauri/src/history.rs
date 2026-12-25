@@ -92,7 +92,11 @@ pub(crate) fn coverage(run: &Run) -> Result<Value> {
         .targets
         .iter()
         .collect::<std::collections::BTreeSet<_>>();
-    Ok(json!([targets, plan]))
+    Ok(if let Some(git) = &run.git_scope {
+        json!([targets, plan, git])
+    } else {
+        json!([targets, plan])
+    })
 }
 pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
     record_with(db, run, s, &Default::default())
@@ -248,6 +252,7 @@ mod tests {
         let finding:Finding=serde_json::from_value(json!({"tool":"ruff","file":"dir/a.py","code":"F821","line":1,"column":2,"message":"name","severity":"error"})).unwrap();
         Run {
             timings: None,
+            git_scope: None,
             id: 0,
             targets: vec![],
             compared_to: None,

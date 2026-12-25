@@ -86,6 +86,8 @@ struct Input {
     timeout: Option<u64>,
     #[command(flatten)]
     comparison: my_project::snapshots::Comparison,
+    #[command(flatten)]
+    git: my_project::git_scope::GitOptions,
 }
 fn run() -> anyhow::Result<u8> {
     let action = Cli::parse().command;
@@ -180,8 +182,13 @@ fn run() -> anyhow::Result<u8> {
         profile: a.profile,
         no_doctor: a.no_doctor,
         comparison: a.comparison,
+        git: a.git,
     };
     if !check {
+        anyhow::ensure!(
+            !req.git.active() && !req.git.lines,
+            "Git scopes require check"
+        );
         anyhow::ensure!(
             req.comparison.save_as.is_none() && req.comparison.compare.is_none(),
             "snapshots require check"

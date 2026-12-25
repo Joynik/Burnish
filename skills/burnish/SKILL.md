@@ -26,3 +26,6 @@ interpreting result JSON. Treat unknown coverage as unverified and report catalo
 For before/after checks use a task-specific `--session` with `--save-as before` and then
 `--compare before`. Keep the plan unchanged. Bound results with `--max-bytes 8000`, then request the
 same options with `results ID --offset NEXT` using the reported next offset.
+
+Use `check . --changed` for working tree changes, `--staged` for the index, or `--since REV` for
+changes since a commit. Add `--lines` to filter structured findings to added or modified lines.

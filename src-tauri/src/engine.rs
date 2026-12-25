@@ -103,6 +103,8 @@ pub struct Run {
     #[serde(default)]
     pub timings: Option<Timings>,
     #[serde(default)]
+    pub git_scope: Option<serde_json::Value>,
+    #[serde(default)]
     pub targets: Vec<String>,
     #[serde(default)]
     pub compared_to: Option<i64>,
@@ -151,6 +153,36 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     let job = crate::jobs::Job::start(&db, &root, &project, source)?;
     timings.queue_ms = elapsed(queued);
     drop(guard);
+    ensure!(
+        !req.git.lines || req.git.active(),
+        "--lines needs --staged, --changed or --since"
+    );
+    let selection = if req.git.active() {
+        ensure!(
+            req.path.is_empty(),
+            "Git scope conflicts with explicit paths"
+        );
+        let scope = crate::git_scope::select(
+            &project,
+            &temp,
+            &req.git,
+            settings.paths.get("git").map(String::as_str),
+        )?;
+        plan.retain(|step| {
+            !scope
+                .targets(&step.tool, settings.tools.contains_key(&step.tool))
+                .is_empty()
+        });
+        ensure!(!plan.is_empty(), "no matching tools for changed files");
+        targets = scope
+            .files
+            .iter()
+            .map(|p| project.join(p).display().to_string())
+            .collect();
+        Some(scope)
+    } else {
+        None
+    };
     if !req.no_doctor {
         let probe = Instant::now();
         crate::doctor::inspect(&mut plan, &settings, &project)?;
@@ -196,7 +228,32 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         let step_start = Instant::now();
         let lease = crate::maintenance::Cache::for_tool(&project, &cache, &step.tool)?;
         let cache_nonempty = fs::read_dir(&lease.path)?.next().transpose()?.is_some();
-        let res = run_step(step, &temp, &project, &targets, &settings, &lease.path);
+        let check_root = selection
+            .as_ref()
+            .map_or(project.as_path(), |scope| scope.root.as_path());
+        let mut actual = step.clone();
+        let selected;
+        let step_targets = if let Some(scope) = &selection {
+            actual.directory = check_root
+                .join(step.directory.strip_prefix(&project)?)
+                .canonicalize()?;
+            ensure!(
+                actual.directory.starts_with(check_root),
+                "invalid snapshot directory"
+            );
+            selected = scope.targets(&step.tool, settings.tools.contains_key(&step.tool));
+            &selected
+        } else {
+            &targets
+        };
+        let res = run_step(
+            &actual,
+            &temp,
+            check_root,
+            step_targets,
+            &settings,
+            &lease.path,
+        );
         let mut report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
             status: StepStatus::failure(&e),
@@ -204,7 +261,10 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
             original: String::new(),
             findings: vec![],
         });
-        crate::fingerprint::capture(&project, &mut report.findings);
+        if let Some(scope) = &selection {
+            scope.filter(&mut report);
+        }
+        crate::fingerprint::capture(check_root, &mut report.findings);
         timings.steps.push(StepTime {
             tool: step.tool.clone(),
             elapsed_ms: elapsed(step_start),
@@ -242,6 +302,9 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     timings.total_ms = elapsed(started);
     let mut run = Run {
         timings: Some(timings),
+        git_scope: selection
+            .as_ref()
+            .map(|scope| serde_json::json!({"options":req.git,"ranges":scope.lines})),
         id: 0,
         targets,
         compared_to: None,

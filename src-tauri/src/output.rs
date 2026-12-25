@@ -189,7 +189,7 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
                     .collect();
                 let data = serde_json::json!({
                     "schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
-                    "id":run.id,"project":run.project,"status":status,"run_status":run_status,
+                    "id":run.id,"project":run.project,"git_scope":run.git_scope,"status":status,"run_status":run_status,
                     "exit_code":code,"compared_to":run.compared_to,"warning":run.warning,
                     "resolved":run.resolved.len(),"total":total,"remaining":remaining,
                     "next_offset":next,"returned":page.len(),"findings":page,"steps":steps

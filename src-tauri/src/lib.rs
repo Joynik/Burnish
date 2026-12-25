@@ -11,6 +11,7 @@ pub mod doctor;
 pub mod engine;
 mod exclusions;
 mod fingerprint;
+pub mod git_scope;
 pub mod history;
 pub mod inventory;
 pub mod jobs;

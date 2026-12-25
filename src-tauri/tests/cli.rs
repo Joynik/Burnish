@@ -732,3 +732,86 @@ fn history_preserves_timing_and_absent_doctor() {
         assert!(times["steps"][0]["cache_nonempty"].is_boolean());
     }
 }
+
+#[test]
+fn git_scope_reads_the_index_and_honors_changed_lines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("project");
+    fs::create_dir(&p).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("/usr/bin/git")
+            .current_dir(&p)
+            .env("HOME", tmp.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["init", "-q"]);
+    let file = p.join("a space.py");
+    fs::write(&file, "print(old)\nprint(1)\n").unwrap();
+    git(&["add", "."]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "base",
+    ]);
+    fs::write(&file, "print(old)\nprint(staged)\n").unwrap();
+    git(&["add", "."]);
+    fs::write(&file, "print(old)\nprint(worktree)\n").unwrap();
+    let index = fs::read(p.join(".git/index")).unwrap();
+    let call = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .current_dir(&p)
+            .env("BURNISH_HOME", tmp.path().join("state"))
+            .args(["check", "--level", "light", "--format", "json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let staged = call(&["--staged", "--lines"]);
+    assert_eq!(staged["total"], 1);
+    assert!(
+        staged["findings"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("staged")
+    );
+    let current = call(&["--changed", "--lines"]);
+    assert_eq!(current["total"], 1);
+    assert!(
+        current["findings"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("worktree")
+    );
+    assert_eq!(call(&["--since", "HEAD"])["total"], 2);
+    assert_eq!(index, fs::read(p.join(".git/index")).unwrap());
+    assert_eq!(
+        fs::read_to_string(file).unwrap(),
+        "print(old)\nprint(worktree)\n"
+    );
+    git(&["mv", "a space.py", "renamed.py"]);
+    let renamed = call(&["--staged"]);
+    assert_eq!(renamed["findings"][0]["file"], "renamed.py");
+    git(&["rm", "--cached", "-f", "renamed.py"]);
+    let deleted = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", tmp.path().join("state"))
+        .current_dir(&p)
+        .args(["check", "--level", "light", "--staged"])
+        .output()
+        .unwrap();
+    assert_eq!(deleted.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&deleted.stderr).contains("no changed files"));
+}

@@ -133,3 +133,18 @@ shared default namespace. Numeric comparisons select a run ID. Incompatible plan
 A byte limit prioritizes severity unless an explicit sort is supplied. Repeat the same filter, sort
 and byte limit with `--offset` set to `next_offset`. Increase the budget if one complete finding
 cannot fit. Original streams are never truncated. A tiny budget can only return an error indicator.
+
+## Check Git changes
+
+```sh
+burnish check . --changed
+burnish check . --staged --lines
+burnish check . --since main --lines
+```
+
+Use a trusted repository root. Changed and since compare the working tree to HEAD or a commit and
+include untracked, non-ignored files. Staged checks use an isolated index checkout. Local untracked
+dependencies may be unavailable in it. No dependency installation takes place. Line scope filters
+structured findings to added or edited lines. It cannot hide execution errors. Renames are treated
+as additions at the new path. Deleted paths are omitted. Empty selections return 2 instead of
+silently widening to the whole project. Use a configured absolute Git path in `paths.git` if needed.
