@@ -2,6 +2,7 @@ import * as React from "react";
 import { useEffect, useState } from "react";
 
 import { Button } from "./components/ui/button";
+import type { Policy } from "./contracts";
 import { useEvent } from "./event";
 import { api, type Translate } from "./model";
 import { previewQueue } from "./preview-queue";
@@ -11,13 +12,14 @@ type Rendered = { stdout: string; stderr: string; code: number; remaining: numbe
 type Props = {
     id: number;
     json: boolean;
+    policy?: Policy;
     tool: string;
     search: string;
     severity: string;
     t: Translate;
 };
 const limit = 50;
-export function AgentPreview({ id, json, tool, search, severity, t }: Props) {
+export function AgentPreview({ id, json, tool, search, severity, policy, t }: Props) {
     const [offset, set] = useState(0);
     const [result, show] = useState<Rendered>();
     const [error, fail] = useState("");
@@ -31,6 +33,7 @@ export function AgentPreview({ id, json, tool, search, severity, t }: Props) {
     useEffect(() => {
         let active = true;
         const options = {
+            ...policy,
             format: json ? "json" : "agent",
             offset,
             limit,
@@ -57,7 +60,7 @@ export function AgentPreview({ id, json, tool, search, severity, t }: Props) {
         return () => {
             active = false;
         };
-    }, [id, json, tool, search, severity, offset]);
+    }, [id, json, tool, search, severity, offset, policy]);
     if (error) {
         return (
             <>

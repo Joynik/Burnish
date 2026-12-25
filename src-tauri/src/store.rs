@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS exclusions(id INTEGER PRIMARY KEY,project TEXT,tool T
         }
         tx.commit()?;
     }
+    crate::run_store::ensure_ranks(&db)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS snapshots(project TEXT NOT NULL,session TEXT NOT NULL,name TEXT NOT NULL,run INTEGER NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(project,session,name));
     CREATE INDEX IF NOT EXISTS snapshots_by_run ON snapshots(run);
     CREATE TRIGGER IF NOT EXISTS clear_snapshots AFTER DELETE ON runs BEGIN DELETE FROM snapshots WHERE run=OLD.id; END;")?;

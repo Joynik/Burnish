@@ -1,12 +1,19 @@
 //! Store bounded diagnostic pages separately from raw output. All writes share the run transaction.
+use crate::diagnostics::Finding;
 use crate::{engine::Run, history};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::json;
 
 const PAGE: usize = 100;
 
+pub(crate) fn ensure_ranks(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS run_ranks(run INTEGER PRIMARY KEY, body TEXT NOT NULL);
+ CREATE TRIGGER IF NOT EXISTS clear_ranks AFTER DELETE ON runs BEGIN DELETE FROM run_ranks WHERE run=OLD.id; END;")?;
+    Ok(())
+}
 pub fn migrate(db: &Connection) -> Result<()> {
+    ensure_ranks(db)?;
     db.execute_batch("ALTER TABLE runs ADD COLUMN coverage TEXT;
         ALTER TABLE runs ADD COLUMN bytes INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX compatible_run ON runs(project,coverage,pinned DESC,id DESC);
@@ -85,14 +92,30 @@ pub fn write(db: &Connection, run: &Run) -> Result<()> {
     };
     save(-1, &run.resolved)?;
     let mut reports = vec![];
+    let mut rank_index = Vec::new();
     for (index, r) in run.reports.iter().enumerate() {
         save(index as i64, &r.findings)?;
         db.execute(
             "INSERT INTO run_streams(run,step,original,stderr) VALUES(?,?,?,?)",
             params![run.id, index as i64, r.original, r.stderr],
         )?;
+        let ranks: Vec<_> = r
+            .findings
+            .chunks(PAGE)
+            .map(|rows| {
+                let mut counts = [0usize; 4];
+                for f in rows {
+                    counts[f.severity.rank()] += 1;
+                }
+                counts
+            })
+            .collect();
+        rank_index.push(ranks);
         reports.push(json!({"tool":r.tool,"status":r.status,"stderr":excerpt(&r.stderr),"original":"","findings":[],"count":r.findings.len()}));
     }
+    let index = serde_json::to_string(&rank_index)?;
+    bytes += index.len();
+    db.execute("INSERT INTO run_ranks VALUES(?,?)", params![run.id, index])?;
     bytes += run
         .reports
         .iter()
@@ -113,11 +136,18 @@ pub fn write(db: &Connection, run: &Run) -> Result<()> {
     Ok(())
 }
 
-pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
-    let (body,plan):(String,String)=db.query_row("SELECT runs.body,run_plans.body FROM runs JOIN run_plans ON run_plans.run=runs.id WHERE runs.id=?",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    let summary: serde_json::Value = serde_json::from_str(&body)?;
+fn metadata(db: &Connection, id: i64) -> Result<(Run, serde_json::Value)> {
+    let (body, plan): (String, String) = db.query_row(
+        "SELECT r.body,p.body FROM runs r JOIN run_plans p ON p.run=r.id WHERE r.id=?",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let mut run: Run = serde_json::from_str(&body)?;
     run.plan = serde_json::from_str(&plan)?;
+    Ok((run, serde_json::from_str(&body)?))
+}
+pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
+    let (mut run, summary) = metadata(db, id)?;
     let mut stmt = db.prepare("SELECT step,body FROM run_pages WHERE run=? ORDER BY step,page")?;
     let mut pages = stmt.query([id])?;
     while let Some(page) = pages.next()? {
@@ -169,19 +199,20 @@ pub fn window(
     offset: usize,
     limit: usize,
     tool: Option<&str>,
+    by_severity: bool,
 ) -> Result<Option<Window>> {
-    let (body, plan, excluded): (String, String, bool) = db.query_row(
-        "SELECT r.body,p.body,EXISTS(SELECT 1 FROM exclusions WHERE project=r.project)
-        FROM runs r JOIN run_plans p ON p.run=r.id WHERE r.id=?",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    let (mut run, summary) = metadata(db, id)?;
+    let excluded: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM exclusions WHERE project=?)",
+        [&run.project],
+        |r| r.get(0),
     )?;
-    if excluded && db.query_row("SELECT EXISTS(SELECT 1 FROM exclusions WHERE project=(SELECT project FROM runs WHERE id=?) AND disabled=0 AND (expires IS NULL OR expires>unixepoch()))",[id],|r|r.get::<_,bool>(0))? {
+    if excluded&&db.query_row("SELECT EXISTS(SELECT 1 FROM exclusions WHERE project=? AND disabled=0 AND (expires IS NULL OR expires>unixepoch()))",[&run.project],|r|r.get::<_,bool>(0))? {
         return Ok(None);
     }
-    let mut run: Run = serde_json::from_str(&body)?;
-    let summary: serde_json::Value = serde_json::from_str(&body)?;
-    run.plan = serde_json::from_str(&plan)?;
+    if by_severity {
+        return severity_window(db, run, &summary, tool, offset, limit);
+    }
     let mut total = 0usize;
     let mut stmt = db.prepare("SELECT body FROM run_pages WHERE run=? AND step=? AND page=?")?;
     for (step, report) in run.reports.iter_mut().enumerate() {
@@ -217,6 +248,113 @@ pub fn window(
         total,
         resolved: summary["resolved_count"].as_u64().unwrap_or_default() as usize,
     }))
+}
+
+/// Count rank buckets before loading any page. Older summaries use the full reader.
+fn severity_window(
+    db: &Connection,
+    mut run: Run,
+    summary: &serde_json::Value,
+    tool: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<Option<Window>> {
+    use rusqlite::OptionalExtension;
+    let Some(index) = db
+        .query_row("SELECT body FROM run_ranks WHERE run=?", [run.id], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let index: Vec<Vec<[usize; 4]>> = serde_json::from_str(&index)?;
+    ensure!(index.len() == run.reports.len(), "missing severity index");
+    let mut buckets = Vec::new();
+    let mut total = 0usize;
+    for (step, report) in run.reports.iter().enumerate() {
+        if tool.is_some_and(|t| t != report.tool) {
+            continue;
+        }
+        let meta = &summary["reports"][step];
+        let pages = &index[step];
+        let count = pages.iter().flatten().sum::<usize>();
+        ensure!(meta["count"] == count, "inconsistent severity counts");
+        total += count;
+        buckets.push((step, pages));
+    }
+    let mut read = db.prepare("SELECT body FROM run_pages WHERE run=? AND step=? AND page=?")?;
+    let mut skip = offset;
+    let mut needed = limit;
+    'ranks: for rank in 0..4 {
+        for (step, pages) in &buckets {
+            for (page, counts) in pages.iter().enumerate() {
+                if needed == 0 {
+                    break 'ranks;
+                }
+                let n = counts[rank];
+                if skip >= n {
+                    skip -= n;
+                    continue;
+                }
+                let body: String =
+                    read.query_row(params![run.id, *step as i64, page as i64], |row| row.get(0))?;
+                let mut chunk: Vec<Finding> = serde_json::from_str(&body)?;
+                chunk.retain(|f| f.severity.rank() == rank);
+                ensure!(chunk.len() == n, "inconsistent diagnostic page");
+                let take = (n - skip).min(needed);
+                run.reports[*step]
+                    .findings
+                    .extend(chunk.into_iter().skip(skip).take(take));
+                skip = 0;
+                needed -= take;
+            }
+        }
+    }
+    Ok(Some(Window {
+        run,
+        total,
+        resolved: summary["resolved_count"].as_u64().unwrap_or_default() as usize,
+    }))
+}
+
+/// Read only the chunk containing a stable one-based agent or desktop number.
+pub fn finding(db: &Connection, id: i64, number: usize) -> Result<(Run, Finding)> {
+    let tx = db.unchecked_transaction()?;
+    let (run, meta) = metadata(&tx, id)?;
+    let mut offset = number
+        .checked_sub(1)
+        .context("finding numbers start at 1")?;
+    let mut step = -1i64;
+    for (i, report) in meta["reports"]
+        .as_array()
+        .context("missing reports")?
+        .iter()
+        .enumerate()
+    {
+        let count = report["count"].as_u64().context("missing count")? as usize;
+        if offset < count {
+            step = i as i64;
+            break;
+        }
+        offset -= count;
+    }
+    ensure!(
+        step >= 0 || offset < meta["resolved_count"].as_u64().unwrap_or_default() as usize,
+        "unknown finding"
+    );
+    let raw: String = tx.query_row(
+        "SELECT body FROM run_pages WHERE run=? AND step=? AND page=?",
+        params![id, step, (offset / PAGE) as i64],
+        |r| r.get(0),
+    )?;
+    let mut row = serde_json::from_str::<Vec<Finding>>(&raw)?
+        .into_iter()
+        .nth(offset % PAGE)
+        .context("missing finding")?;
+    row.excluded =
+        step >= 0 && crate::exclusions::Index::load(&tx, &run.project)?.matches(&row, |_| {});
+    Ok((run, row))
 }
 
 #[cfg(test)]

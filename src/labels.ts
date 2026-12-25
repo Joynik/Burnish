@@ -1,6 +1,9 @@
 import type { Translate } from "./model";
 
 const labels: Record<string, string> = {
+    error: "Ошибка",
+    warning: "Предупреждение",
+    info: "Информация",
     new: "Новое",
     existing: "Прежнее",
     resolved: "Устранено",

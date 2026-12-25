@@ -12,10 +12,10 @@ A stricter linter can flag hundreds of issues in an existing project. Burnish le
 baseline, check your changes and see which problems you introduced or fixed.
 
 - **Choose the scope.** Check a whole project, changed files or just what you staged.
-- **Set the bar.** Pick Light, Standard or Strict. Browse rules and build your own profiles.
-- **Review the results.** Filter by tool or severity and see new and resolved findings.
-- **Work with a coding agent.** Use the same profiles from the bundled CLI with compact or JSON
-  output.
+- **Set the bar.** Preview a preset and limit new errors or warnings before committing.
+- **Review the results.** Compare against Git, inspect a finding and open it in your editor.
+- **Work with a coding agent.** Use the same profiles from the bundled CLI and request numbered
+  findings with a byte limit.
 
 Burnish runs locally on macOS. It uses tools you already have, such as Ruff, ty and Clippy. It does
 not install checkers or apply fixes.

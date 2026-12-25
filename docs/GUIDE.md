@@ -20,6 +20,40 @@ Select one or more languages when a project uses multiple toolchains. Set the wo
 preset for nested manifests. Cargo requires a current lockfile and locally available dependencies.
 Bun and Cargo can read project settings. Review [isolation limits](ISOLATION.md) before use.
 
+## Review before committing
+
+1. In Checks, open **Git, profile and quality**. Select Changed, Staged or Since commit.
+2. Select **Preview files** to inspect the Git selection. Tool and language filters apply later.
+3. Enable comparison or choose a quality gate. Review requires isolated settings.
+4. Run the check. Expand a finding to inspect the message, profile, rule and source.
+5. Expand **Check duration** to compare the last compatible run and inspect slow steps.
+
+```text
+Git selection → baseline check → current check → comparison → gate result
+```
+
+The gate evaluates all active findings before you filter the view. Standard permits five new
+warnings. Strict permits none. Both reject new errors by default. See [gate options](CLI.md).
+
+Choose VS Code, Cursor, Zed or IntelliJ IDEA to open a finding. The editor launcher must be
+available to Burnish. For another editor, supply a trusted absolute executable path and a JSON
+argument list such as `["--goto", "{file}:{line}:{column}"]`. Check the command before confirming.
+Burnish starts the editor outside the check sandbox, without a shell. The preference stays on this
+machine. If the source changed, rerun the check before opening a location.
+
+Timings include queueing, Git, baseline execution, tool steps, storage and cleanup. The memory peak
+covers the Burnish process lifetime and excludes child tools. A reused file count refers only to the
+optional incremental Ruff check. Cache sizes alone do not identify cache hits.
+
+## Try a preset
+
+In Tools → Presets, edit an existing preset. Choose **Preview impact** to see matching rules,
+profiles and project bindings. Catalog counts are estimates. Select a registered project and choose
+**Run both versions** to check the saved and draft steps with disposable caches. This runs the
+selected tool twice unless a version disables it. Burnish shows active counts and up to 20 changes.
+The trial leaves settings, history and exclusion counters unchanged. Save or discard the draft
+before leaving Tools.
+
 ## Local data
 
 Burnish stores its settings, logs, database and caches under `~/.config/.burnish` by default. The

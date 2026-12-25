@@ -74,14 +74,14 @@ pub fn saved(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<R
         && o.change.is_none()
         && o.severity.is_none()
         && o.search.as_deref().is_none_or(str::is_empty)
-        && o.sort.is_none()
-        && o.max_bytes.is_none()
+        && o.sort.as_deref().is_none_or(|sort| sort == "severity")
         && let Some(w) = crate::run_store::window(
             &tx,
             id,
             o.offset,
             if o.summary { 0 } else { o.limit },
             o.tool.as_deref(),
+            o.sort.is_some() || o.max_bytes.is_some(),
         )?
         && !is_review(&w.run)
     {
@@ -191,7 +191,8 @@ fn render_inner(
                         ])
                     })
                     .collect();
-                let data = serde_json::json!({"id":run.id,"exit_code":code,"run_status":run_status,"quality":quality,"total":total,"next_offset":next,"items":items,"warning":run.warning});
+                let steps: Vec<_> = run.reports.iter().map(|r| (&r.tool, r.status)).collect();
+                let data = serde_json::json!({"schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),"id":run.id,"exit_code":code,"run_status":run_status,"quality":quality,"total":total,"next_offset":next,"items":items,"steps":steps,"compared_to":run.compared_to,"warning":run.warning});
                 writeln!(stdout, "{data}")?;
             }
             Format::Compact => {
@@ -350,12 +351,7 @@ fn rank<'a>(r: &'a Finding, sort: &str) -> &'a str {
         "file" => &r.file,
         "rule" => &r.code,
         "change" => r.change.as_str(),
-        "severity" => match r.severity.as_str() {
-            "error" => "0",
-            "warning" => "1",
-            "info" => "2",
-            _ => "3",
-        },
+        "severity" => ["0", "1", "2", "3"][r.severity.rank()],
         _ => &r.tool,
     }
 }
@@ -392,7 +388,7 @@ pub fn page(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<se
         let chunk: Vec<Finding> = serde_json::from_str(&row.get::<_, String>(0)?)?;
         for mut f in chunk {
             number += 1;
-            f.excluded = index.matches(&f, |_| {});
+            f.excluded = !resolved && index.matches(&f, |_| {});
             if !o.matches(&f, &term) {
                 continue;
             }

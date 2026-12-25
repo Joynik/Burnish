@@ -14,6 +14,8 @@
 ### Changed
 
 - Generate desktop contracts and tool names from Rust. Share filters and page desktop results.
+- Index severity counts per diagnostic page for bounded output and read individual findings
+  directly.
 - Load large tool streams on demand, reuse the cancellation reader, and refresh cache inventory
   incrementally. History upgrades atomically to schema 4.
 

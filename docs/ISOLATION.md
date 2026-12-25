@@ -6,7 +6,7 @@ utility. No Docker image or background service is required.
 1. Resolve the project, temporary workspace and cache. Reject overlapping project storage.
 2. Clear the inherited environment and use a private home and temporary directory.
 3. Allow reads, subprocesses and writes to the workspace, leased tool cache and /dev/null.
-4. Capture stdout and stderr. Enforce a timeout and output limit. Stop the process group on
+4. Capture stdout and stderr. Enforce a timeout and a shared 16 MiB limit. Stop the process group on
    cancellation. Never retry without isolation.
 
 Only check trusted projects and executables. The profile allows broad reads. A tool can include

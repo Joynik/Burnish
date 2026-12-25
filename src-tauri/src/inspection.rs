@@ -1,5 +1,5 @@
 //! Finding numbers follow stored execution order, with resolved findings at the end.
-use crate::{diagnostics::Finding, engine::Run, history, inventory};
+use crate::{diagnostics::Finding, engine::Run, inventory};
 use anyhow::{Context, Result, ensure};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -36,19 +36,9 @@ fn source(run: &Run, f: &Finding) -> Option<(PathBuf, String)> {
     }
     Some((path, body))
 }
-fn row(run: &Run, number: usize) -> Result<&Finding> {
-    all(run)
-        .nth(
-            number
-                .checked_sub(1)
-                .context("finding numbers start at 1")?,
-        )
-        .context("unknown finding")
-}
 pub fn inspect(db: &Connection, id: i64, number: usize, lang: &str) -> Result<Value> {
     ensure!(matches!(lang, "en" | "ru"), "unsupported language");
-    let run = history::load(db, id, false)?;
-    let f = row(&run, number)?;
+    let (run, f) = crate::run_store::finding(db, id, number)?;
     let step = run
         .plan
         .iter()
@@ -65,7 +55,7 @@ pub fn inspect(db: &Connection, id: i64, number: usize, lang: &str) -> Result<Va
         .iter()
         .filter(|(id, _)| crate::coverage::score(&f.tool, id, code, group).is_some())
         .collect();
-    let context = source(&run, f).map(|(_, body)| {
+    let context = source(&run, &f).map(|(_, body)| {
         let first = f.line.saturating_sub(3) as usize;
         body.lines()
             .enumerate()
@@ -90,7 +80,7 @@ pub fn inspect(db: &Connection, id: i64, number: usize, lang: &str) -> Result<Va
         _ => None,
     };
     Ok(
-        json!({"id":id,"number":number,"finding":f,"summary":f.compact(),"rule":rule,"example":example,"context":context,"profile":step.profile,"profile_source":step.profile_source,"definition_source":step.definition_source,"preset":step.preset,"selectors":selectors,"compared_to":run.compared_to,"version":step.version,"severity_source":if f.tool=="ruff"{"Burnish"}else{&f.tool}}),
+        json!({"schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),"id":id,"number":number,"finding":f,"summary":f.compact(),"rule":rule,"example":example,"context":context,"profile":step.profile,"profile_source":step.profile_source,"definition_source":step.definition_source,"preset":step.preset,"selectors":selectors,"compared_to":run.compared_to,"version":step.version,"severity_source":if f.tool=="ruff"{"Burnish"}else{&f.tool}}),
     )
 }
 
@@ -140,9 +130,8 @@ impl Editor {
     }
 }
 pub fn open(db: &Connection, id: i64, number: usize, editor: Editor) -> Result<()> {
-    let run = history::load(db, id, false)?;
-    let f = row(&run, number)?;
-    let (path, _) = source(&run, f).context("source changed or unavailable")?;
+    let (run, f) = crate::run_store::finding(db, id, number)?;
+    let (path, _) = source(&run, &f).context("source changed or unavailable")?;
     let mut command = editor.command(&path, f.line, f.column)?;
     let status = command
         .current_dir(crate::engine::home()?)

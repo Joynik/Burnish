@@ -22,3 +22,9 @@ test("inherited Clippy groups and ty exclusions remain visible", () => {
     ).toBe(true);
     expect(selection("ty", preset(["all"]), preset([], ["F401"]))(rule)).toBe(false);
 });
+
+test("ty preview rules do not require the Ruff preview switch", () => {
+    const current = { ...preset(["F401"]), preview: false };
+    expect(selection("ty", current)({ ...rule, preview: true })).toBe(true);
+    expect(selection("ruff", current)({ ...rule, preview: true })).toBe(false);
+});

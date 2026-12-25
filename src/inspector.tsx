@@ -99,9 +99,10 @@ export function Inspector({
             {data && (
                 <>
                     <small>
-                        {data.version} · {data.profile} ({label(data.profile_source, t)} /{" "}
-                        {label(data.definition_source, t)}) → {data.preset} · {r.severity} (
-                        {data.severity_source})
+                        {data.version} · {data.profile} ({label(data.profile_source, t)}
+                        {data.profile_source !== data.definition_source &&
+                            " / " + label(data.definition_source, t)}
+                        ) → {data.preset} · {label(r.severity, t)} ({data.severity_source})
                     </small>
                     {r.change && (
                         <small>

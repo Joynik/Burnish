@@ -459,6 +459,7 @@ export function Results({
                 <AgentPreview
                     key={JSON.stringify([run.id, tab, tool, severity, q])}
                     id={run.id}
+                    policy={run.policy}
                     json={tab === 3}
                     search={q}
                     tool={tool}

@@ -149,9 +149,57 @@ structured findings to added or edited lines. It cannot hide execution errors. R
 as additions at the new path. Deleted paths are omitted. Empty selections return 2 instead of
 silently widening to the whole project. Use a configured absolute Git path in `paths.git` if needed.
 
+## Review a change
+
+```sh
+burnish check . --review --level light
+burnish check . --staged --gate strict --require-tool ruff --format json
+burnish check . --since main --lines --gate standard --max-new-warnings 2
+burnish results 142 --max-new-errors 0 --deny-excluded
+```
+
+`--review` defaults to changed files. Burnish checks the committed versions in a temporary checkout
+using a private Git index. It then checks the selected working tree or staged files with the same
+plan. With `--lines`, each side uses its own hunk ranges. New files start with no baseline findings.
+The summary covers selected files, new errors and warnings, existing, resolved, ambiguous and
+excluded findings. Deleted files are outside this comparison. External project settings, including
+Bun presets, prevent review. Use a compatible profile or run a plain scoped check.
+
+A gate uses the complete run before display filters or pagination. Git scopes automatically request
+review unless you select a saved comparison. Other scopes require a compatible saved baseline.
+Strict permits zero new errors and warnings. Standard permits zero new errors and five new warnings.
+Override either count with `--max-new-errors` or `--max-new-warnings`. Gate flags without a named
+policy start from strict limits. Use `--require-tool ruff,ty` for mandatory checks. This does not
+add tools to the plan. Use `--deny-excluded` to block active exclusions that match findings.
+
+A passing gate returns 0. A breached limit returns 1. Missing tools or baselines, incomplete checks,
+unstructured results and ambiguous active findings return 2. JSON keeps the filtered status and
+reports the decision in `quality` and `exit_code`. Set the policy again to evaluate a saved run.
+
+## Inspect a numbered finding
+
+```sh
+burnish check . --level light --format agent --max-bytes 8000
+burnish results 142 --format agent --offset 50
+burnish finding 142 51 --lang ru --format json
+```
+
+Agent JSON includes the run ID, step statuses, counts, exit code, next offset and compact items.
+Each item contains the one-based number, path, line, column, severity, tool, rule, change and
+message. Numbers follow stored order across filters and sorting. Resolved findings follow current
+findings. The inspector uses the installed catalog and reads local source on demand. A missing or
+changed file, an older run without a content hash or a file above 4 MiB has no excerpt.
+
+## Reuse clean files
+
+Use `burnish check . --level light --incremental` to reuse verified clean Python files on repeated
+direct Ruff checks. Burnish checks the plan, file contents and tool identity. It records only clean
+runs without stderr. Staged checks, external settings, preview rules, launchers and unsupported
+selectors or file types use regular execution. Other tools still run normally.
+
 ## Local history upgrade
 
-Opening history upgrades earlier databases to schema 3 in a single SQLite transaction. Keep a copy
+Opening history upgrades earlier databases to schema 4 in a single SQLite transaction. Keep a copy
 before switching versions. Older Burnish builds cannot open upgraded databases. An interrupted or
-invalid migration rolls back. The upgrade stores raw streams separately and indexes compatible runs.
-Database files can retain unused pages for reuse.
+invalid migration rolls back. Burnish stores raw output and stderr separately. Older runs without a
+severity index use the full reader. Database files can retain unused pages for reuse.

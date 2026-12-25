@@ -49,6 +49,14 @@ impl From<Severity> for String {
     }
 }
 impl Severity {
+    pub(crate) fn rank(&self) -> usize {
+        match self {
+            Self::Error => 0,
+            Self::Warning => 1,
+            Self::Info => 2,
+            Self::Custom(_) => 3,
+        }
+    }
     pub fn as_str(&self) -> &str {
         match self {
             Self::Error => "error",

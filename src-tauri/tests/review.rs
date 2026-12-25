@@ -468,3 +468,104 @@ fn desktop_pages_keep_numbers_and_counts_across_chunks() {
     assert_eq!(page["tools"]["ruff"], 350);
     assert_eq!(page["levels"]["error"], 350);
 }
+
+#[test]
+fn desktop_resolved_matches_cli_even_after_exclusion() {
+    let r = Repo::new();
+    r.write("a.py", "print(undefined)\n");
+    r.json(&["check", "--level", "light"], 1);
+    assert!(
+        r.cli(&[
+            "exclude", "1", "--tool", "ruff", "--rule", "F821", "--path", "a.py", "--reason",
+            "legacy"
+        ])
+        .status
+        .success()
+    );
+    r.write("a.py", "print(0)\n");
+    r.json(&["check", "--level", "light"], 0);
+    let db = my_project::store::open(&r.home, &r.p, &Settings::default()).unwrap();
+    let options =
+        serde_json::from_value(serde_json::json!({"format":"json","change":"resolved"})).unwrap();
+    let page = my_project::output::page(&db, 2, options).unwrap();
+    assert_eq!(page["total"], 1);
+    let detail = r.json(&["finding", "2", "1"], 0);
+    assert_eq!(detail["finding"]["change"], "resolved");
+    assert!(detail["context"].is_null());
+}
+#[test]
+fn byte_limited_pages_match_severity_order_across_chunks() {
+    let r = Repo::new();
+    r.write("a.py", &"import os\nprint(unknown)\n".repeat(155));
+    let d = r.json(
+        &[
+            "check", "--tool", "ruff", "--sort", "severity", "--limit", "1000",
+        ],
+        1,
+    );
+    assert!(d["total"].as_u64().unwrap() > 300);
+    for offset in [0, 99, 150, 154, 156, 300] {
+        let page = r.json(
+            &[
+                "results",
+                "1",
+                "--max-bytes",
+                "4200",
+                "--offset",
+                &offset.to_string(),
+            ],
+            1,
+        );
+        let n = page["returned"].as_u64().unwrap() as usize;
+        assert!(n > 0);
+        assert_eq!(
+            page["findings"].as_array().unwrap(),
+            &d["findings"].as_array().unwrap()[offset..offset + n]
+        );
+        assert_eq!(page["total"], d["total"]);
+    }
+}
+
+#[test]
+fn ambiguous_or_excluded_gates_cannot_silently_pass() {
+    let r = Repo::new();
+    let source = "print(missing)\nprint(missing)\n";
+    r.write("a.py", source);
+    r.commit();
+    r.write("a.py", &format!("# note\n{source}"));
+    let d = r.json(
+        &[
+            "check",
+            "--level",
+            "light",
+            "--changed",
+            "--gate",
+            "standard",
+        ],
+        2,
+    );
+    assert_eq!(d["quality"]["ambiguous"], 2);
+    let id = d["id"].to_string();
+    assert!(
+        r.cli(&[
+            "exclude", &id, "--tool", "ruff", "--rule", "F821", "--path", "a.py", "--reason",
+            "accepted"
+        ])
+        .status
+        .success()
+    );
+    let result = r.json(&["results", &id, "--gate", "strict", "--deny-excluded"], 1);
+    assert_eq!(result["quality"]["reason"], "excluded");
+    assert_eq!(result["quality"]["excluded"], 2);
+}
+#[test]
+fn combined_output_limit_covers_both_streams() {
+    let r = Repo::new();
+    let work = r._dir.path().join("temporary");
+    fs::create_dir(&work).unwrap();
+    let error=my_project::sandbox::timed(&r.p,&work,std::path::Path::new("/bin/sh"),&[std::ffi::OsStr::new("-c"),std::ffi::OsStr::new("/bin/dd if=/dev/zero bs=1048576 count=9 2>/dev/null; /bin/dd if=/dev/zero bs=1048576 count=9 >&2")],15).unwrap_err();
+    assert!(
+        error.to_string().contains("output limit exceeded"),
+        "{error}"
+    );
+}
