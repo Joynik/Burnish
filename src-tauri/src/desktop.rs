@@ -12,6 +12,11 @@ use tauri_plugin_dialog::DialogExt;
 async fn pick(app: tauri::AppHandle) -> Option<PathBuf> {
     app.dialog().file().blocking_pick_folder()?.into_path().ok()
 }
+fn desktop_result(run: engine::Run) -> Result<Value> {
+    let mut value = serde_json::to_value(&run)?;
+    value["pin_blocker"] = json!(history::pin_blocker(&run));
+    Ok(value)
+}
 fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     // Hold the shared lock across read/modify/write and preview job registration.
@@ -150,7 +155,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         "check" | "explain" | "doctor" => {
             let req: Request = serde_json::from_value(data)?;
             if op == "check" {
-                Ok(json!(engine::execute_from(&req, "Desktop")?))
+                desktop_result(engine::execute_from(&req, "Desktop")?)
             } else {
                 let mut steps = plan::build(&req, &settings)?;
                 if op == "doctor" {
@@ -166,10 +171,10 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             let options = serde_json::from_value(data["options"].clone())?;
             Ok(json!(my_project::output::render(&run, options)?))
         }
-        "results" => Ok(json!(history::read(
+        "results" => desktop_result(history::read(
             &*history::connection()?,
-            data.as_i64().unwrap_or_default()
-        )?)),
+            data.as_i64().unwrap_or_default(),
+        )?),
         "pin" => {
             history::pin(&*history::connection()?, data.as_i64().unwrap_or_default())?;
             Ok(Value::Null)

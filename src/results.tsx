@@ -133,6 +133,21 @@ export function Results({
             }
         }
     });
+    const pinHelp =
+        run.pin_blocker === "external"
+            ? t(
+                  "External project settings can change between runs. Use Burnish settings to pin a baseline.",
+                  "Настройки проекта могут измениться. Для закрепления используйте настройки Burnish.",
+              )
+            : run.pin_blocker === "incomplete"
+              ? t(
+                    "Only completed checks can be pinned.",
+                    "Можно закрепить только завершённую проверку.",
+                )
+              : t(
+                    "Replace the baseline for this profile, tool configuration and selection of files. Other baselines stay pinned.",
+                    "Заменить базу для этого профиля, настроек инструментов и выбранных файлов. Остальные базы сохранятся.",
+                );
     const pin = useEvent(async () => {
         try {
             await api("pin", run.id);
@@ -276,16 +291,16 @@ export function Results({
                         <Seg items={modes} value={mode} set={changeMode} />
                         <div className="baseline">
                             {run.compared_to && <small>Δ #{run.compared_to}</small>}
-                            <Button variant="outline" onClick={pin}>
+                            <Button
+                                variant="outline"
+                                onClick={pin}
+                                disabled={Boolean(run.pin_blocker)}
+                                title={pinHelp}
+                            >
                                 <Pin />
                                 {t("Pin baseline", "Закрепить результат")}
                             </Button>
-                            <Help
-                                text={t(
-                                    "Compare future checks with this run to track new and resolved issues.",
-                                    "Сравнивать следующие проверки с этой, чтобы видеть новые и исправленные проблемы.",
-                                )}
-                            />
+                            <Help text={pinHelp} />
                         </div>
                     </div>
                 </>

@@ -53,7 +53,9 @@ Compact is the default. JSON preserves structured fields and run status. Origina
 tool output. Diagnostic filters require parsed records. A page reports total, returned and remaining
 counts. Requesting a different page does not rerun the check.
 
-Compare with a pinned baseline or the previous comparable run. If any step uses project
+Compare with a pinned baseline or the previous comparable run. Pinning replaces only the baseline
+with the same profile, effective plan and set of paths. Path order does not matter. Incomplete
+checks and checks with external project settings cannot be pinned. If any step uses project
 configuration (including the built-in Bun check), Burnish skips automatic comparison because
 external rules may have changed. Check comparison warnings before interpreting changes. Excluded
 findings remain available. Agent exclusions require a reason. A missing tool, incomplete parse or

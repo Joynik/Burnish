@@ -60,6 +60,7 @@ export interface Report {
     status: string;
 }
 export interface Run {
+    pin_blocker?: "incomplete" | "external" | null;
     resolved?: Finding[];
     compared_to?: number;
     warning?: string;

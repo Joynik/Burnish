@@ -91,6 +91,15 @@ fn compare(run: &mut Run, previous: Run) {
     run.resolved = old.into_values().flatten().collect();
     run.resolved.sort_by_cached_key(key);
 }
+pub fn pin_blocker(run: &Run) -> Option<&'static str> {
+    if !complete(run) {
+        Some("incomplete")
+    } else if run.plan.iter().any(|s| s.settings.project_mode) {
+        Some("external")
+    } else {
+        None
+    }
+}
 fn coverage(run: &Run) -> Result<Value> {
     let mut plan = serde_json::to_value(&run.plan)?;
     for step in plan.as_array_mut().context("invalid plan")? {
@@ -99,11 +108,15 @@ fn coverage(run: &Run) -> Result<Value> {
             map.remove("rule_sources");
         }
     }
-    Ok(plan)
+    let targets = run
+        .targets
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    Ok(json!([targets, plan]))
 }
 pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
     let tx = db.unchecked_transaction()?;
-    if complete(run) && run.plan.iter().any(|step| step.settings.project_mode) {
+    if pin_blocker(run) == Some("external") {
         run.warning
             .push_str(" Comparison unavailable for external project settings.");
     } else if complete(run) {
@@ -111,17 +124,21 @@ pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
             "SELECT id,body,pinned FROM runs WHERE project=?1 ORDER BY pinned DESC,id DESC",
         )?;
         let mut rows = stmt.query([&run.project])?;
+        let key = coverage(run)?;
+        let mut other_pin = false;
+        let mut matched_pin = false;
         while let Some(r) = rows.next()? {
             let mut prev: Run = serde_json::from_str(&r.get::<_, String>(1)?)?;
-            if complete(&prev) && prev.targets == run.targets && coverage(&prev)? == coverage(run)?
-            {
+            if pin_blocker(&prev).is_none() && coverage(&prev)? == key {
+                matched_pin = r.get(2)?;
                 prev.id = r.get(0)?;
                 compare(run, prev);
                 break;
             }
-            if r.get::<_, bool>(2)? {
-                run.warning.push_str(" Pinned run has different coverage")
-            }
+            other_pin |= r.get::<_, bool>(2)?;
+        }
+        if other_pin && !matched_pin {
+            run.warning.push_str(" Pinned run has different coverage")
         }
     } else {
         run.warning.push_str(" Incomplete run")
@@ -142,12 +159,30 @@ pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
     Ok(())
 }
 pub fn pin(db: &Connection, id: i64) -> Result<()> {
-    let run = read(db, id)?;
-    ensure!(complete(&run), "cannot pin incomplete check");
-    db.execute(
-        "UPDATE runs SET pinned=(id=?1) WHERE project=?2",
-        params![id, run.project],
-    )?;
+    let tx = db.unchecked_transaction()?;
+    let run = read(&tx, id)?;
+    if let Some(reason) = pin_blocker(&run) {
+        anyhow::bail!("cannot pin baseline: {reason}");
+    }
+    let key = coverage(&run)?;
+    {
+        let mut stmt =
+            tx.prepare("SELECT id,body FROM runs WHERE project=?1 AND pinned=1 AND id<>?2")?;
+        let mut rows = stmt.query(params![run.project, id])?;
+        let mut replaced = vec![];
+        while let Some(row) = rows.next()? {
+            let old: Run = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            if coverage(&old)? == key {
+                replaced.push(row.get::<_, i64>(0)?);
+            }
+        }
+        drop(rows);
+        for old in replaced {
+            tx.execute("UPDATE runs SET pinned=0 WHERE id=?1", [old])?;
+        }
+    }
+    tx.execute("UPDATE runs SET pinned=1 WHERE id=?1", [id])?;
+    tx.commit()?;
     Ok(())
 }
 pub fn exclusions(db: &Connection, project: &str) -> Result<Value> {
@@ -234,6 +269,53 @@ mod tests {
                 findings: vec![finding],
             }],
         }
+    }
+    #[test]
+    fn pins_survive_other_profiles_scopes_and_rejected_replacements() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Settings::default();
+        let db = store::open(d.path(), Path::new("/project"), &s).unwrap();
+        let mut first = fixture();
+        let mut other = fixture();
+        other.plan[0].profile = "strict".into();
+        let mut paths = fixture();
+        paths.targets = vec!["a".into(), "b".into()];
+        for run in [&mut first, &mut other, &mut paths] {
+            record(&db, run, &s).unwrap();
+            pin(&db, run.id).unwrap();
+        }
+        for external in [true, false] {
+            let mut bad = fixture();
+            bad.plan[0].settings.project_mode = external;
+            if !external {
+                bad.reports[0].status = "failed".into();
+            }
+            record(&db, &mut bad, &s).unwrap();
+            assert!(pin(&db, bad.id).is_err());
+        }
+        let mut replacement = fixture();
+        replacement.targets = vec!["b".into(), "a".into()];
+        record(&db, &mut replacement, &s).unwrap();
+        assert_eq!(replacement.compared_to, Some(paths.id));
+        pin(&db, replacement.id).unwrap();
+        for base in [&first, &other, &replacement] {
+            let mut next = fixture();
+            next.plan.clone_from(&base.plan);
+            next.targets.clone_from(&base.targets);
+            record(
+                &db,
+                &mut next,
+                &Settings {
+                    history_mb: 0,
+                    ..s.clone()
+                },
+            )
+            .unwrap();
+            assert_eq!(next.compared_to, Some(base.id));
+            assert!(!next.warning.contains("Pinned"));
+            assert!(read(&db, base.id).is_ok());
+        }
+        assert!(read(&db, paths.id).is_err());
     }
     #[test]
     fn moved_and_excluded_are_not_resolved() {

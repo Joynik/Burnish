@@ -45,3 +45,8 @@
   comparisons.
 - Protect active checks during database moves and count only Burnish-owned cache and temporary data.
 - Preserve diagnostic paths, numeric rule codes and execution warnings across tools.
+- Retain diagnostics from failed Rust builds and return exit code 2 even after filtering. JSON
+  separates the selected status, full run status and process exit code.
+- Protect history and settings writes during database relocation.
+- Set the scope of custom tools and reject unsupported partial checks.
+- Keep separate baselines for different profiles and paths. Explain unavailable pinning.
