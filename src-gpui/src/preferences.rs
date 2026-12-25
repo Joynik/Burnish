@@ -71,46 +71,43 @@ impl Workspace {
                 }))
             }),
         );
-        let accents = line().children(
+        let accents = line().gap_3().children(
             [
-                l.t("Indigo", "Индиго"),
-                l.t("Red", "Красный"),
-                l.t("Teal", "Бирюзовый"),
-                l.t("Amber", "Янтарный"),
+                ("accent-light", false, I::Sun, l.t("Light", "Светлая")),
+                ("accent-dark", true, I::Moon, l.t("Dark", "Тёмная")),
             ]
-            .into_iter()
-            .enumerate()
-            .map(|(i, label)| {
-                let active = self.accent() == i;
-                let color = view::swatch(dark, i);
-                let dot = h_flex()
-                    .justify_center()
-                    .size_5()
-                    .rounded_full()
-                    .bg(color)
-                    .when(active, |v| {
-                        v.child(Icon::new(I::Check).small().text_color(
-                            if dark || i == view::LOGO_RED {
-                                rgb(0x09090c)
-                            } else {
-                                rgb(0xffffff)
-                            },
-                        ))
-                    });
-                choice(
-                    act(format!("accent-{i}"), label, c, move |s, w, c| {
-                        if s.accent() == i {
-                            return;
-                        }
-                        s.desk.settings["color"] = json!(i);
-                        s.apply_theme(w, c);
-                        if s.desk.persistent {
-                            s.save(s.desk.settings.clone(), w, c)
-                        }
-                    }),
-                    active,
-                )
-                .child(dot)
+            .map(|(id, target, icon, label)| {
+                let value = self.accents.get(target);
+                let text = accent::hex(value);
+                let accessible = format!("{} · {label} · {text}", l.t("Accent", "Акцент"));
+                act(id, label, c, move |s, w, c| s.open_picker(target, w, c))
+                    .icon(icon)
+                    .h(px(42.))
+                    .rounded_lg()
+                    .accessibility_label(accessible)
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .pl_2()
+                            .child(
+                                div()
+                                    .size_5()
+                                    .rounded_full()
+                                    .bg(rgb(value))
+                                    .border_1()
+                                    .border_color(c.theme().foreground.opacity(0.22)),
+                            )
+                            .child(
+                                div()
+                                    .font_family(c.theme().mono_font_family.clone())
+                                    .child(text),
+                            )
+                            .child(
+                                Icon::new(I::ChevronDown)
+                                    .small()
+                                    .text_color(c.theme().muted_foreground),
+                            ),
+                    )
             }),
         );
         let row = |label: &'static str, content: AnyElement| {

@@ -58,8 +58,15 @@ Use the left rail for **Checks**, **Projects**, **Tools**, **History**, **Agents
 The next panel lists the sections for settings, tools or a configured project. The back arrow
 retraces your steps. The path above the page links to its parent.
 
-The toolbar shows the current language and theme. In **Settings → Appearance**, select a language,
-theme or accent. New GPUI installations use the logo red. Existing selections stay in place.
+The toolbar shows the current language and theme. Open **Settings → Appearance** to change either.
+Select the light or dark accent to edit that theme independently. Drag the hue, saturation and
+brightness sliders or enter a six-digit HEX color. Preview the result before choosing **Apply**.
+**Cancel** discards the draft. **Reset** restores the logo red (`#F43206`) for the selected theme
+after you apply it.
+
+GPUI uses your previous palette selection until you save custom colors in `accents.json` in its data
+directory. It adjusts text, hover, pressed, focus and selection colors automatically. Diagnostic
+severity colors stay independent of the accent.
 
 Select **Table** for sortable columns. The table sizes columns from their headers and a sample of up
 to 256 filtered findings. Drag a divider to adjust it or double-click to fit its contents. The table

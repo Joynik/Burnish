@@ -21,26 +21,10 @@ pub(super) fn example() -> PathBuf {
     })
 }
 
-pub(super) const LOGO_RED: usize = 1;
-pub(super) fn swatch(dark: bool, index: usize) -> Hsla {
-    let palette = if dark {
-        [0x8588ff, 0xf43206, 0x16cfbd, 0xffa81a]
-    } else {
-        [0x5445e7, 0xf43206, 0x007872, 0xb65500]
-    };
-    rgb(palette[index]).into()
-}
-
 impl Workspace {
-    pub(super) fn accent(&self) -> usize {
-        self.desk.settings["color"]
-            .as_u64()
-            .filter(|&i| i < 4)
-            .map_or(LOGO_RED, |i| i as usize)
-    }
     pub(super) fn apply_theme(&self, w: &mut Window, c: &mut Cx) {
         let dark = self.desk.settings["dark"] == true;
-        let i = self.accent();
+        let palette = accent::Palette::new(self.accents.get(dark), dark);
         Theme::change(
             if dark {
                 ThemeMode::Dark
@@ -52,17 +36,22 @@ impl Workspace {
         );
         Theme::update(c, |t| {
             let colors = &mut t.colors;
-            // Use a lighter or darker shade for small text on a neutral surface.
-            colors.primary = if i == LOGO_RED {
-                rgb(if dark { 0xff6949 } else { 0xc12804 }).into()
-            } else {
-                swatch(dark, i)
-            };
-            colors.primary_foreground = rgb(if dark { 0x14141c } else { 0xffffff }).into();
-            colors.background = rgb(if dark { 0x191921 } else { 0xfffefd }).into();
-            colors.sidebar = rgb(if dark { 0x22222d } else { 0xf5f5f9 }).into();
+            colors.primary = palette.primary;
+            colors.primary_foreground = palette.foreground;
+            colors.primary_hover = palette.hover;
+            colors.primary_active = palette.active;
+            colors.button_primary = palette.primary;
+            colors.button_primary_foreground = palette.foreground;
+            colors.button_primary_hover = palette.hover;
+            colors.button_primary_active = palette.active;
+            colors.background = palette.background;
+            colors.sidebar = palette.sidebar;
+            colors.accent_foreground = palette.primary;
             colors.accent = colors.primary.opacity(0.12);
             colors.ring = colors.primary;
+            colors.selection = colors.primary.opacity(0.23);
+            colors.list_active = colors.accent;
+            colors.list_active_border = colors.primary.opacity(0.45);
             colors.table = colors.background;
             colors.table_head = colors.sidebar;
             colors.table_head_foreground = rgb(if dark { 0xcecedb } else { 0x535362 }).into();
@@ -168,6 +157,8 @@ impl Workspace {
     fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
         let l = self.locale;
         let summary = self.scope_summary(cx);
+        let dark = cx.theme().is_dark();
+        let base = rgb(self.accents.get(dark)).into();
         let name = self
             .project
             .as_deref()
@@ -244,12 +235,10 @@ impl Workspace {
                             .rounded_lg()
                             .selected(level == self.level)
                             .when(level == self.level, |b| {
-                                b.bg(swatch(cx.theme().is_dark(), self.accent()))
-                                    .text_color(if self.accent() == LOGO_RED {
-                                        rgb(0x0c0908).into()
-                                    } else {
-                                        cx.theme().primary_foreground
-                                    })
+                                b.bg(base)
+                                    .text_color(accent::ink(base))
+                                    .border_1()
+                                    .border_color(cx.theme().primary.opacity(0.55))
                                     .font_weight(FontWeight::SEMIBOLD)
                             })
                             .disabled(self.pending || self.desk.busy || self.desk.confirm.is_some())
@@ -278,9 +267,11 @@ impl Workspace {
                         gpui_kit::component::button::ButtonCustomVariant::new(cx)
                             .color(cx.theme().primary)
                             .foreground(cx.theme().primary)
-                            .hover(cx.theme().primary)
+                            .hover(cx.theme().primary_hover)
+                            .active(cx.theme().primary_active)
                             .hover_foreground(cx.theme().primary_foreground),
                     )
+                    .active(|style| style.text_color(cx.theme().primary_foreground))
                     .icon(IconName::Play)
                     .label(l.t("Run check", "Проверить"))
                     .tooltip("⌘↵")

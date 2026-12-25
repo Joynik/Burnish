@@ -1,9 +1,11 @@
+mod accent;
 mod catalog;
 mod checks;
 mod desk;
 mod feed;
 mod integrations;
 mod navigation;
+mod picker;
 mod preferences;
 mod presentation;
 mod presets;
@@ -91,8 +93,10 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| json!({"args":["{file}:{line}:{column}"]}));
     let mut settings = dispatch("load", Value::Null)?;
     if !root.join("settings.toml").exists() {
-        settings["color"] = json!(view::LOGO_RED)
+        settings["color"] = json!(1)
     }
+    let legacy = accent::Accents::legacy(settings["color"].as_u64());
+    let accents = accent::Accents::load(&root, legacy);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
@@ -124,6 +128,7 @@ fn main() -> Result<()> {
                 let workspace = cx.new(|cx| {
                     let mut s = Workspace::new(None, window, cx);
                     s.desk.settings = settings;
+                    s.accents = accents.as_ref().copied().unwrap_or(legacy);
                     s.put("editor-path", string(&editor["program"]), window, cx);
                     s.put("editor-args", editor["args"].to_string(), window, cx);
                     s.desk.editor = editor;
@@ -141,6 +146,13 @@ fn main() -> Result<()> {
                             .map(PathBuf::from)
                     }) {
                         s.choose(path, window, cx)
+                    }
+                    if let Err(err) = accents.as_ref() {
+                        s.error = Some(format!(
+                            "{} · {err}",
+                            s.locale
+                                .t("Cannot load accents", "Не удалось загрузить цвета")
+                        ));
                     }
                     s
                 });
@@ -173,6 +185,7 @@ fn menus(l: Locale, cx: &App) {
 
 struct Workspace {
     desk: Desk,
+    accents: accent::Accents,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
     logo: Arc<Image>,
@@ -216,6 +229,7 @@ impl Workspace {
         });
         let mut s = Self {
             desk: Desk::default(),
+            accents: accent::Accents::default(),
             scroll: UniformListScrollHandle::new(),
             focus,
             project,
@@ -731,15 +745,33 @@ mod navigation_tests {
             .unwrap();
         cx.update_window(handle, |_, w, c| {
             w.render_frame(c);
-            assert_eq!(workspace.read(c).accent(), super::view::LOGO_RED);
+            assert_eq!(workspace.read(c).accents, super::accent::Accents::default());
             w.click("settings", c);
             w.click("pref-dark", c);
             assert_eq!(w.find("theme").label(), Some("Dark"));
-            w.click("accent-2", c);
-            assert_eq!(workspace.read(c).accent(), 2);
+            w.click("accent-dark", c);
+            w.click("input-state", c);
+            w.press("cmd-a", c);
+            w.input("#16CFBD", c);
+            w.click("accent-apply", c);
+            assert_eq!(workspace.read(c).accents.dark, 0x16cfbd);
             w.click("pref-light", c);
             assert_eq!(w.find("theme").label(), Some("Light"));
-            assert_eq!(workspace.read(c).accent(), 2);
+            assert_eq!(workspace.read(c).accents.dark, 0x16cfbd);
+            assert_eq!(workspace.read(c).accents.light, super::accent::RED);
+            w.click("accent-dark", c);
+            w.click("accent-reset", c);
+            w.click("accent-cancel", c);
+            assert_eq!(workspace.read(c).accents.dark, 0x16cfbd);
+            w.click("accent-dark", c);
+            w.click("input-state", c);
+            w.press("cmd-a", c);
+            w.input("#NOTHEX", c);
+            w.click("accent-apply", c);
+            assert_eq!(workspace.read(c).accents.dark, 0x16cfbd);
+            w.click("accent-reset", c);
+            w.click("accent-apply", c);
+            assert_eq!(workspace.read(c).accents, super::accent::Accents::default());
         })
         .unwrap();
     }

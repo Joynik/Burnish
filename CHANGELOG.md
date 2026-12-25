@@ -11,7 +11,8 @@
 ### Changed
 
 - Navigate GPUI settings and tools in place and return to the previous page with ⌘[.
-- Show the selected check mode, language, theme and accent. Use the logo red for new GPUI setups.
+- Show the selected check mode, language and theme. Customize each GPUI theme's accent with sliders
+  or a HEX value. Preview changes or restore the logo red.
 - Fit diagnostic columns to the available width. Match desktop searches by location and sort errors
   before warnings and informational findings.
 
