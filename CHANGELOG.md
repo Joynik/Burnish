@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Choose a scope, profile and languages in one form. Review Git options only for Git selections.
 - Switch tools above a four-column table. Add severity or status from the menu. Open the agent
   report directly with the current filters, or use Report for JSON and raw output.
 - Navigate GPUI settings and tools in place and return to the previous page with ⌘[.

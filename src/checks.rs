@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::{IconName as I, switch::Switch};
 impl Workspace {
     pub fn init_options(&mut self, w: &mut Window, c: &mut Cx) {
         self.desk.options = json!({"scope":"all","gate":"off","lang":[],"profile":""});
@@ -105,54 +106,175 @@ impl Workspace {
                 s.preview("doctor", w, c)
             }))
     }
-    pub fn scope(&self, c: &Cx) -> Div {
+    fn scope_switch(&self, k: &'static str, label: &'static str, c: &Cx) -> Switch {
+        let o = &self.desk.options;
+        let forced = k == "review" && o["gate"] != "off";
+        Switch::new(k)
+            .small()
+            .label(label)
+            .checked(forced || ((o[k] == true) ^ (k == "skip")))
+            .disabled(forced || self.desk.busy || self.pending || self.desk.confirm.is_some())
+            .on_change(c.listener(move |s, state: &bool, _, c| {
+                s.desk.options[k] = json!(*state ^ (k == "skip"));
+                c.notify();
+            }))
+    }
+
+    fn profile_row(&self, c: &Cx) -> Div {
         let l = self.locale;
         let o = &self.desk.options;
         let p = &self.desk.settings["projects"][self.path()];
-        let toggle = |k: &'static str, label: &'static str| {
-            act(k, label, c, move |s, _, _| {
-                s.desk.options[k] = json!(s.desk.options[k] != true)
-            })
-            .selected((o[k] == true) ^ (k == "skip"))
-        };
-        let mut languages = rows(&p["languages"]).iter().map(string).collect::<Vec<_>>();
-        languages.extend(["python", "rust", "javascript", "typescript"].map(String::from));
-        languages.sort();
-        languages.dedup();
         let mut profiles = keys(&self.desk.settings["profiles"]);
         profiles.extend(keys(&p["profiles"]));
         profiles.sort();
         profiles.dedup();
         profiles.insert(0, String::new());
+        let auto = l.t("Automatic", "Авто");
+        let current = string(&o["profile"]);
+        let profile_label = if current.is_empty() {
+            auto.to_owned()
+        } else {
+            current.clone()
+        };
+        let trigger = |id: &'static str, label: String| {
+            let short = if label.chars().count() > 22 {
+                format!("{}…", label.chars().take(21).collect::<String>())
+            } else {
+                label.clone()
+            };
+            Button::new(id)
+                .outline()
+                .small()
+                .min_w(rems(10.))
+                .h_8()
+                .px_3()
+                .icon(I::ChevronDown)
+                .label(short)
+                .tooltip(label)
+        };
+        let profile = choice_menu(
+            trigger("scope-profile", profile_label),
+            profiles
+                .into_iter()
+                .map(|name| {
+                    let text = if name.is_empty() {
+                        auto.to_owned()
+                    } else {
+                        name.clone()
+                    };
+                    let checked = name == current;
+                    (name, text, checked)
+                })
+                .collect(),
+            c,
+            |s, name, _, _| s.desk.options["profile"] = name.into(),
+        );
+        let mut row = line()
+            .gap_3()
+            .child(div().w_24().child(l.t("Profile", "Профиль")))
+            .child(profile);
+        if current.is_empty() {
+            let mut languages = rows(&p["languages"]).iter().map(string).collect::<Vec<_>>();
+            languages.extend(["python", "rust", "javascript", "typescript"].map(String::from));
+            languages.sort();
+            languages.dedup();
+            let all = l.t("All languages", "Все языки");
+            let selected = rows(&o["lang"]);
+            let label = if selected.is_empty() {
+                all.to_owned()
+            } else {
+                join(&o["lang"])
+            };
+            let mut choices = vec![(String::new(), all.to_owned(), selected.is_empty())];
+            choices.extend(languages.into_iter().map(|name| {
+                let checked = selected.iter().any(|item| item == &name);
+                (name.clone(), name, checked)
+            }));
+            row = row
+                .child(div().pl_3().child(l.t("Languages", "Языки")))
+                .child(choice_menu(
+                    trigger("scope-languages", label),
+                    choices,
+                    c,
+                    |s, name, _, _| {
+                        if let Some(a) = s.desk.options["lang"].as_array_mut() {
+                            if name.is_empty() {
+                                a.clear()
+                            } else if a.iter().any(|v| v == &name) {
+                                a.retain(|v| v != &name)
+                            } else {
+                                a.push(name.into())
+                            }
+                        }
+                    },
+                ))
+        }
+        let expanded = o["advanced"] == true;
+        row.child(div().flex_1()).child(
+            act("scope-more", l.t("More", "Ещё"), c, move |s, _, _| {
+                s.desk.options["advanced"] = json!(!expanded)
+            })
+            .icon(if expanded {
+                I::ChevronUp
+            } else {
+                I::ChevronDown
+            })
+            .selected(expanded),
+        )
+    }
+
+    pub fn scope(&self, c: &Cx) -> Div {
+        let l = self.locale;
+        let o = &self.desk.options;
+        let base = rgb(self.accents.get(c.theme().is_dark())).into();
+        let toggle = |key, label| self.scope_switch(key, label, c);
+        let divider = || div().h(px(1.)).bg(c.theme().border);
+        let git = o["scope"] != "all";
+        let modes = h_flex()
+            .gap_0p5()
+            .p_1()
+            .rounded_lg()
+            .bg(c.theme().background)
+            .children(
+                [
+                    ("all", l.t("Entire project", "Весь проект")),
+                    ("changed", l.t("Git changes", "Изменения Git")),
+                    ("staged", l.t("Staged", "Индекс")),
+                    ("since", l.t("Since commit", "От коммита")),
+                ]
+                .map(|(key, label)| {
+                    let on = o["scope"] == key;
+                    act(key, label, c, move |s, _, _| {
+                        s.desk.options["scope"] = key.into()
+                    })
+                    .ghost()
+                    .selected(on)
+                    .rounded_md()
+                    .when(on, |b| b.bg(base).text_color(accent::ink(base)))
+                }),
+            );
         let mut source = card(c)
             .child(
                 line()
-                    .child(title(l.t("Scope", "Область")))
-                    .child(div().flex_1())
-                    .child(toggle(
-                        "skip",
-                        l.t("Doctor before checks", "Doctor перед проверкой"),
-                    ))
-                    .child(toggle("incremental", l.t("Incremental", "Инкрементально"))),
-            )
-            .child(
-                line().children(
-                    [
-                        ("all", l.t("Project", "Проект")),
-                        ("changed", l.t("Changed", "Изменения")),
-                        ("staged", l.t("Staged", "Индекс")),
-                        ("since", l.t("Since commit", "От коммита")),
-                    ]
-                    .map(|(key, name)| {
-                        act(key, name, c, move |s, _, _| {
-                            s.desk.options["scope"] = key.into()
-                        })
-                        .selected(o["scope"] == key)
+                    .gap_3()
+                    .child(div().w_24().child(l.t("Check", "Проверять")))
+                    .child(modes)
+                    .when(git, |row| {
+                        row.child(div().flex_1()).child(
+                            act(
+                                "git-files",
+                                l.t("Preview files", "Список файлов"),
+                                c,
+                                |s, w, c| s.preview("git_files", w, c),
+                            )
+                            .icon(I::Menu),
+                        )
                     }),
-                ),
-            );
-        if o["scope"] == "all" {
-            source = source.child(self.field(
+            )
+            .child(divider())
+            .child(self.profile_row(c));
+        if !git {
+            source = source.child(divider()).child(self.field(
                 "target",
                 l.t(
                     "Files or directories, separated by commas",
@@ -164,15 +286,39 @@ impl Workspace {
             if o["scope"] == "since" {
                 source = source.child(self.field("revision", l.t("Revision", "Ревизия"), c))
             }
-            source = source.child(
+            source = source.child(divider()).child(
                 line()
-                    .child(toggle("lines", l.t("Changed lines", "Изменённые строки")))
-                    .child(toggle("review", l.t("Review", "Сравнение")))
-                    .child(act(
-                        "git-files",
-                        l.t("Preview files", "Список файлов"),
-                        c,
-                        |s, w, c| s.preview("git_files", w, c),
+                    .gap_6()
+                    .child(toggle(
+                        "lines",
+                        l.t("Changed lines only", "Только изменённые строки"),
+                    ))
+                    .child(toggle(
+                        "review",
+                        l.t("Compare with base", "Сравнить с базой"),
+                    ))
+                    .when(o["gate"] != "off", |row| {
+                        row.child(hint(
+                            l.t(
+                                "Required by the quality gate",
+                                "Требуется для критериев качества",
+                            ),
+                            c,
+                        ))
+                    }),
+            )
+        }
+        if o["advanced"] == true {
+            source = source.child(divider()).child(
+                line()
+                    .gap_6()
+                    .child(toggle(
+                        "skip",
+                        l.t("Run Doctor first", "Doctor перед проверкой"),
+                    ))
+                    .child(toggle(
+                        "incremental",
+                        l.t("Incremental check", "Инкрементальная проверка"),
                     )),
             )
         }
@@ -192,6 +338,11 @@ impl Workspace {
                             s.put("warnings", if k == "standard" { "5" } else { "0" }, w, c)
                         })
                         .selected(o["gate"] == k)
+                        .when(o["gate"] == k, |b| {
+                            b.bg(c.theme().accent)
+                                .border_color(c.theme().primary)
+                                .text_color(c.theme().primary)
+                        })
                     }),
                 ),
         );
@@ -232,49 +383,6 @@ impl Workspace {
         }
         stack()
             .child(source)
-            .child(
-                card(c)
-                    .child(hint(l.t("Profile", "Профиль"), c))
-                    .child(line().children(profiles.into_iter().map(|name| {
-                        let label = if name.is_empty() {
-                            l.t("Automatic", "Авто").into()
-                        } else {
-                            name.clone()
-                        };
-                        let selected = o["profile"] == name;
-                        act(format!("profile-{name}"), label, c, move |s, _, _| {
-                            s.desk.options["profile"] = json!(name)
-                        })
-                        .selected(selected)
-                    })))
-                    .when(o["profile"] == "", |v| {
-                        v.child(
-                            line()
-                                .child(
-                                    act(
-                                        "all-languages",
-                                        l.t("All languages", "Все языки"),
-                                        c,
-                                        |s, _, _| s.desk.options["lang"] = json!([]),
-                                    )
-                                    .selected(rows(&o["lang"]).is_empty()),
-                                )
-                                .children(languages.into_iter().map(|name| {
-                                    let on = rows(&o["lang"]).contains(&json!(name));
-                                    act(format!("lang-{name}"), name.clone(), c, move |s, _, _| {
-                                        if let Some(a) = s.desk.options["lang"].as_array_mut() {
-                                            if on {
-                                                a.retain(|v| v != &name)
-                                            } else {
-                                                a.push(json!(name))
-                                            }
-                                        }
-                                    })
-                                    .selected(on)
-                                })),
-                        )
-                    }),
-            )
             .child(policy)
             .child(self.preview_buttons(c))
     }
@@ -405,5 +513,51 @@ impl Workspace {
             body = body.child(step.when(detail, |v| v.child(code(format!("{row:#}"), c))));
         }
         body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Page, Workspace};
+    use gpui_kit::{AppContext, TestAppContext, WindowOptions, test::TestWindowExt};
+
+    #[gpui_kit::test]
+    async fn scope_switches_keep_their_values_and_respect_git_scope(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (window, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(window, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.settings = serde_json::json!(burnish::settings::Settings::default());
+                s.go(Page::Scope, w, c)
+            });
+            w.render_frame(c);
+            w.click("changed", c);
+            w.click("lines", c);
+            w.click("scope-more", c);
+            w.click("skip", c);
+            w.click("incremental", c);
+            w.click("scope-more", c);
+            w.click("gate-standard", c);
+            let r = workspace.read(c).request(c).unwrap();
+            assert_eq!(r["git"]["lines"], true);
+            assert_eq!(r["git"]["review"], true);
+            assert_eq!(r["incremental"], true);
+            assert_eq!(r["no_doctor"], true);
+            w.click("gate-off", c);
+            assert_eq!(
+                workspace.read(c).request(c).unwrap()["git"]["review"],
+                false
+            );
+            w.click("all", c);
+            assert_eq!(workspace.read(c).request(c).unwrap()["git"]["lines"], false);
+        })
+        .unwrap()
     }
 }
