@@ -10,11 +10,13 @@ fn main() -> Result<()> {
                 .join(".config/.burnish-gpui"),
         );
     ensure!(root.is_absolute(), "use absolute BURNISH_GPUI_HOME");
-    Err(
-        Command::new(env::current_exe()?.with_file_name("burnish-core"))
-            .args(env::args_os().skip(1))
-            .env("BURNISH_HOME", root)
-            .exec()
-            .into(),
+    Err(Command::new(
+        env::current_exe()?
+            .canonicalize()?
+            .with_file_name("burnish-core"),
     )
+    .args(env::args_os().skip(1))
+    .env("BURNISH_HOME", root)
+    .exec()
+    .into())
 }
