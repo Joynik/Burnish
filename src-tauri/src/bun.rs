@@ -32,6 +32,13 @@ pub fn run(
     } else {
         vec!["lint", "--no-script", "--format", "json"]
     };
+    let scoped;
+    let targets = if let Some(lang) = &step.web_scope {
+        scoped = web_targets(lang, targets)?;
+        &scoped[..]
+    } else {
+        targets
+    };
     if targets.is_empty() {
         args.push(".")
     } else {
@@ -102,4 +109,48 @@ pub fn run(
         stderr,
         findings,
     })
+}
+
+fn web_targets(language: &str, targets: &[String]) -> Result<Vec<String>> {
+    let extensions = match language {
+        "typescript" => ["ts", "tsx", "mts", "cts"],
+        "javascript" => ["js", "jsx", "mjs", "cjs"],
+        _ => anyhow::bail!("unsupported Bun scope"),
+    };
+    let pattern = format!("**/*.{{{}}}", extensions.join(","));
+    if targets.is_empty() {
+        return Ok(vec![pattern]);
+    }
+    let mut selected = vec![];
+    for target in targets {
+        let path = Path::new(target);
+        if path.is_dir() {
+            ensure!(
+                !target.contains(['[', ']', '*', '?', '{', '}']),
+                "unsupported glob characters in target"
+            );
+            selected.push(path.join(&pattern).to_string_lossy().into_owned());
+        } else if path
+            .extension()
+            .and_then(|v| v.to_str())
+            .is_some_and(|ext| extensions.contains(&ext))
+        {
+            selected.push(target.clone())
+        }
+    }
+    ensure!(!selected.is_empty(), "no matching files for {language}");
+    Ok(selected)
+}
+
+#[test]
+fn scope_never_widens_an_empty_selection() {
+    assert_eq!(
+        web_targets("typescript", &["a.ts".into(), "b.js".into()]).unwrap(),
+        ["a.ts"]
+    );
+    assert!(web_targets("javascript", &["a.ts".into()]).is_err());
+    assert_eq!(
+        web_targets("typescript", &[]).unwrap(),
+        ["**/*.{ts,tsx,mts,cts}"]
+    );
 }

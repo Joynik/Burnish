@@ -70,6 +70,25 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 Path::new("/")
             )?))
         }
+        "locations" => {
+            let mut result = json!({"root":root,"tools":{}});
+            for name in [
+                "ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise",
+            ] {
+                let (path, _) = plan::global_executable(&settings, name);
+                if path.is_absolute() && path.is_file() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if path.metadata()?.permissions().mode() & 0o111 == 0 {
+                            continue;
+                        }
+                    }
+                    result["tools"][name] = json!(path);
+                }
+            }
+            Ok(result)
+        }
         "factory" => Ok(json!(Settings::default())),
         "load" => Ok(json!(settings)),
         "relocate" => {
@@ -233,6 +252,13 @@ mod tests {
         fs::create_dir(&project).unwrap();
         fs::write(project.join("a.py"), "print(missing)\n").unwrap();
         let mut s = dispatch("load", Value::Null).unwrap();
+        s["paths"]["ruff"] = json!("/bin/echo");
+        s["paths"]["ty"] = json!(tmp.join("missing"));
+        dispatch("save", s.clone()).unwrap();
+        let locations = dispatch("locations", Value::Null).unwrap();
+        assert_eq!(locations["tools"]["ruff"], "/bin/echo");
+        assert!(locations["tools"]["ty"].is_null());
+        s["paths"] = json!({});
         s["language"] = json!("ru");
         s["projects"][project.display().to_string()] = json!({"languages":["python"]});
         dispatch("save", s).unwrap();

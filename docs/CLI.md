@@ -19,8 +19,10 @@ Paths select targets inside that root. A tool may scan the full project to prese
 report identifies any filtering after a full scan.
 
 Choose a level (`light`, `standard`, `strict`) or an explicit profile. Each language can map a level
-to a different profile. Omit the language filter to include all configured languages. The same
-settings apply in the desktop and CLI. Registration is optional.
+to a different profile. Use `--lang python,typescript` for a subset. TypeScript uses the JavaScript
+profile unless mapped separately. An explicit profile takes precedence. Omit the language filter to
+include all configured languages. The same settings apply in the desktop and CLI. Registration is
+optional.
 
 ## Inspect before launch
 

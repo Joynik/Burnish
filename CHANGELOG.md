@@ -4,6 +4,7 @@
 
 ### Added
 
+- Select multiple languages per check and restrict Bun to TypeScript or JavaScript files.
 - Group launch options, simplify result filters and show relative storage usage. Add keyboard
   confirmation dialogs, contextual help and named accent swatches in both themes.
 - Verify signed offline updates for catalogs, translations, tools and parsers with rollback.

@@ -36,6 +36,8 @@ pub struct Step {
     pub rule_sources: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub revision: String,
+    #[serde(default)]
+    pub web_scope: Option<String>,
     pub tool: String,
     pub executable: PathBuf,
     pub source: String,
@@ -54,6 +56,7 @@ pub fn languages(root: &Path) -> Vec<String> {
         ),
         ("rust", &["Cargo.toml", "src-tauri/Cargo.toml"][..]),
         ("javascript", &["package.json"][..]),
+        ("typescript", &["tsconfig.json"][..]),
     ] {
         if markers.iter().any(|m| root.join(m).is_file()) {
             out.push(name.to_string())
@@ -74,6 +77,33 @@ pub fn languages(root: &Path) -> Vec<String> {
     }
     out
 }
+fn program_name<'a>(s: &'a Settings, tool: &'a str) -> &'a str {
+    s.tools
+        .get(tool)
+        .and_then(|v| v["executable"].as_str())
+        .unwrap_or(match tool {
+            "bunlint" | "bunfmt" => "bun",
+            "clippy" => "cargo-clippy",
+            _ => tool,
+        })
+}
+
+pub fn global_executable(s: &Settings, tool: &str) -> (PathBuf, &'static str) {
+    if let Some(path) = s.paths.get(tool).filter(|p| !p.is_empty()) {
+        return (
+            engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path)),
+            "global",
+        );
+    }
+    let program = program_name(s, tool);
+    let exe = if matches!(tool, "cargo" | "clippy") {
+        crate::native::rust_bin(tool)
+    } else {
+        engine::resolve(program).ok()
+    };
+    (exe.unwrap_or_else(|| PathBuf::from(program)), "discovery")
+}
+
 pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
     let root = req.project.canonicalize()?;
     ensure!(root.is_dir(), "project must be a directory");
@@ -82,23 +112,55 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
         .get(root.to_string_lossy().as_ref())
         .cloned()
         .unwrap_or_default();
-    let langs = if let Some(l) = &req.lang {
-        vec![l.clone()]
+    let langs: Vec<String> = if let Some(l) = &req.lang {
+        l.split(',')
+            .map(|x| x.trim().to_ascii_lowercase())
+            .collect()
     } else if !local.languages.is_empty() {
         local.languages.clone()
     } else {
         languages(&root)
     };
+    let has = |id: &str| langs.iter().any(|v| v == id);
+    let web_scope =
+        if req.lang.is_some() && req.profile.is_none() && has("javascript") != has("typescript") {
+            Some(
+                if has("typescript") {
+                    "typescript"
+                } else {
+                    "javascript"
+                }
+                .to_owned(),
+            )
+        } else {
+            None
+        };
     let mut profiles = vec![];
     if let Some(name) = &req.profile {
         profiles.push((name.clone(), "explicit"))
     } else {
         for lang in langs {
-            let key = format!("{}-{}", lang, req.level);
-            if let Some(n) = local.levels.get(&key) {
-                profiles.push((n.clone(), "project"))
-            } else if let Some(n) = s.levels.get(&key) {
-                profiles.push((n.clone(), "global"))
+            let lookup = |language: &str| {
+                let key = format!("{}-{}", language, req.level);
+                local
+                    .levels
+                    .get(&key)
+                    .map(|n| (n.clone(), "project"))
+                    .or_else(|| s.levels.get(&key).map(|n| (n.clone(), "global")))
+            };
+            let mapped = lookup(&lang).or_else(|| {
+                if lang == "typescript" {
+                    lookup("javascript")
+                } else {
+                    None
+                }
+            });
+            if let Some(entry) = mapped {
+                if !profiles.iter().any(|(n, _)| n == &entry.0) {
+                    profiles.push(entry)
+                }
+            } else if req.lang.is_some() {
+                anyhow::bail!("no matching tools or level for {lang}");
             }
         }
     }
@@ -134,28 +196,16 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 directory.is_dir() && directory.starts_with(&root),
                 "invalid step directory"
             );
-            let (path, source) = if let Some(v) = local.paths.get(tool).filter(|v| !v.is_empty()) {
-                (v.as_str(), "project")
-            } else if let Some(v) = s.paths.get(tool).filter(|v| !v.is_empty()) {
-                (v.as_str(), "global")
-            } else {
-                (
-                    s.tools
-                        .get(tool)
-                        .and_then(|v| v["executable"].as_str())
-                        .unwrap_or(if matches!(tool, "bunlint" | "bunfmt") {
-                            "bun"
-                        } else {
-                            tool
-                        }),
-                    "discovery",
-                )
-            };
-            let executable = if source == "discovery" && matches!(tool, "cargo" | "clippy") {
-                crate::native::rust_bin(tool).unwrap_or_else(|| PathBuf::from(path))
-            } else {
-                engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path))
-            };
+            let program = program_name(s, tool);
+            let (executable, source) =
+                if let Some(path) = local.paths.get(tool).filter(|v| !v.is_empty()) {
+                    (
+                        engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path)),
+                        "project",
+                    )
+                } else {
+                    global_executable(s, tool)
+                };
             // Compare only runs with matching executables and effective custom definitions.
             use std::hash::{DefaultHasher, Hash, Hasher};
             let mut revision = DefaultHasher::new();
@@ -168,15 +218,6 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 s.variables.hash(&mut revision);
                 local.variables.hash(&mut revision);
             }
-            let program = s
-                .tools
-                .get(tool)
-                .and_then(|v| v["executable"].as_str())
-                .unwrap_or(match tool {
-                    "bunlint" | "bunfmt" => "bun",
-                    "clippy" => "cargo-clippy",
-                    _ => tool,
-                });
             let candidates = crate::discovery::candidates(&directory, tool, program);
             let mut rule_sources = std::collections::BTreeMap::<String, Vec<String>>::new();
             for id in [&settings.parent, preset] {
@@ -214,6 +255,11 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 notes: vec![],
                 candidates,
                 rule_sources,
+                web_scope: if matches!(tool, "bunlint" | "bunfmt") {
+                    web_scope.clone()
+                } else {
+                    None
+                },
                 revision: format!("{:016x}", revision.finish()),
                 tool: tool.to_owned(),
                 executable,
@@ -293,4 +339,26 @@ fn mixed_tauri_project_uses_nested_manifest() {
     assert_eq!(steps.len(), 3);
     assert_eq!(steps[0].directory, dir.canonicalize().unwrap());
     assert_eq!(steps[2].directory, tmp.path().canonicalize().unwrap());
+}
+
+#[test]
+fn multiple_languages_resolve_once_and_scope_bun() {
+    let root = tempfile::tempdir().unwrap();
+    let s = Settings::default();
+    let mut req = Request {
+        project: root.path().into(),
+        level: "light".into(),
+        lang: Some("python,typescript,python".into()),
+        ..Default::default()
+    };
+    let steps = build(&req, &s).unwrap();
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0].tool, "ruff");
+    assert_eq!(steps[1].web_scope.as_deref(), Some("typescript"));
+    req.lang = Some("javascript,typescript".into());
+    let both = build(&req, &s).unwrap();
+    assert_eq!(both.len(), 1);
+    assert_eq!(both[0].web_scope, None);
+    req.lang = Some("python,unknown".into());
+    assert!(build(&req, &s).is_err());
 }
