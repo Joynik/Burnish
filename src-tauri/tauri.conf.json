@@ -18,6 +18,7 @@
     "bundle": {
         "active": true,
         "targets": ["app"],
+        "macOS": { "signingIdentity": "-" },
         "icon": ["icons/icon.icns"],
         "resources": { "../skills/burnish/": "skills/burnish/" }
     }
