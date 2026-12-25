@@ -17,11 +17,13 @@ export function Pick({
     label,
     value,
     items,
+    labels,
     set,
 }: {
     label: string;
     value: string;
     items: string[];
+    labels?: Record<string, string>;
     set: (v: string) => void;
 }) {
     return (
@@ -33,7 +35,7 @@ export function Pick({
                 <SelectGroup>
                     {items.map((x) => (
                         <SelectItem key={x} value={x}>
-                            {x}
+                            {labels?.[x] ?? x}
                         </SelectItem>
                     ))}
                 </SelectGroup>

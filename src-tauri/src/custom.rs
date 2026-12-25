@@ -2,11 +2,20 @@ use crate::{engine::Report, parser::Parser, plan::Step, settings::Settings};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    Native,
+    Filter,
+    Project,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tool {
     pub executable: String,
     pub args: Vec<String>,
+    pub scope: Option<Scope>,
     pub parser: Parser,
     pub trusted: bool,
     pub config: String,
@@ -16,6 +25,27 @@ pub struct Tool {
     pub variables: BTreeMap<String, String>,
 }
 impl Tool {
+    pub(crate) fn scope_for(&self, restricted: bool) -> Result<Scope> {
+        let target = self.args.iter().any(|a| a == "{target}");
+        let scope = self.scope.unwrap_or(if target {
+            Scope::Native
+        } else {
+            Scope::Project
+        });
+        match scope {
+            Scope::Native => ensure!(
+                target,
+                "native scope requires a standalone {{target}} argument"
+            ),
+            Scope::Filter => ensure!(
+                self.parser.format != "text",
+                "filtered scope requires structured output with file paths"
+            ),
+            Scope::Project => ensure!(!restricted, "this tool only supports whole-project checks"),
+        }
+        Ok(scope)
+    }
+
     pub fn run(
         &self,
         step: &Step,
@@ -30,6 +60,8 @@ impl Tool {
             matches!(self.extension.as_str(), "" | "toml" | "json" | "yaml"),
             "unsupported config type"
         );
+        let scope = self.scope_for(!targets.is_empty())?;
+        let filter = scope == Scope::Filter && !targets.is_empty();
         let file = work.join(format!("config.{}", self.extension));
         let mut vars = s.variables.clone();
         if let Some(local) = s.projects.get(project.to_string_lossy().as_ref()) {
@@ -62,7 +94,7 @@ impl Tool {
         let mut args = vec![];
         for arg in &self.args {
             if arg == "{target}" {
-                if targets.is_empty() {
+                if scope != Scope::Native || targets.is_empty() {
                     args.push(step.directory.display().to_string())
                 } else {
                     args.extend_from_slice(targets)
@@ -90,12 +122,24 @@ impl Tool {
                 .parser
                 .parse_in(raw, &step.tool, project, &step.directory)
             {
-                Ok((rows, n)) => {
+                Ok((mut rows, n)) => {
+                    let had_rows = !rows.is_empty();
+                    if filter {
+                        ensure!(
+                            rows.iter().all(|f| !f.file.is_empty()),
+                            "cannot filter diagnostics without file paths"
+                        );
+                        rows.retain(|f| {
+                            targets
+                                .iter()
+                                .any(|path| project.join(&f.file).starts_with(path))
+                        });
+                    }
                     report.status = if n > 0 {
                         "partial"
                     } else if !rows.is_empty() {
                         "findings"
-                    } else if code == 0 {
+                    } else if code == 0 || (filter && had_rows) {
                         "passed"
                     } else if self.parser.format == "text" && !raw.trim().is_empty() {
                         "findings"

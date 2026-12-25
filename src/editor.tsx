@@ -10,10 +10,12 @@ import { api, memberships, type Preset, type Save, type Settings, type Translate
 import { PackageEditor } from "./package-editor";
 import { templates } from "./templates";
 type Props = { s: Settings; t: Translate; save: Save };
+const modes = ["native", "filter", "project"];
 const formats = ["text", "json", "jsonl", "regex", "sarif"];
 const base = {
     executable: "",
     args: ["{target}"],
+    scope: "native",
     parser: { format: "json", fields: {}, records: "", pattern: "" },
     trusted: false,
     config: "",
@@ -41,6 +43,15 @@ export function Editor({ s, save, t }: Props) {
         [running, run] = useState(false);
     const editTarget = useEvent((e: React.ChangeEvent<HTMLInputElement>) => scope(e.target.value));
     const [keysForArgs, setKeys] = useState<string[]>(["target"]);
+    const scopeLabels = React.useMemo(
+        () => ({
+            native: t("Pass paths to tool", "Передавать пути инструменту"),
+            filter: t("Filter by file", "Фильтровать по файлам"),
+            project: t("Project only", "Только весь проект"),
+        }),
+        [t],
+    );
+    const [mode, setMode] = useState("native");
     const [editing, editTool] = useState("");
     const [name, id] = useState(""),
         [args, set] = useState(base.args),
@@ -51,6 +62,10 @@ export function Editor({ s, save, t }: Props) {
         [language, lang] = useState("python"),
         [advanced, json] = useState(JSON.stringify(base, null, 2)),
         [trusted, trust] = useState(false);
+    const changeMode = useEvent((value: string) => {
+        setMode(value);
+        trust(false);
+    });
     const fromTemplate = useEvent((v: string) => {
         editTool("");
         const [selectedLanguage, program, parameters] = templates[v];
@@ -58,6 +73,7 @@ export function Editor({ s, save, t }: Props) {
         path(program);
         lang(selectedLanguage);
         set(parameters);
+        setMode(parameters.includes("{target}") ? "native" : "project");
         setKeys(parameters.map(() => crypto.randomUUID()));
         trust(false);
         const parser =
@@ -71,6 +87,7 @@ export function Editor({ s, save, t }: Props) {
                     ...base,
                     executable: program,
                     args: parameters,
+                    scope: parameters.includes("{target}") ? "native" : "project",
                     parser,
                     findings:
                         v === "pylint"
@@ -86,13 +103,21 @@ export function Editor({ s, save, t }: Props) {
     });
     function definition() {
         const d = JSON.parse(advanced);
-        return { ...d, executable: exe, args, parser: { ...d.parser, format }, trusted };
+        return {
+            ...d,
+            scope: mode,
+            executable: exe,
+            args,
+            parser: { ...d.parser, format },
+            trusted,
+        };
     }
     const load = useEvent((v: string) => {
         editTool(v);
         const d = s.tools[v] as typeof base;
         id(v);
         set(d.args);
+        setMode(d.scope ?? (d.args.includes("{target}") ? "native" : "project"));
         setKeys(d.args.map(() => crypto.randomUUID()));
         path(d.executable);
         select(d.parser.format);
@@ -111,6 +136,7 @@ export function Editor({ s, save, t }: Props) {
                 throw Error(t("Invalid tool", "Ошибка описания"));
             }
             set(d.args);
+            setMode(d.scope ?? (d.args.includes("{target}") ? "native" : "project"));
             setKeys(d.args.map(() => crypto.randomUUID()));
             path(d.executable);
             select(d.parser.format);
@@ -167,6 +193,22 @@ export function Editor({ s, save, t }: Props) {
                     t(
                         "This ID already exists. Choose Edit tool or enter a different ID.",
                         "Этот ID занят. Выберите «Изменить инструмент» или введите другой ID.",
+                    ),
+                );
+            }
+            if (mode === "native" && !args.includes("{target}")) {
+                throw Error(
+                    t(
+                        "Add {target} as a separate argument.",
+                        "Добавьте {target} отдельным аргументом.",
+                    ),
+                );
+            }
+            if (mode === "filter" && format === "text") {
+                throw Error(
+                    t(
+                        "Filtering requires structured output with file paths.",
+                        "Для фильтрации нужен структурированный вывод с путями файлов.",
                     ),
                 );
             }
@@ -243,6 +285,7 @@ export function Editor({ s, save, t }: Props) {
             editTool("");
             id(key);
             set(d.args);
+            setMode(d.scope ?? (d.args.includes("{target}") ? "native" : "project"));
             setKeys(d.args.map(() => crypto.randomUUID()));
             path(d.executable);
         }
@@ -341,6 +384,21 @@ export function Editor({ s, save, t }: Props) {
             <pre className="command-preview">
                 {[exe, ...args].map((a) => JSON.stringify(a)).join(" ")}
             </pre>
+            <Row
+                title={t("Check scope", "Область проверки")}
+                hint={t(
+                    "Native passes selected paths to {target}. Filtering scans the whole project and keeps matching file diagnostics. Project only rejects a path selection.",
+                    "Первый режим передаёт пути через {target}. Фильтрация оставляет замечания по выбранным файлам после полной проверки. Последний режим запрещает выбор путей.",
+                )}
+            >
+                <Pick
+                    label={t("Check scope", "Область проверки")}
+                    value={mode}
+                    set={changeMode}
+                    items={modes}
+                    labels={scopeLabels}
+                />
+            </Row>
             <Row
                 title={t("Parser", "Обработчик")}
                 hint={t(

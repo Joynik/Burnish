@@ -496,3 +496,58 @@ fn tool_selection_cannot_hide_an_incomplete_run() {
     assert_eq!(json["exit_code"], 2);
     assert_eq!(json["steps"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn scoped_custom_tools_respect_requested_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("project");
+    fs::create_dir_all(p.join("src")).unwrap();
+    for file in ["src/a.py", "src/b.py", "other.py"] {
+        fs::write(p.join(file), "").unwrap();
+    }
+    let home = tmp.path().join("home");
+    let run = |mode: Option<&str>, arg: &str, path: &str| {
+        let mut s = my_project::settings::Settings::default();
+        s.profiles
+            .insert("custom".into(), vec!["demo-standard".into()]);
+        s.presets.insert("demo-standard".into(), Default::default());
+        let mut tool = serde_json::json!({"trusted":true,"executable":"/bin/echo","args":[arg],"parser":{"format":"json"}});
+        if let Some(scope) = mode {
+            tool["scope"] = scope.into();
+        }
+        s.tools.insert("demo".into(), tool);
+        s.save(&home).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", &home)
+            .arg("check")
+            .arg(&p)
+            .args([
+                "--no-doctor",
+                "--profile",
+                "custom",
+                "--path",
+                path,
+                "--format",
+                "json",
+            ])
+            .output()
+            .unwrap()
+    };
+    let rows =
+        r#"[{"file":"src/a.py","message":"inside"},{"file":"other.py","message":"outside"}]"#;
+    for mode in [None, Some("project"), Some("native")] {
+        assert_eq!(run(mode, rows, "src").status.code(), Some(2));
+    }
+    let scoped = run(Some("filter"), rows, "src");
+    assert_eq!(scoped.status.code(), Some(1), "{scoped:?}");
+    let data: serde_json::Value = serde_json::from_slice(&scoped.stdout).unwrap();
+    assert_eq!(data["total"], 1);
+    assert_eq!(data["findings"][0]["file"], "src/a.py");
+    assert_eq!(run(Some("filter"), rows, "src/b.py").status.code(), Some(0));
+    assert_eq!(
+        run(Some("filter"), r#"[{"message":"missing path"}]"#, "src")
+            .status
+            .code(),
+        Some(2)
+    );
+}

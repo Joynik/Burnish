@@ -4,6 +4,15 @@ Choose Tools → Tool editor. Start with a template or give a tool a unique lowe
 digits and underscores. Each argument occupies one row. Burnish passes the arguments directly to the
 executable. Shell quoting, pipes and redirects have no special meaning.
 
+## Check scope
+
+- `native` passes selected paths through a standalone `{target}` argument.
+- `filter` runs the whole command and filters structured diagnostics by file or directory. Every
+  finding needs a file path. Original output still contains the full stream.
+- `project` rejects partial checks. Use it for whole-project text tools such as the tsc template.
+
+Older definitions with a standalone `{target}` use `native`. Others use `project`.
+
 ## Example
 
 This definition uses a locally installed MyPy. Check the executable path before trusting it. Use the

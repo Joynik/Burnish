@@ -182,6 +182,12 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
             if settings.disabled {
                 continue;
             }
+            if let Some(value) = s.tools.get(tool) {
+                let custom: crate::custom::Tool = serde_json::from_value(value.clone())?;
+                custom
+                    .scope_for(!req.path.is_empty())
+                    .with_context(|| format!("invalid scope for {tool}"))?;
+            }
             ensure!(!out.iter().any(|e| e.tool == tool), "duplicate tool {tool}");
             if let Some(t) = req.timeout {
                 settings.timeout = t
