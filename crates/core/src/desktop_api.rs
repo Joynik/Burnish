@@ -264,24 +264,41 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
         "exclusions" => {
             history::exclusions(&*history::connection()?, data.as_str().unwrap_or_default())
         }
-        "set_exclusion_disabled" => {
+        "revoke" if data.is_i64() => {
+            // Legacy callers pass the numeric id directly.
+            history::connection()?
+                .execute("DELETE FROM exclusions WHERE id=?1", [data.as_i64()])?;
+            Ok(Value::Null)
+        }
+        "set_exclusion_disabled" | "revoke" => {
             let id = serde_json::from_value::<i64>(data["id"].clone())?;
-            let disabled = serde_json::from_value::<bool>(data["disabled"].clone())?;
             let project = data["project"]
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing project"))?;
+            let db = history::connection()?;
+            let tx = history::writer(&db)?;
+            // SQLite can reuse an id between rendering the list and confirming an action.
+            let expected = &data["expected"];
             anyhow::ensure!(
-                history::connection()?.execute(
-                    "UPDATE exclusions SET disabled=?1 WHERE project=?2 AND id=?3",
-                    rusqlite::params![disabled, project, id]
-                )? == 1,
-                "unknown exclusion"
+                expected["id"] == id
+                    && history::exclusions(&tx, project)?
+                        .as_array()
+                        .is_some_and(|list| list.contains(expected)),
+                "exclusion changed, refresh the list"
             );
-            Ok(Value::Null)
-        }
-        "revoke" => {
-            history::connection()?
-                .execute("DELETE FROM exclusions WHERE id=?1", [data.as_i64()])?;
+            if op == "revoke" {
+                tx.execute(
+                    "DELETE FROM exclusions WHERE project=?1 AND id=?2",
+                    rusqlite::params![project, id],
+                )?;
+            } else {
+                let disabled = serde_json::from_value::<bool>(data["disabled"].clone())?;
+                tx.execute(
+                    "UPDATE exclusions SET disabled=?1 WHERE project=?2 AND id=?3",
+                    rusqlite::params![disabled, project, id],
+                )?;
+            }
+            tx.commit()?;
             Ok(Value::Null)
         }
         "project_data" | "reset_project" => crate::maintenance::project_data(

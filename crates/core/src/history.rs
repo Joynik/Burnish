@@ -131,7 +131,7 @@ pub(crate) fn complete(r: &Run) -> bool {
             .all(|r| matches!(r.status.as_str(), "findings" | "passed"))
 }
 pub fn pin_blocker(run: &Run) -> Option<&'static str> {
-    if !complete(run) {
+    if !crate::quality::structured(run) {
         Some("incomplete")
     } else if run
         .plan
@@ -147,6 +147,12 @@ pub(crate) fn coverage(run: &Run) -> Result<Value> {
     let mut plan = serde_json::to_value(&run.plan)?;
     for step in plan.as_array_mut().context("invalid plan")? {
         if let Some(map) = step.as_object_mut() {
+            // Old coverage keys omitted the disabled threshold.
+            if let Some(settings) = map.get_mut("settings").and_then(Value::as_object_mut)
+                && settings.get("errors_only") == Some(&Value::Bool(false))
+            {
+                settings.remove("errors_only");
+            }
             map.remove("coverage");
             map.remove("source_hashes");
             map.remove("candidates");
@@ -196,19 +202,23 @@ pub fn record_with(
         } else {
             run.warning.push_str(" Incomplete run");
         }
-    } else if complete(run)
+    } else if crate::quality::structured(run)
         && let Some(before) = comparison.previous(&tx, run)?
     {
         crate::fingerprint::compare(run, before);
     } else if pin_blocker(run) == Some("external") {
         run.warning
             .push_str(" Comparison unavailable for external project settings.");
-    } else if complete(run) {
+    } else if crate::quality::structured(run) {
         let key = coverage(run)?.to_string();
         let found=tx.query_row("SELECT id,pinned FROM runs WHERE project=? AND coverage=? ORDER BY pinned DESC,id DESC LIMIT 1",params![run.project,key],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,bool>(1)?))).optional()?;
         if let Some((id, _)) = found {
             let prev = crate::run_store::read(&tx, id, false)?;
-            crate::fingerprint::compare(run, prev);
+            if pin_blocker(&prev).is_none() {
+                crate::fingerprint::compare(run, prev);
+            } else {
+                run.warning.push_str(" Incomplete baseline.");
+            }
         }
         if !matches!(found, Some((_, true)))
             && tx.query_row(
@@ -339,6 +349,33 @@ mod tests {
                 findings: vec![finding],
             }],
         }
+    }
+    #[test]
+    fn text_only_findings_cannot_be_reused_as_a_clean_baseline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let s = Settings::default();
+        let db = store::open(tmp.path(), Path::new("/project"), &s).unwrap();
+        let mut text = fixture();
+        text.reports[0].findings.clear();
+        text.reports[0].original = "warning".into();
+        record(&db, &mut text, &s).unwrap();
+        assert!(pin(&db, text.id).is_err());
+        let mut clean = fixture();
+        clean.reports[0].status = StepStatus::Passed;
+        clean.reports[0].findings.clear();
+        db.execute(
+            "UPDATE runs SET coverage=? WHERE id=?",
+            params![coverage(&text).unwrap().to_string(), text.id],
+        )
+        .unwrap();
+        let explicit = crate::snapshots::Comparison {
+            compare: Some(text.id.to_string()),
+            ..Default::default()
+        };
+        assert!(explicit.previous(&db, &clean).is_err());
+        record(&db, &mut clean, &s).unwrap();
+        assert_eq!(clean.compared_to, None);
+        assert!(clean.resolved.is_empty());
     }
     #[test]
     fn newest_run_per_folder_survives_the_recent_history_limit() {
@@ -521,6 +558,7 @@ mod tests {
         record(&db, &mut c, &s).unwrap();
         assert!(c.resolved.is_empty());
         let mut last = fixture();
+        last.reports[0].status = StepStatus::Passed;
         last.reports[0].findings.clear();
         record(&db, &mut last, &Settings { history_mb: 0, ..s }).unwrap();
         assert_eq!(last.resolved.len(), 1);

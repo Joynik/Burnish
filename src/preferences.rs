@@ -282,9 +282,12 @@ impl Workspace {
         }
         body
     }
-    pub fn locate(&mut self, w: &mut Window, c: &mut Cx) {
-        self.call("locations", Value::Null, w, c, |s, v, w, c| {
+    pub fn locate(&mut self, only: Option<&'static str>, w: &mut Window, c: &mut Cx) {
+        self.call("locations", Value::Null, w, c, move |s, v, w, c| {
             for name in burnish::adapters::names().chain(["uv", "mise"]) {
+                if only.is_some_and(|key| key != name) {
+                    continue;
+                }
                 let mut path = string(&s.desk.settings["paths"][name]);
                 if path.is_empty() {
                     path = string(&v["tools"][name])
@@ -314,6 +317,7 @@ impl Workspace {
             };
             body = body.child(
                 line()
+                    .items_end()
                     .child(div().w_24().child(title(name)).child(hint(status, c)))
                     .child(self.field(&key, name, c))
                     .children([true, false].map(|manual| {
@@ -341,9 +345,9 @@ impl Workspace {
                                 let mut next = s.desk.settings.clone();
                                 next["paths"][name] = json!(path);
                                 let apply = move |s: &mut Self, w: &mut Window, c: &mut Cx| {
-                                    s.call("save", next, w, c, |s, v, w, c| {
+                                    s.call("save", next, w, c, move |s, v, w, c| {
                                         s.desk.settings = v;
-                                        s.locate(w, c)
+                                        s.locate(Some(name), w, c)
                                     })
                                 };
                                 if manual {

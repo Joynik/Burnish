@@ -4,8 +4,14 @@ use burnish::outcome::Change;
 pub fn collect(run: engine::Run, policy: Policy) -> Result<(Results, Value)> {
     let previous = history::previous_ms(&*history::connection()?, run.id)?;
     let quality = policy.evaluate(&run);
+    let active = run
+        .reports
+        .iter()
+        .flat_map(|r| &r.findings)
+        .filter(|f| !f.excluded)
+        .count();
     let meta = json!({"project":run.project,"id":run.id,"compared":run.compared_to,"timings":run.timings,"previous":previous,
-        "quality":quality,"blocker":history::pin_blocker(&run),"policy":policy});
+        "active":active,"quality":quality,"blocker":history::pin_blocker(&run),"policy":policy});
     Ok((Results::from(run), meta))
 }
 impl Workspace {
@@ -107,7 +113,33 @@ impl Workspace {
             .child(
                 card(c)
                     .child(title(l.t("Quality", "Качество")))
-                    .child(quality(l, q, c)),
+                    .child(facts(
+                        l,
+                        m,
+                        &[("active", "Active findings", "Активные замечания")],
+                        c,
+                    ))
+                    .when_else(
+                        m["compared"].is_null(),
+                        |card| {
+                            card.child(hint(
+                                l.t("No baseline for comparison", "Нет базы для сравнения"),
+                                c,
+                            ))
+                            .child(facts(
+                                l,
+                                q,
+                                &[
+                                    ("reason", "Gate", "Порог качества"),
+                                    ("code", "Exit code", "Код выхода"),
+                                    ("missing", "Missing tools", "Нет инструментов"),
+                                    ("excluded", "Excluded", "Исключены"),
+                                ],
+                                c,
+                            ))
+                        },
+                        |card| card.child(quality(l, q, c)),
+                    ),
             )
             .child(
                 card(c)
@@ -222,7 +254,11 @@ impl Workspace {
                 )))
                 .child(string(&item["path"]));
             for (op, label, payload) in [
-                ("revoke", l.t("Revoke", "Отозвать"), json!(id)),
+                (
+                    "revoke",
+                    l.t("Revoke", "Отозвать"),
+                    json!({"id":id,"expected":item,"project":self.path()}),
+                ),
                 (
                     "set_exclusion_disabled",
                     if disabled {
@@ -230,7 +266,7 @@ impl Workspace {
                     } else {
                         l.t("Disable", "Отключить")
                     },
-                    json!({"id":id,"project":self.path(),"disabled":!disabled}),
+                    json!({"id":id,"expected":item,"project":self.path(),"disabled":!disabled}),
                 ),
             ] {
                 row = row.child(act(format!("{op}-{id}"), label, c, move |s, _, _| {
@@ -307,7 +343,11 @@ impl Workspace {
         let copy = text.clone();
         let mut header = line().child(title(format)).child(act(
             "copy-output",
-            l.t("Copy all", "Копировать всё"),
+            if format == "original" {
+                l.t("Copy all", "Копировать всё")
+            } else {
+                l.t("Copy page", "Копировать страницу")
+            },
             c,
             move |_, _, c| c.write_to_clipboard(ClipboardItem::new_string(copy.clone())),
         ));
@@ -355,11 +395,7 @@ impl Workspace {
                     let Some((id, n, _)) = s.selected(c) else {
                         return;
                     };
-                    let path = s.read("editor-path", c);
-                    s.ask(
-                        format!("{}  {path}?", l.t("Run", "Запустить")),
-                        move |s, _, c| s.open_editor(id, n, "custom", c),
-                    )
+                    s.open_editor(id, n, "custom", c)
                 },
             )))
     }

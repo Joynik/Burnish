@@ -79,6 +79,21 @@ impl Cache {
 pub fn clean(base: &Path, limit: u64, days: u32) -> Result<u64> {
     clean_with(base, limit, days, &[])
 }
+fn index_bytes(path: &Path) -> u64 {
+    path.with_extension("clean")
+        .symlink_metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map_or(0, |m| m.len())
+}
+fn remove_index(path: &Path) -> Result<()> {
+    if let Err(err) = fs::remove_file(path.with_extension("clean"))
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(err.into());
+    }
+    Ok(())
+}
 fn clean_with(
     base: &Path,
     limit: u64,
@@ -137,6 +152,7 @@ fn clean_with(
             })
             .unwrap_or_else(|| (bytes(&path), now));
         sizes.insert(id.to_string(), (size, measured));
+        let size = size + index_bytes(&path);
         total += size;
         entries.push((lease.metadata()?.modified()?, path, lease, size))
     }
@@ -154,7 +170,7 @@ fn clean_with(
         if let Some(id) = path.file_name().and_then(|s| s.to_str()) {
             sizes.remove(id);
         }
-        let _ = fs::remove_file(path.with_extension("clean"));
+        remove_index(&path)?;
         fs::remove_dir_all(path)?;
         fs::remove_file(lease)?;
         total -= size;
@@ -171,6 +187,7 @@ pub fn log(root: &Path, channel: &str, event: &str) {
 }
 fn write_log(root: &Path, channel: &str, event: &str) -> Result<()> {
     let dir = root.join("logs");
+    ensure!(!dir.is_symlink(), "invalid log directory");
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{channel}.log"));
     ensure!(!path.is_symlink(), "invalid log");
@@ -256,11 +273,11 @@ pub fn project_data(
             if path.is_symlink() || !path.is_dir() || lease.is_symlink() || !lease.is_file() {
                 continue;
             }
-            caches.push(serde_json::json!([tool, bytes(&path)]));
+            caches.push(serde_json::json!([tool, bytes(&path) + index_bytes(&path)]));
             if reset {
                 let handle = lock(&lease)?;
                 handle.try_lock()?;
-                let _ = fs::remove_file(path.with_extension("clean"));
+                remove_index(&path)?;
                 fs::remove_dir_all(path)?;
                 fs::remove_file(lease)?;
             }
@@ -346,4 +363,32 @@ fn storage_ignores_unrelated_files_in_shared_locations() {
     assert_eq!(owned_bytes(base, "database"), 20);
     assert_eq!(owned_bytes(base, "cache"), bytes(&cache));
     assert_eq!(owned_bytes(base, "temporary"), 50);
+}
+
+#[test]
+fn project_usage_and_cleanup_include_ruff_index() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = Settings::default();
+    s.projects.insert("/fixture".into(), Default::default());
+    let mut db = crate::store::open(root.path(), Path::new("/fixture"), &s).unwrap();
+    let base = root.path().join("cache");
+    let lease = Cache::for_tool(Path::new("/fixture"), &base, "ruff").unwrap();
+    let index = lease.path.with_extension("clean");
+    fs::write(&index, "data").unwrap();
+    assert_eq!(clean(&base, 0, 30).unwrap(), 0);
+    drop(lease);
+    let info = project_data(root.path(), &s, "/fixture", &mut db, false).unwrap();
+    assert_eq!(info["caches"][0][1], 4);
+    assert_eq!(clean(&base, 0, 30).unwrap(), 4);
+    assert!(!index.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn logging_never_follows_a_redirected_log_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(project.path(), root.path().join("logs")).unwrap();
+    log(root.path(), "application", "check started");
+    assert!(!project.path().join("application.log").exists());
 }

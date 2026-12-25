@@ -236,8 +236,8 @@ impl Diagnostics {
             0 => f.code.clone().into(),
             1 => format!("{}:{}:{}", f.file, f.line, f.column).into(),
             2 => f.message.replace(['\n', '\r'], " ").into(),
-            4 => f.severity.as_str().to_owned().into(),
-            5 => f.change.as_str().into(),
+            4 => self.locale.label(f.severity.as_str()).into(),
+            5 => self.locale.label(f.change.as_str()).into(),
             _ => f.tool.clone().into(),
         })
     }
@@ -580,6 +580,16 @@ mod tests {
         assert_eq!(d.extra, [true, false]);
     }
 
+    #[test]
+    fn optional_columns_use_the_selected_language() {
+        let mut d = sample();
+        d.locale = Locale::Russian;
+        let results = Arc::get_mut(d.run.as_mut().unwrap()).unwrap();
+        results.findings[1].change = Change::Existing;
+        d.filter(None);
+        assert_eq!(d.text(0, 4).unwrap().as_ref(), "Предупреждение");
+        assert_eq!(d.text(0, 5).unwrap().as_ref(), "Прежнее");
+    }
     fn sample() -> Diagnostics {
         let findings = vec![
             finding("F821", 26, Severity::Error, true),

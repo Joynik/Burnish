@@ -334,6 +334,9 @@ impl Workspace {
     }
 
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.desk.page == Page::Plan {
+            self.desk.page = Page::Check;
+        }
         self.desk.trail.retain(|v| !v.page.run_specific());
         self.generation += 1;
         if self.desk.page == Page::Check {
@@ -503,15 +506,35 @@ impl Workspace {
         let mut config = json!({"name":name,"args":[],"program":""});
         if name == "custom" {
             config["program"] = json!(self.read("editor-path", cx));
-            match serde_json::from_str(&self.read("editor-args", cx)) {
-                Ok(args) => config["args"] = args,
+            match serde_json::from_str::<Vec<String>>(&self.read("editor-args", cx)) {
+                Ok(args) => config["args"] = json!(args),
                 Err(e) => {
                     self.error = Some(e.to_string());
                     cx.notify();
                     return;
                 }
             }
+            self.ask(
+                format!(
+                    "{} {} {}?",
+                    self.locale.t("Run", "Запустить"),
+                    config["program"],
+                    config["args"]
+                ),
+                move |s, _, c| s.launch_editor(id, number, name, config, c),
+            );
+            return;
         }
+        self.launch_editor(id, number, name, config, cx)
+    }
+    fn launch_editor(
+        &mut self,
+        id: i64,
+        number: usize,
+        name: &'static str,
+        config: Value,
+        cx: &mut Context<Self>,
+    ) {
         let mut prefs = self.desk.editor.clone();
         if name == "custom" {
             prefs = config.clone()
@@ -711,6 +734,30 @@ mod request_tests {
 mod navigation_tests {
     use super::{AppContext, Page, WindowOptions, Workspace};
     use gpui_kit::{TestAppContext, test::TestWindowExt};
+    #[gpui_kit::test]
+    async fn changing_project_discards_the_previous_doctor_plan(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(Page::Plan, w, c);
+                s.desk.data = serde_json::json!({"op":"doctor","project":"previous"});
+                s.choose(dir.path().into(), w, c);
+                s.back(w, c);
+                assert_eq!(s.desk.page, Page::Check);
+                assert!(s.desk.data["op"].is_null());
+            })
+        })
+        .unwrap();
+    }
     #[gpui_kit::test]
     async fn project_navigation_cannot_leak_local_overrides_into_tools(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);

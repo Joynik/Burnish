@@ -24,6 +24,13 @@
 - Fit diagnostic columns to the available width. Match desktop searches by location and sort errors
   before warnings and informational findings.
 
+### Fixed
+
+- Keep catalog arrows together, align profile actions and preserve other executable drafts on save.
+- Discard obsolete plans on project or mode changes. Confirm the exact custom editor command.
+- Reject stale exclusion edits and prevent text-only diagnostics from acting as a clean baseline.
+- Respect the Bun warning threshold, CLI output limit and Ruff cache quota.
+
 ## 0.2.0 — 2026-12-25
 
 ### Added

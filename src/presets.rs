@@ -37,9 +37,15 @@ impl Workspace {
         for name in keys(&self.desk.data["profiles"]) {
             body = body.child(
                 card(c).child(
-                    line()
-                        .child(title(name.clone()))
-                        .child(hint(join(&self.desk.data["profiles"][&name]), c))
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(title(name.clone()).w_48().truncate())
+                        .child(
+                            hint(join(&self.desk.data["profiles"][&name]), c)
+                                .flex_1()
+                                .min_w_0(),
+                        )
                         .child(act(
                             format!("copy-{name}"),
                             l.t("Duplicate", "Копировать"),
@@ -274,18 +280,13 @@ impl Workspace {
                     .disabled(!matches!(tool.as_str(), "ruff" | "ty" | "clippy")),
                 ),
         )
-        .child(
-            line()
-                .px_3()
-                .pb_3()
-                .child(switch("errors_only", l.t("Errors only", "Только ошибки")))
-                .when(tool == "ruff", |r| {
-                    r.child(div().flex_1()).child(switch(
-                        "preview",
-                        l.t("Preview rules", "Экспериментальные правила"),
-                    ))
-                }),
-        );
+        .when(matches!(tool.as_str(), "ruff" | "bunlint"), |rules| {
+            rules.child(line().px_3().pb_3().child(if tool == "ruff" {
+                switch("preview", l.t("Preview rules", "Экспериментальные правила"))
+            } else {
+                switch("errors_only", l.t("Errors only", "Только ошибки"))
+            }))
+        });
         let run = group(
             l.t("Execution", "Запуск"),
             switch("disabled", l.t("Disable step", "Отключить шаг")),

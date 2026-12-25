@@ -235,9 +235,17 @@ impl Workspace {
             .flex_1()
             .child(hint(label.clone(), c));
         if let Some(v) = self.desk.areas.get(key) {
-            el = el.child(Textarea::new(v).aria_label(label).disabled(self.desk.busy))
+            el = el.child(
+                Textarea::new(v)
+                    .aria_label(label)
+                    .disabled(self.desk.busy || self.desk.confirm.is_some()),
+            )
         } else if let Some(v) = self.desk.inputs.get(key) {
-            el = el.child(Input::new(v).aria_label(label).disabled(self.desk.busy))
+            el = el.child(
+                Input::new(v)
+                    .aria_label(label)
+                    .disabled(self.desk.busy || self.desk.confirm.is_some()),
+            )
         }
         el
     }
@@ -301,7 +309,7 @@ impl Workspace {
             Page::Tools => self.init_tool(w, c),
             Page::Agents => self.watch_jobs(c),
             Page::Repository => self.check_repo(w, c),
-            Page::Locations => self.locate(w, c),
+            Page::Locations => self.locate(None, w, c),
             Page::Storage => self.init_storage(w, c),
             Page::History => self.call("history_groups", Value::Null, w, c, |s, v, _, _| {
                 s.desk.data = v
@@ -396,7 +404,15 @@ impl Workspace {
                     .px_4()
                     .py_3()
                     .bg(c.theme().muted)
-                    .child(div().flex_1().child(msg.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .max_h_24()
+                            .child(msg.clone())
+                            .overflow_y_scrollbar()
+                            .id("confirmation-message"),
+                    )
                     .child(
                         Button::new("abort")
                             .label(l.t("Cancel", "Отмена"))

@@ -169,7 +169,7 @@ impl Workspace {
         };
         let page =
             (d["page"].as_u64().unwrap_or(0) as usize).min(filtered.len().saturating_sub(1) / 30);
-        let mut controls = line()
+        let controls = line()
             .child(nav(
                 "to-draft",
                 l.t("Back to draft", "К черновику"),
@@ -196,7 +196,9 @@ impl Workspace {
         if d["update"] == true {
             return stack().child(controls).child(self.package_panel(true, c));
         }
-        controls = controls
+        let pager = h_flex()
+            .gap_1()
+            .flex_shrink_0()
             .child(
                 act("previous-rules", "←", c, move |s, _, _| {
                     s.desk.data["page"] = json!(page.saturating_sub(1))
@@ -212,6 +214,7 @@ impl Workspace {
             );
         let mut body = stack().child(controls).child(
             line()
+                .items_end()
                 .child(self.field(
                     "query",
                     l.t("Rule, description or group", "Правило, описание или группа"),
@@ -277,7 +280,7 @@ impl Workspace {
                 }
             }
         }
-        body = body.child(bar);
+        body = body.child(bar.child(div().flex_1()).child(pager));
         for r in filtered.iter().skip(page * 30).take(30) {
             let id = string(&r["code"]);
             let enabled = selected(&tool, draft, parent, r);

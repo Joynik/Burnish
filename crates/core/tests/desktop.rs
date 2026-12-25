@@ -127,3 +127,48 @@ mod tests {
         assert_eq!(fs::read_dir(project).unwrap().count(), 1);
     }
 }
+
+#[test]
+fn stale_exclusion_actions_preserve_the_replacement() {
+    if std::env::var_os("BURNISH_STALE_FIXTURE").is_none() {
+        let t = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "stale_exclusion_actions_preserve_the_replacement",
+                "--nocapture",
+            ])
+            .env("BURNISH_STALE_FIXTURE", "1")
+            .env("BURNISH_HOME", t.path())
+            .current_dir(t.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        return;
+    }
+    assert_eq!(
+        engine::home().unwrap().canonicalize().unwrap(),
+        std::env::current_dir().unwrap()
+    );
+    let db = burnish::history::connection().unwrap();
+    let insert = |path| {
+        db.execute("INSERT INTO exclusions(project,tool,rule,path,directory,author,reason,run) VALUES('p','ruff','F401',?,0,'User','example',1)",[path]).unwrap()
+    };
+    insert("first.py");
+    let list = || dispatch("exclusions", json!("p")).unwrap();
+    let before = list()[0].clone();
+    dispatch("revoke", before["id"].clone()).unwrap();
+    insert("second.py");
+    let replacement = list();
+    let data = json!({"id":before["id"],"expected":before,"project":"p","disabled":true});
+    for op in ["set_exclusion_disabled", "revoke"] {
+        assert!(dispatch(op, data.clone()).is_err());
+        assert_eq!(list(), replacement);
+    }
+    dispatch(
+        "revoke",
+        json!({"id":replacement[0]["id"],"expected":replacement[0],"project":"p"}),
+    )
+    .unwrap();
+    assert_eq!(list(), json!([]));
+}

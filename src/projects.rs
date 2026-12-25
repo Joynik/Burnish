@@ -115,9 +115,15 @@ impl Workspace {
                                     }
                                 }
                                 s.ask(
-                                    l.t(
-                                        "Trust these executable paths and runners?",
-                                        "Доверять этим программам и способам запуска?",
+                                    format!(
+                                        "{}\n{}\n{}  {}",
+                                        l.t(
+                                            "Trust these executable paths and runners?",
+                                            "Доверять этим программам и способам запуска?",
+                                        ),
+                                        s.desk.local,
+                                        draft["paths"],
+                                        draft["runners"]
                                     ),
                                     move |s, w, c| s.save(next, w, c),
                                 )
@@ -328,6 +334,7 @@ impl Workspace {
             .collect();
         let mut edit = card(c).child(
             line()
+                .items_end()
                 .child(self.field("profile-name", l.t("Profile name", "Название профиля"), c))
                 .child(select(
                     "add-step",
@@ -363,8 +370,10 @@ impl Workspace {
         );
         for (i, step) in rows(data).iter().enumerate() {
             edit = edit.child(
-                line()
-                    .child(title(string(step)))
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(title(string(step)).min_w_0().flex_1())
                     .child(
                         act(format!("up-{i}"), "↑", c, move |s, _, _| {
                             s.desk.data.as_array_mut().unwrap().swap(i, i - 1)
@@ -380,9 +389,11 @@ impl Workspace {
         for name in keys(profiles) {
             let steps = profiles[&name].clone();
             body = body.child(
-                line()
-                    .child(div().w_48().child(name.clone()))
-                    .child(hint(join(&steps), c))
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(div().w_48().truncate().child(name.clone()))
+                    .child(hint(join(&steps), c).flex_1().min_w_0())
                     .child(act(
                         format!("load-{name}"),
                         l.t("Edit", "Изменить"),

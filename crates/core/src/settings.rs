@@ -29,7 +29,6 @@ pub struct Preset {
     pub stop_on_findings: bool,
     pub directory: String,
     pub disabled: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub errors_only: bool,
 }
 impl Default for Preset {
@@ -178,11 +177,16 @@ impl Settings {
             return Ok(Self::default());
         }
         let data = fs::read_to_string(&path)?;
-        let mut s: Self = toml::from_str(&data).context("invalid settings.toml")?;
-        // Preserve the implicit threshold in settings written before it was a preset field.
-        if let Some(light) = s.presets.get_mut("bunlint-light") {
-            light.errors_only = true;
+        let mut raw: toml::Table = toml::from_str(&data).context("invalid settings.toml")?;
+        // Legacy files omitted this field. A saved false is an explicit user choice.
+        if let Some(light) = raw
+            .get_mut("presets")
+            .and_then(|p| p.get_mut("bunlint-light"))
+            .and_then(toml::Value::as_table_mut)
+        {
+            light.entry("errors_only").or_insert(true.into());
         }
+        let mut s: Self = raw.try_into().context("invalid settings.toml")?;
         ensure!(s.schema <= 1, "unsupported settings schema");
         if s.schema == 0 {
             let backup = root.join("backups");
@@ -250,7 +254,6 @@ impl Settings {
                 .any(|p| p.parent() == Some(Path::new("/Volumes")) && p.is_dir())
         {
             ensure!(kind == "cache", "storage volume unavailable");
-            eprintln!("Cache volume unavailable, using default");
             return Ok(root.join(kind));
         }
         Ok(path)
@@ -259,6 +262,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bun_light_threshold_distinguishes_missing_from_explicit_false() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join("settings.toml"),
+            "[presets.bunlint-light]\ntimeout=60",
+        )
+        .unwrap();
+        let mut s = Settings::load(d.path()).unwrap();
+        assert!(s.presets["bunlint-light"].errors_only);
+        s.presets.get_mut("bunlint-light").unwrap().errors_only = false;
+        s.save(d.path()).unwrap();
+        assert!(!Settings::load(d.path()).unwrap().presets["bunlint-light"].errors_only);
+    }
     #[test]
     fn migration_and_future_schema() {
         let d = tempfile::tempdir().unwrap();

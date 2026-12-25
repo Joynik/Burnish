@@ -815,3 +815,34 @@ fn git_scope_reads_the_index_and_honors_changed_lines() {
     assert_eq!(deleted.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&deleted.stderr).contains("no changed files"));
 }
+
+#[test]
+fn unavailable_cache_respects_combined_output_budget() {
+    let t = tempfile::tempdir().unwrap();
+    let project = t.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("a.py"), "print(42)\n").unwrap();
+    let state = t.path().join("state");
+    fs::create_dir(&state).unwrap();
+    fs::write(
+        state.join("settings.toml"),
+        "schema=1\ncache='/Volumes/Burnish-missing-volume-for-cli-test/cache'\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", &state)
+        .current_dir(project)
+        .args([
+            "check",
+            "--level",
+            "light",
+            "--format",
+            "agent",
+            "--max-bytes",
+            "12",
+        ])
+        .output()
+        .unwrap();
+    assert!(state.join("database/runs.sqlite").exists(), "{out:?}");
+    assert!(out.stdout.len() + out.stderr.len() <= 12, "{out:?}");
+}

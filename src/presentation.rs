@@ -52,6 +52,7 @@ impl Locale {
         let mut text = message.to_owned();
         if self == Self::Russian {
             for (en, ru) in [
+                ("Incomplete baseline.", "Неполная база сравнения."),
                 (
                     "External cache unavailable. Using local cache.",
                     "Внешний кеш недоступен. Используется локальный кеш.",
@@ -126,7 +127,7 @@ pub fn quality(l: Locale, q: &Value, c: &App) -> Div {
             ("reason", "Gate", "Порог качества"),
             ("code", "Exit code", "Код выхода"),
             ("missing", "Missing tools", "Нет инструментов"),
-            ("files", "Files", "Файлы"),
+            ("files", "Target paths", "Выбранные пути"),
             ("new_errors", "New errors", "Новые ошибки"),
             ("new_warnings", "New warnings", "Новые предупреждения"),
             ("new_other", "Other new", "Прочие новые"),
