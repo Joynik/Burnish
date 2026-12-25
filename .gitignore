@@ -68,6 +68,10 @@ src-tauri/gen/
 # </kitflow>
 
 # <user>
+/SPEC.md
+/PLANS.md
+/CATALOG_UPDATING.md
+
 # Rules here are preserved during KitFlow updates.
 # Rules in the kitflow block are replaced automatically during updates.
 # </user>
