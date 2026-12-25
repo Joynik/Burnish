@@ -507,9 +507,15 @@ impl Workspace {
             } else if !self.desk.grid {
                 self.feed(cx)
             } else {
+                let table = self.table.clone();
                 div()
                     .flex_1()
                     .min_h_0()
+                    .on_children_prepainted(move |bounds, w, c| {
+                        if let Some(area) = bounds.first() {
+                            Diagnostics::resize(&table, area.size.width, w, c);
+                        }
+                    })
                     .child(
                         DataTable::new(&self.table)
                             .bordered(false)
@@ -858,25 +864,32 @@ impl Render for Workspace {
                                         .child(div().h(relative(0.45)).child(self.inspector(cx)))
                                         .into_any_element()
                                 } else {
-                                    h_resizable("review")
-                                        .child(
-                                            resizable_panel()
-                                                .size_range(rem * 30.0..rem * 400.0)
-                                                .child(self.diagnostics(cx)),
-                                        )
-                                        .child(
-                                            resizable_panel()
-                                                .size(rem * 27.0)
-                                                .size_range(rem * 17.0..rem * 55.0)
-                                                .child(
-                                                    div()
-                                                        .size_full()
-                                                        .pr_3()
-                                                        .py_3()
-                                                        .child(self.inspector(cx)),
-                                                ),
-                                        )
-                                        .into_any_element()
+                                    h_resizable(if self.desk.grid {
+                                        "grid-review"
+                                    } else {
+                                        "review"
+                                    })
+                                    .child(
+                                        resizable_panel()
+                                            .size_range(
+                                                rem * if self.desk.grid { 38. } else { 30. }
+                                                    ..rem * 400.0,
+                                            )
+                                            .child(self.diagnostics(cx)),
+                                    )
+                                    .child(
+                                        resizable_panel()
+                                            .size(rem * if self.desk.grid { 20. } else { 27. })
+                                            .size_range(rem * 17.0..rem * 55.0)
+                                            .child(
+                                                div()
+                                                    .size_full()
+                                                    .pr_3()
+                                                    .py_3()
+                                                    .child(self.inspector(cx)),
+                                            ),
+                                    )
+                                    .into_any_element()
                                 }))
                                 .into_any_element()
                         } else {

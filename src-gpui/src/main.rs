@@ -454,6 +454,7 @@ impl Workspace {
         self.detail = None;
         self.table.update(cx, |table, cx| {
             update(table.delegate_mut());
+            table.delegate_mut().invalidate_grid();
             results::refresh(table, cx);
         });
         cx.notify();

@@ -5,9 +5,11 @@ use gpui_kit::component::{
     ActiveTheme, Icon, IconName, Sizable, h_flex,
     table::{Column, ColumnSort, TableDelegate, TableState},
 };
-use gpui_kit::{App, Context, IntoElement, ParentElement, SharedString, Styled, Window, div};
+use gpui_kit::{
+    App, Context, Entity, IntoElement, ParentElement, Pixels, SharedString, Styled, Window, div, px,
+};
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) struct Locale(pub(crate) bool);
 
 impl Locale {
@@ -109,6 +111,7 @@ pub(crate) struct Diagnostics {
     pub(crate) query: String,
     visible: Vec<usize>,
     sort: Option<(usize, bool)>,
+    grid: Option<Grid>,
 }
 
 impl Diagnostics {
@@ -164,6 +167,10 @@ impl Diagnostics {
             .or_else(|| (!self.visible.is_empty()).then_some(0))
     }
 
+    pub(crate) fn invalidate_grid(&mut self) {
+        self.grid = None;
+    }
+
     fn text(&self, row: usize, col: usize) -> Option<SharedString> {
         let (_, f) = self.row(row)?;
         Some(match col {
@@ -177,6 +184,125 @@ impl Diagnostics {
     }
 }
 
+const COLUMNS: usize = 6;
+type Widths = [f32; COLUMNS];
+struct Grid {
+    locale: Locale,
+    rem: Pixels,
+    available: Pixels,
+    minimum: Widths,
+    preferred: Widths,
+    widths: Widths,
+}
+
+fn fit(min: Widths, preferred: Widths, available: f32) -> Widths {
+    let mut widths = preferred;
+    let mut excess = preferred.iter().sum::<f32>() - available.floor();
+    // Keep short identifiers intact while the two prose columns can absorb the difference.
+    for group in [&[1, 2][..], &[0, 3, 4, 5]] {
+        let room: f32 = group.iter().map(|&i| widths[i] - min[i]).sum();
+        if excess <= 0. || room == 0. {
+            continue;
+        }
+        let ratio = (excess / room).min(1.);
+        for &i in group {
+            widths[i] = (widths[i] - (widths[i] - min[i]) * ratio)
+                .floor()
+                .max(min[i]);
+        }
+        excess -= room;
+    }
+    widths
+}
+
+impl Diagnostics {
+    fn heading(&self, col: usize) -> (&'static str, &'static str) {
+        let l = self.locale;
+        [
+            ("rule", l.t("Rule", "Правило")),
+            ("file", l.t("File", "Файл")),
+            ("message", l.t("Message", "Сообщение")),
+            ("tool", l.t("Tool", "Инструмент")),
+            ("severity", l.t("Severity", "Важность")),
+            ("change", l.t("Change", "Статус")),
+        ][col]
+    }
+    fn limit(col: usize, rem: Pixels) -> f32 {
+        (f32::from(rem) * [14., 22., 36., 12., 11., 12.][col]).min(640.)
+    }
+    fn measure(&self, w: &Window) -> Grid {
+        let rem = w.rem_size();
+        let style = w.text_style();
+        let width = |text: SharedString| {
+            let run = style.to_run(text.len());
+            f32::from(
+                w.text_system()
+                    .layout_line(text, rem * 0.875, &[run], None)
+                    .width,
+            )
+            .ceil()
+        };
+        let minimum = std::array::from_fn(|i| width(self.heading(i).1.into()) + 38.);
+        let mut preferred = minimum;
+        // Bound shaping work for large reports. Sample across the filtered result, not just its start.
+        let samples = self.count().min(256);
+        for index in 0..samples {
+            let row = index * (self.count() - 1) / (samples - 1).max(1);
+            for (col, value) in preferred.iter_mut().enumerate() {
+                let limit = Self::limit(col, rem).max(*value);
+                if *value >= limit {
+                    continue;
+                }
+                let text = self.text(row, col).unwrap_or_default();
+                let measured = if text.len() > 512 { limit } else { width(text) };
+                let padding = if col == 0 { 42. } else { 18. };
+                *value = value.max(measured + padding).min(limit);
+            }
+        }
+        Grid {
+            locale: self.locale,
+            rem,
+            minimum,
+            preferred,
+            widths: preferred,
+            available: px(0.),
+        }
+    }
+    pub(crate) fn resize(
+        table: &Entity<TableState<Self>>,
+        available: Pixels,
+        w: &mut Window,
+        c: &mut App,
+    ) {
+        let d = table.read(c).delegate();
+        if available <= px(0.)
+            || d.grid.as_ref().is_some_and(|g| {
+                g.locale == d.locale && g.rem == w.rem_size() && g.available == available
+            })
+        {
+            return;
+        }
+        let table = table.clone();
+        w.defer(c, move |w, c| {
+            table.update(c, |state, c| {
+                let d = state.delegate_mut();
+                if d.grid
+                    .as_ref()
+                    .is_none_or(|g| g.locale != d.locale || g.rem != w.rem_size())
+                {
+                    d.grid = Some(d.measure(w));
+                }
+                if let Some(grid) = &mut d.grid {
+                    grid.available = available;
+                    grid.widths = fit(grid.minimum, grid.preferred, f32::from(available) - 6.);
+                }
+                state.refresh(c);
+                c.notify();
+            })
+        });
+    }
+}
+
 impl TableDelegate for Diagnostics {
     fn columns_count(&self, _: &App) -> usize {
         6
@@ -185,19 +311,33 @@ impl TableDelegate for Diagnostics {
         self.count()
     }
     fn column(&self, col: usize, cx: &App) -> Column {
-        let l = self.locale;
-        let (key, name, width) = [
-            ("rule", l.t("Rule", "Правило"), 12.0),
-            ("file", l.t("Location", "Позиция"), 11.0),
-            ("message", l.t("Message", "Сообщение"), 20.0),
-            ("tool", l.t("Tool", "Инструмент"), 8.0),
-            ("severity", l.t("Severity", "Важность"), 8.0),
-            ("change", l.t("Change", "Изменение"), 9.0),
-        ][col];
+        let (key, name) = self.heading(col);
+        let rem = cx.theme().font_size;
+        let grid = self.grid.as_ref().filter(|g| g.locale == self.locale);
+        let minimum = grid.map_or_else(
+            || name.chars().count() as f32 * 8. + 38.,
+            |g| g.minimum[col],
+        );
+        let sort = match self.sort {
+            Some((i, true)) if i == col => ColumnSort::Descending,
+            Some((i, false)) if i == col => ColumnSort::Ascending,
+            _ => ColumnSort::Default,
+        };
         Column::new(key, name)
-            .width(cx.theme().font_size * width)
-            .sortable()
+            .min_width(px(minimum))
+            .max_width(px(Self::limit(col, rem).max(minimum)))
+            .width(px(grid.map_or(minimum, |g| g.widths[col])))
+            .sort(sort)
             .movable(false)
+    }
+
+    fn fit_column(
+        &mut self,
+        col: usize,
+        _: &mut Window,
+        _: &mut Context<TableState<Self>>,
+    ) -> Option<Pixels> {
+        Some(px(self.grid.as_ref()?.preferred[col]))
     }
 
     fn perform_sort(
@@ -246,6 +386,8 @@ impl TableDelegate for Diagnostics {
         }
         cell.child(
             div()
+                .min_w_0()
+                .flex_1()
                 .truncate()
                 .child(self.text(row, col).unwrap_or_default()),
         )
@@ -287,6 +429,22 @@ mod tests {
             fingerprint: None,
             change: Change::Unknown,
         }
+    }
+
+    #[test]
+    fn short_rules_stay_compact_and_only_unavoidable_overflow_scrolls() {
+        let min = [70., 88., 96., 68., 80., 86.];
+        let ideal = [78., 256., 560., 68., 80., 115.];
+        assert_eq!(fit(min, ideal, 1400.), ideal);
+        for width in 488..1154 {
+            let sizes = fit(min, ideal, width as f32);
+            assert!(sizes.iter().sum::<f32>() <= width as f32);
+            for i in 0..6 {
+                assert!((min[i]..=ideal[i]).contains(&sizes[i]));
+            }
+        }
+        assert_eq!(fit(min, ideal, 300.), min);
+        assert_eq!(fit(min, ideal, 650.)[0], 78.);
     }
 
     fn sample() -> Diagnostics {
@@ -361,5 +519,30 @@ mod tests {
         }
         assert_eq!(Locale(true).status(StepStatus::TimedOut), "Время истекло");
         assert_eq!(Locale(false).status(StepStatus::Cancelled), "Cancelled");
+    }
+}
+
+#[cfg(all(test, feature = "driver"))]
+mod grid_tests {
+    use super::{Diagnostics, Locale, TableDelegate};
+    use gpui_kit::{TestAppContext, px};
+    #[gpui_kit::test]
+    async fn columns_have_header_and_sort_space_and_a_finite_content_limit(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        cx.update(|c| {
+            for locale in [Locale(false), Locale(true)] {
+                let d = Diagnostics {
+                    locale,
+                    ..Default::default()
+                };
+                for i in 0..6 {
+                    let col = d.column(i, c);
+                    assert!(col.min_width > px(40.), "header {} can collapse", col.name);
+                    assert!(col.max_width <= px(640.), "unbounded {}", col.name);
+                }
+            }
+        })
     }
 }
