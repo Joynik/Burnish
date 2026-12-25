@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Search saved projects by path, language or last tool and sort by the latest run.
 - Inspect the reported token, navigate filtered findings and expand rules or sources on demand.
 - Review the selected project’s check plan and latest run before starting a new check.
 - Group recent checks by project with run times, severity counts and one menu for clearing history.

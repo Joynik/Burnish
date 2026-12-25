@@ -12,6 +12,7 @@ mod picker;
 mod preferences;
 mod presentation;
 mod presets;
+mod project_list;
 mod projects;
 mod report_bar;
 mod results;
@@ -579,6 +580,7 @@ impl Workspace {
             return;
         }
         self.locale = l;
+        self.localize_project_search(window, cx);
         gpui_kit::component::set_locale(l.language());
         menus(l, cx);
         self.input.update(cx, |input, cx| {

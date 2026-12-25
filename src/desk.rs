@@ -53,8 +53,8 @@ pub struct Desk {
     pub editor: Value,
     pub notice: String,
     pub confirm: Option<(String, Callback)>,
-    watchers: HashMap<String, Subscription>,
-    inputs: HashMap<String, Entity<InputState>>,
+    pub(super) watchers: HashMap<String, Subscription>,
+    pub(super) inputs: HashMap<String, Entity<InputState>>,
     areas: HashMap<String, Entity<TextareaState>>,
 }
 impl Desk {
@@ -307,6 +307,7 @@ impl Workspace {
                 s.desk.data = v
             }),
             Page::Usage => self.usage(w, c),
+            Page::Projects => self.prepare_projects(w, c),
             Page::Project => self.prepare_project(w, c),
             Page::Presets => {
                 let name = if self.desk.settings["presets"][&self.desk.preset].is_null() {
