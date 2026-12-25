@@ -20,13 +20,7 @@ struct Message {
     line: Option<u64>,
     column: Option<u64>,
 }
-pub fn run(
-    step: &Step,
-    work: &Path,
-    root: &Path,
-    targets: &[String],
-    cache: &Path,
-) -> Result<Report> {
+pub(crate) fn prepare(step: &Step, targets: &[String]) -> Result<Vec<String>> {
     let fmt = step.tool == "bunfmt";
     let mut args = if fmt {
         vec!["fmt", "--no-script", "--check"]
@@ -45,7 +39,10 @@ pub fn run(
     } else {
         args.extend(targets.iter().map(String::as_str))
     }
-    let out = step.launch(work, Some(cache), &args)?;
+    Ok(args.into_iter().map(str::to_owned).collect())
+}
+pub(crate) fn parse(step: &Step, root: &Path, out: std::process::Output) -> Result<Report> {
+    let fmt = step.tool == "bunfmt";
     let original = String::from_utf8(out.stdout)?;
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let mut findings = vec![];

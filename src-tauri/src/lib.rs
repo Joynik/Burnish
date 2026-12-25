@@ -1,6 +1,7 @@
 //! Experimental isolation backend for Burnish checks.
 #![forbid(unsafe_code)]
 
+pub mod adapters;
 mod bun;
 pub mod custom;
 pub mod diagnostics;
@@ -17,6 +18,7 @@ pub mod output;
 pub mod packs;
 pub mod parser;
 pub mod plan;
+mod ruff;
 pub mod sandbox;
 pub mod settings;
 pub mod store;

@@ -72,13 +72,7 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize, bool)> {
     ensure!(finished.is_some(), "no build-finished event");
     Ok((items, bad, finished == Some(true)))
 }
-pub fn run(
-    step: &Step,
-    work: &Path,
-    project: &Path,
-    targets: &[String],
-    cache: &Path,
-) -> Result<Report> {
+pub(crate) fn prepare(step: &Step, work: &Path, targets: &[String]) -> Result<Vec<String>> {
     let p = &step.settings;
     let ty = step.tool == "ty";
     let mut args = vec![];
@@ -114,7 +108,15 @@ pub fn run(
             }
         }
     }
-    let out = step.launch(work, Some(cache), &args)?;
+    Ok(args)
+}
+pub(crate) fn parse(
+    step: &Step,
+    project: &Path,
+    targets: &[String],
+    out: std::process::Output,
+) -> Result<Report> {
+    let ty = step.tool == "ty";
     let mut r = Report {
         tool: step.tool.clone(),
         status: StepStatus::Failed,

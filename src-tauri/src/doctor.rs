@@ -9,17 +9,10 @@ pub fn inspect(steps: &mut [Step], s: &Settings, project: &Path) -> Result<()> {
     let temp = s.directory(&root, "temporary")?;
     engine::storage(&project.canonicalize()?, &temp)?;
     for step in steps {
-        if s.tools.contains_key(&step.tool) {
+        let capabilities = crate::adapters::resolve(&step.tool, s)?.capabilities()?;
+        if !capabilities.probe_version {
             continue;
         }
-        ensure!(
-            matches!(
-                step.tool.as_str(),
-                "ruff" | "ty" | "cargo" | "clippy" | "bunlint" | "bunfmt"
-            ),
-            "no trusted definition for {}",
-            step.tool
-        );
         let work = crate::workspace::Workspace::create(&temp)?;
         let output = step.launch(work.path(), None, &["--version"])?;
         ensure!(
@@ -35,7 +28,7 @@ pub fn inspect(steps: &mut [Step], s: &Settings, project: &Path) -> Result<()> {
             .chars()
             .take(200)
             .collect();
-        if matches!(step.tool.as_str(), "ruff" | "ty" | "clippy") {
+        if capabilities.catalog {
             let pack = packs::read(&root, &step.tool)?;
             step.catalog = pack["version"].as_str().unwrap_or_default().to_string();
             let upstream = pack["upstream"].as_str().unwrap_or_default();

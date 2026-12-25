@@ -46,23 +46,37 @@ impl Tool {
         }
         Ok(scope)
     }
-
-    pub fn run(
-        &self,
-        step: &Step,
-        project: &Path,
-        work: &Path,
-        targets: &[String],
-        s: &Settings,
-        cache: &Path,
-    ) -> Result<Report> {
+}
+impl crate::adapters::ToolAdapter for Tool {
+    fn capabilities(&self) -> Result<crate::adapters::Capabilities> {
+        Ok(crate::adapters::Capabilities {
+            scope: self.scope_for(false)?,
+            catalog: false,
+            preview: false,
+            structured: self.parser.format != "text",
+            probe_version: false,
+        })
+    }
+    fn validate(&self, step: &Step, restricted: bool) -> Result<()> {
+        ensure!(step.settings.timeout > 0, "timeout must be positive");
+        self.scope_for(restricted)?;
         ensure!(self.trusted, "review and trust the tool before use");
         ensure!(
             matches!(self.extension.as_str(), "" | "toml" | "json" | "yaml"),
             "unsupported config type"
         );
+        Ok(())
+    }
+    fn prepare(&self, ctx: &crate::adapters::Context<'_>) -> Result<Vec<String>> {
+        let (step, project, work, targets, s, cache) = (
+            ctx.step,
+            ctx.project,
+            ctx.work,
+            ctx.targets,
+            ctx.settings,
+            ctx.cache,
+        );
         let scope = self.scope_for(!targets.is_empty())?;
-        let filter = scope == Scope::Filter && !targets.is_empty();
         let file = work.join(format!("config.{}", self.extension));
         let mut vars = s.variables.clone();
         if let Some(local) = s.projects.get(project.to_string_lossy().as_ref()) {
@@ -104,7 +118,16 @@ impl Tool {
                 args.push(expand(arg)?)
             }
         }
-        let out = step.launch(work, Some(cache), &args)?;
+        Ok(args)
+    }
+    fn parse(
+        &self,
+        ctx: &crate::adapters::Context<'_>,
+        out: std::process::Output,
+    ) -> Result<Report> {
+        let (step, project, targets) = (ctx.step, ctx.project, ctx.targets);
+        let scope = self.scope_for(!targets.is_empty())?;
+        let filter = scope == Scope::Filter && !targets.is_empty();
         let code = out.status.code().context("terminated by signal")?;
         let mut report = Report {
             tool: step.tool.clone(),
@@ -220,5 +243,15 @@ pub fn preview(s: &Settings, project: &Path, draft: Tool, target: &str) -> Resul
     preview
         .projects
         .insert(project.display().to_string(), local.clone());
-    draft.run(&steps[0], &project, work.path(), &targets, &preview, &cache)
+    crate::adapters::execute(
+        &draft,
+        &crate::adapters::Context {
+            step: &steps[0],
+            project: &project,
+            work: work.path(),
+            targets: &targets,
+            settings: &preview,
+            cache: &cache,
+        },
+    )
 }

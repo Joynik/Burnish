@@ -301,17 +301,7 @@ pub fn doctor(steps: &[Step], s: &Settings) -> Result<()> {
             "{} executable unavailable",
             step.tool
         );
-        ensure!(step.settings.timeout > 0, "timeout must be positive");
-        if let Some(tool) = s.tools.get(&step.tool) {
-            let tool: crate::custom::Tool = serde_json::from_value(tool.clone())?;
-            ensure!(tool.trusted, "untrusted tool {}", step.tool);
-        }
-        if matches!(step.tool.as_str(), "cargo" | "clippy") {
-            ensure!(
-                step.directory.join("Cargo.toml").is_file(),
-                "missing Cargo.toml"
-            );
-        }
+        crate::adapters::resolve(&step.tool, s)?.validate(step, false)?;
     }
     Ok(())
 }

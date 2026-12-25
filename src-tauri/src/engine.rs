@@ -1,4 +1,4 @@
-use crate::diagnostics::{self, Finding};
+use crate::diagnostics::Finding;
 use crate::outcome::StepStatus;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -223,69 +223,16 @@ fn run_step(
     );
 
     let work = crate::workspace::Workspace::create(temp)?;
-    if let Some(value) = settings.tools.get(&step.tool) {
-        let tool: crate::custom::Tool = serde_json::from_value(value.clone())?;
-        return tool.run(step, project, work.path(), targets, settings, cache);
-    }
-    if matches!(step.tool.as_str(), "cargo" | "clippy" | "ty") {
-        return crate::native::run(step, work.path(), project, targets, cache);
-    }
-    if matches!(step.tool.as_str(), "bunlint" | "bunfmt") {
-        ensure!(
-            step.settings.mode() == crate::outcome::ConfigMode::Project,
-            "Bun requires project mode"
-        );
-        return crate::bun::run(step, work.path(), project, targets, cache);
-    }
-    ensure!(step.tool == "ruff", "unsupported tool");
-    let p = &step.settings;
-    let mut args = vec![
-        "check".to_string(),
-        "--no-fix".into(),
-        "--output-format=json".into(),
-    ];
-    if p.mode() == crate::outcome::ConfigMode::Burnish {
-        args.push("--isolated".into());
-        if !p.rules.is_empty() {
-            args.push(format!("--select={}", p.rules.join(",")))
-        }
-        if !p.ignore.is_empty() {
-            args.push(format!("--ignore={}", p.ignore.join(",")))
-        }
-        if p.preview {
-            args.extend([
-                "--preview".into(),
-                "--config=lint.explicit-preview-rules=true".into(),
-            ])
-        }
-    }
-    args.push("--".into());
-    args.extend_from_slice(targets);
-    if targets.is_empty() {
-        args.push(".".into())
-    }
-    let output = step.launch(work.path(), Some(cache), &args)?;
-    let original = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let mut report = Report {
-        tool: step.tool.clone(),
-        original,
-        stderr,
-        status: StepStatus::Failed,
-        findings: vec![],
-    };
-    if matches!(output.status.code(), Some(0 | 1)) {
-        match diagnostics::ruff(&report.original, project) {
-            Ok(rows) if output.status.success() == rows.is_empty() => {
-                report.status = if rows.is_empty() {
-                    StepStatus::Passed
-                } else {
-                    StepStatus::Findings
-                };
-                report.findings = rows
-            }
-            _ => report.status = StepStatus::ParseFailed,
-        }
-    }
-    Ok(report)
+    let adapter = crate::adapters::resolve(&step.tool, settings)?;
+    crate::adapters::execute(
+        adapter.as_ref(),
+        &crate::adapters::Context {
+            step,
+            project,
+            work: work.path(),
+            cache,
+            targets,
+            settings,
+        },
+    )
 }
