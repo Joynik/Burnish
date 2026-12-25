@@ -35,7 +35,17 @@ fn native() -> io::Result<&'static dyn Backend> {
 /// Missing backends fail before any directory creation. Policy failures can also
 /// produce a nonzero launcher status. Never retry without the profile.
 pub fn run(project: &Path, work: &Path, executable: &Path, args: &[&OsStr]) -> io::Result<Output> {
-    run_with(native()?, project, work, executable, args)
+    timed(project, work, executable, args, 120)
+}
+
+pub fn timed(
+    project: &Path,
+    work: &Path,
+    executable: &Path,
+    args: &[&OsStr],
+    seconds: u64,
+) -> io::Result<Output> {
+    run_with(native()?, project, work, executable, args, seconds)
 }
 
 fn run_with(
@@ -44,6 +54,7 @@ fn run_with(
     work: &Path,
     executable: &Path,
     args: &[&OsStr],
+    seconds: u64,
 ) -> io::Result<Output> {
     let project = project.canonicalize()?;
     let work = work.canonicalize()?;
@@ -73,9 +84,67 @@ fn run_with(
         .env("CARGO_HOME", cache.join("cargo"))
         .env("CARGO_TARGET_DIR", cache.join("target"))
         .env("CARGO_NET_OFFLINE", "true")
-        .output()
+        .stdin(std::process::Stdio::null());
+    supervise(command, seconds)
 }
 
+fn supervise(mut command: Command, seconds: u64) -> io::Result<Output> {
+    use std::{
+        io::{Read, Seek},
+        thread,
+        time::{Duration, Instant},
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut stdout = tempfile::tempfile()?;
+    let mut stderr = tempfile::tempfile()?;
+    let mut child = command
+        .stdout(stdout.try_clone()?)
+        .stderr(stderr.try_clone()?)
+        .spawn()?;
+    let start = Instant::now();
+    let limit = 16 * 1024 * 1024;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if start.elapsed() >= Duration::from_secs(seconds)
+            || stdout.metadata()?.len() + stderr.metadata()?.len() > limit
+        {
+            #[cfg(unix)]
+            {
+                let _ = nix::sys::signal::killpg(
+                    nix::unistd::Pid::from_raw(child.id() as i32),
+                    nix::sys::signal::Signal::SIGKILL,
+                );
+            }
+            let _ = child.kill();
+            child.wait()?;
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "timeout or output limit exceeded",
+            ));
+        }
+        thread::sleep(Duration::from_millis(15));
+    };
+    let read = |file: &mut fs::File| -> io::Result<Vec<u8>> {
+        file.rewind()?;
+        let mut bytes = Vec::new();
+        file.take(limit + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit {
+            return Err(io::Error::other("output limit exceeded"));
+        }
+        Ok(bytes)
+    };
+    Ok(Output {
+        status,
+        stdout: read(&mut stdout)?,
+        stderr: read(&mut stderr)?,
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,6 +178,7 @@ mod tests {
             &work,
             &std::env::current_exe().unwrap(),
             &["--list".as_ref()],
+            1,
         );
         let empty = fs::read_dir(&work).unwrap().next().is_none();
         fs::remove_dir_all(root).unwrap();

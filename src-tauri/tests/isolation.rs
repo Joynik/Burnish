@@ -160,3 +160,17 @@ fn failed_tool_leaves_no_fixture_or_temporary_data() {
     };
     assert!(!root.exists());
 }
+
+#[test]
+fn timeout_stops_the_tool() {
+    let f = Fixture::new();
+    let err = my_project::sandbox::timed(
+        &f.project(),
+        &f.work(),
+        Path::new("/bin/sleep"),
+        &["5".as_ref()],
+        1,
+    )
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+}
