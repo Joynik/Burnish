@@ -29,3 +29,4 @@
 - Edit command variables at global and project scope and unregister projects without deleting files.
 - Preview rule additions, removals and changes before manually activating a local catalog.
 - Resolve rustfmt from the installed default Rust toolchain in an isolated home.
+- Localize runtime labels and warnings and keep keyboard focus inside the configuration dialog.

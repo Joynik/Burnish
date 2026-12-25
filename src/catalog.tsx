@@ -211,13 +211,19 @@ export function Catalog({
                         </Row>
                     ))}
                     <div className="line">
-                        <Button variant="outline" disabled={!page} onClick={back}>
+                        <Button
+                            variant="outline"
+                            aria-label={t("Previous rule page", "Предыдущая страница правил")}
+                            disabled={!page}
+                            onClick={back}
+                        >
                             ←
                         </Button>
                         {page + 1}
                         <Button
                             variant="outline"
                             disabled={(page + 1) * 30 >= filtered.length}
+                            aria-label={t("Next rule page", "Следующая страница правил")}
                             onClick={forward}
                         >
                             →

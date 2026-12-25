@@ -39,6 +39,14 @@ function App({ initial }: { initial: Settings }) {
         document.documentElement.lang = s.language;
         document.documentElement.style.setProperty("--primary", colors[s.color][Number(s.dark)]);
     }, [s]);
+    const dialog = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const element = dialog.current;
+        if (plan && element && !element.open) {
+            element.showModal();
+        }
+        return () => element?.close();
+    }, [plan]);
     const save: Save = (patch) => {
         const next = { ...s, ...patch };
         update(next);
@@ -328,10 +336,17 @@ function App({ initial }: { initial: Settings }) {
                     <Preferences {...{ s, t, save, colors }} open={openSavedRun} />
                 )}
                 {plan && (
-                    <div className="overlay">
+                    <dialog
+                        ref={dialog}
+                        className="overlay"
+                        aria-labelledby="plan-heading"
+                        onCancel={closePlan}
+                    >
                         <article>
                             <div className="flexline">
-                                <h3>{t("Effective configuration", "Итоговые настройки")}</h3>
+                                <h3 id="plan-heading">
+                                    {t("Effective configuration", "Итоговые настройки")}
+                                </h3>
                                 <Button variant="outline" disabled={busy} onClick={inspect}>
                                     {t("Check versions", "Проверить версии")}
                                 </Button>
@@ -339,7 +354,7 @@ function App({ initial }: { initial: Settings }) {
                             </div>
                             <Explanation trust={trust} text={plan} t={t} />
                         </article>
-                    </div>
+                    </dialog>
                 )}
             </main>
         </>

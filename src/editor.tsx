@@ -256,10 +256,19 @@ export function Editor({ s, save, t }: Props) {
             {args.map((a, i) => (
                 <div className="line" key={keysForArgs[i]}>
                     <Input value={a} onChange={edit(i)} />
-                    <Button variant="outline" disabled={!i} onClick={move(i)}>
+                    <Button
+                        variant="outline"
+                        aria-label={t("Move up", "Переместить выше") + " " + (i + 1)}
+                        disabled={!i}
+                        onClick={move(i)}
+                    >
                         <ArrowUp />
                     </Button>
-                    <Button variant="outline" onClick={remove(i)}>
+                    <Button
+                        variant="outline"
+                        aria-label={t("Remove", "Удалить") + " " + (i + 1)}
+                        onClick={remove(i)}
+                    >
                         <X />
                     </Button>
                 </div>
@@ -407,10 +416,19 @@ export function Profiles({ s, t, save, project }: Props & { project?: string }) 
             {steps.map((k, i) => (
                 <Row title={k} key={k}>
                     <span>
-                        <Button variant="outline" disabled={!i} onClick={move(i)}>
+                        <Button
+                            variant="outline"
+                            aria-label={t("Move up", "Переместить выше") + " " + (i + 1)}
+                            disabled={!i}
+                            onClick={move(i)}
+                        >
                             <ArrowUp />
                         </Button>
-                        <Button variant="outline" onClick={remove(i)}>
+                        <Button
+                            variant="outline"
+                            aria-label={t("Remove", "Удалить") + " " + (i + 1)}
+                            onClick={remove(i)}
+                        >
                             <X />
                         </Button>
                     </span>

@@ -6,6 +6,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
 import { ConfirmAction, Seg } from "./fields";
+import { label, warning } from "./labels";
 import { api, filterRows, type Finding, type Run, type Translate } from "./model";
 export function Results({ run: initial, t }: { run: Run; t: Translate }) {
     const [tab, view] = useState(0),
@@ -226,14 +227,14 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                 .filter((r) => r.stderr || !["passed", "findings"].includes(r.status))
                 .map((r) => (
                     <pre key={r.tool}>
-                        {r.tool} · {r.status} {r.stderr}
+                        {r.tool} · {label(r.status, t)} {r.stderr}
                     </pre>
                 ))}
             <div className="flexline">
                 <Seg items={views} value={tab} set={view} />
                 {!tab && <Seg items={layouts} value={split} set={layout} />}
             </div>
-            {run.warning && <small>{run.warning}</small>}
+            {run.warning && <small>{warning(run.warning, t)}</small>}
             {message && <output>{message}</output>}
             {!tab && (
                 <>
@@ -256,7 +257,10 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             {mode === 4 &&
                 exclusions.map((x) => (
                     <div className="line" key={x.id}>
-                        {x.author} · {x.tool} · {x.rule} · {x.path} · {x.reason}
+                        {label(x.author, t)} · {x.tool} · {x.rule} · {x.path} ·{" "}
+                        {x.author === "User" && x.reason === "Desktop"
+                            ? label(x.reason, t)
+                            : x.reason}
                         <Button variant="outline" onClick={action("revoke", x.id)}>
                             {t("Undo", "Отменить")}
                         </Button>

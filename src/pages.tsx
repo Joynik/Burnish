@@ -10,6 +10,7 @@ import { Factory, Retention, StepEditor } from "./controls";
 import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row, Seg } from "./fields";
+import { label } from "./labels";
 import { api, pick, type Run, type Save, type Settings, type Translate } from "./model";
 import { Repository } from "./repository";
 import { Variables } from "./variables";
@@ -112,13 +113,21 @@ export function Tools({ s, t, save }: Props) {
                         <StepEditor key={name} {...{ s, t, save, name, select }} />
                         <Row title={t("Use project settings", "Использовать настройки проекта")}>
                             <Switch
+                                aria-label={t(
+                                    "Use project settings",
+                                    "Использовать настройки проекта",
+                                )}
                                 disabled={tool === "bunlint" || tool === "bunfmt"}
                                 checked={p.project_mode}
                                 onCheckedChange={toggleProject}
                             />
                         </Row>
                         <Row title={t("Preview rules", "Экспериментальные правила")}>
-                            <Switch checked={p.preview} onCheckedChange={enablePreview} />
+                            <Switch
+                                aria-label={t("Preview rules", "Экспериментальные правила")}
+                                checked={p.preview}
+                                onCheckedChange={enablePreview}
+                            />
                         </Row>
                         {(["rules", "ignore"] as const).map((k, i) => {
                             return (
@@ -193,11 +202,17 @@ function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; 
             {error || (!rows.length && t("No records", "Нет записей"))}
             {rows.map(([id, path, n, pin]) => {
                 return (
-                    <Row key={id} title={history ? (pin ? "★ #" : "#") + id : id} hint={path}>
+                    <Row
+                        key={id}
+                        title={history ? (pin ? "★ #" : "#") + id : label(String(id), t)}
+                        hint={path}
+                    >
                         {history ? (
                             <span>
                                 <Button variant="outline" onClick={loadRun(id)}>
-                                    {new Date(n * 1000).toLocaleString()}
+                                    {new Date(n * 1000).toLocaleString(
+                                        document.documentElement.lang,
+                                    )}
                                 </Button>
                                 <ConfirmAction
                                     t={t}

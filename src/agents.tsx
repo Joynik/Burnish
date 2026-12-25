@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "./components/ui/button";
 import { Pick, Row } from "./fields";
+import { label } from "./labels";
 import { api, type Settings, type Translate } from "./model";
 export function Jobs({ t }: { t: Translate }) {
     const [jobs, set] = useState<[number, string, string, string][]>([]),
@@ -36,7 +37,11 @@ export function Jobs({ t }: { t: Translate }) {
         <>
             {error && <pre>{error}</pre>}
             {jobs.map(([id, p, source, step]) => (
-                <Row title={"#" + id + " · " + source + " · " + step} key={id} hint={p}>
+                <Row
+                    title={"#" + id + " · " + label(source, t) + " · " + label(step, t)}
+                    key={id}
+                    hint={p}
+                >
                     <Button variant="outline" onClick={cancel(id)}>
                         {t("Cancel", "Отменить")}
                     </Button>

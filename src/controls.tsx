@@ -7,6 +7,7 @@ import { Switch } from "./components/ui/switch";
 import { Profiles } from "./editor";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row } from "./fields";
+import { label, warning } from "./labels";
 import {
     api,
     duplicateFactory,
@@ -220,7 +221,17 @@ export function StepEditor({
                         ][i]
                     }
                 >
-                    <Switch checked={p[k]} onCheckedChange={toggle(k)} />
+                    <Switch
+                        aria-label={
+                            [
+                                t("Disable step", "Отключить шаг"),
+                                t("Stop on failure", "Остановить при сбое"),
+                                t("Stop on findings", "Остановить при замечаниях"),
+                            ][i]
+                        }
+                        checked={p[k]}
+                        onCheckedChange={toggle(k)}
+                    />
                 </Row>
             ))}
             <div className="line">
@@ -277,10 +288,10 @@ export function Explanation({
                         />
                     )}
                     {x.notes.map((note) => (
-                        <small key={note}>{note}</small>
+                        <small key={note}>{warning(note, t)}</small>
                     ))}
                     {x.launcher && <Row title={t("Runner", "Способ запуска")} hint={x.launcher} />}
-                    <Row title={x.executable} hint={x.source} />
+                    <Row title={x.executable} hint={label(x.source, t)} />
                     <Row title={t("Working directory", "Рабочая папка")} hint={x.directory} />
                     {x.candidates
                         .filter((v) => v !== x.executable)
@@ -297,7 +308,7 @@ export function Explanation({
                                 />
                             </Row>
                         ))}
-                    <Row title={x.profile} hint={x.profile_source} />
+                    <Row title={x.profile} hint={label(x.profile_source, t)} />
                     <Row title={t("Rules", "Правила")}>{x.settings.rules.join(", ")}</Row>
                     <Row title={t("Ignored", "Исключены")}>{x.settings.ignore.join(", ")}</Row>
                     <details>

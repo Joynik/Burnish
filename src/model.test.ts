@@ -76,3 +76,34 @@ test("factory copies keep existing profiles and presets independent", () => {
     expect(second.profiles["python-copy2"]).toEqual(["ruff-light-copy2"]);
     expect(second.presets["ruff-light-copy1"].rules).toEqual(["F", "E"]);
 });
+
+import { label, warning } from "./labels";
+test("runtime labels and combined warnings preserve technical identifiers", () => {
+    const ru = translator({ language: "ru" } as Settings);
+    const en = translator({ language: "en" } as Settings);
+    for (const key of [
+        "passed",
+        "failed",
+        "partial",
+        "parse failed",
+        "cancelled",
+        "skipped",
+        "queued",
+        "findings",
+        "discovery",
+        "explicit",
+        "cache",
+        "database",
+        "logs",
+        "backups",
+    ]) {
+        expect(label(key, ru)).toMatch(/[а-яё]/i);
+        expect(label(key, en)).toBe(key);
+    }
+    expect(label("ruff", ru)).toBe("ruff");
+    const issue = "F401 missing from catalog 1.2.3 Bun and Cargo may use project settings.";
+    expect(warning(issue, en)).toBe(issue);
+    expect(warning(issue, ru)).toBe(
+        "F401 отсутствует в каталоге 1.2.3 Bun и Cargo могут учитывать настройки проекта.",
+    );
+});
