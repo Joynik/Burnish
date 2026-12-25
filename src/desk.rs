@@ -49,6 +49,7 @@ pub struct Desk {
     pub meta: Value,
     pub inline: bool,
     pub grid: bool,
+    pub folded_projects: std::collections::HashSet<String>,
     pub editor: Value,
     pub notice: String,
     pub confirm: Option<(String, Callback)>,
@@ -302,7 +303,9 @@ impl Workspace {
             Page::Repository => self.check_repo(w, c),
             Page::Locations => self.locate(w, c),
             Page::Storage => self.init_storage(w, c),
-            Page::History => self.call("history", Value::Null, w, c, |s, v, _, _| s.desk.data = v),
+            Page::History => self.call("history_groups", Value::Null, w, c, |s, v, _, _| {
+                s.desk.data = v
+            }),
             Page::Usage => self.usage(w, c),
             Page::Project => self.prepare_project(w, c),
             Page::Presets => {

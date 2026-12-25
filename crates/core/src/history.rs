@@ -56,6 +56,50 @@ pub fn list(db: &Connection) -> Result<Value> {
         .collect::<rusqlite::Result<Vec<_>>>()?
     ))
 }
+/// Keep CLI history stable. The desktop only needs summaries and per-page
+/// severity totals, never the original output or the full diagnostic pages.
+pub(crate) fn grouped(db: &Connection) -> Result<Value> {
+    let mut stmt=db.prepare(
+        "SELECT r.id,r.project,r.created,r.pinned,json_extract(r.body,'$.timings.total_ms'),
+                json_extract(r.body,'$.level'),json_extract(r.body,'$.profile'),json_extract(r.body,'$.tool'),
+                k.body, COALESCE(json_extract(r.body,'$.incomplete'),
+                    json_array_length(r.body,'$.reports') !=
+                        (SELECT json_array_length(body) FROM run_plans WHERE run=r.id)
+                    OR EXISTS(SELECT 1 FROM json_each(r.body,'$.reports') AS step
+                              WHERE json_extract(step.value,'$.status') NOT IN ('passed','findings')))
+         FROM runs r LEFT JOIN run_ranks k ON r.id=k.run ORDER BY r.id DESC LIMIT 100")?;
+    let mut groups = Vec::<Value>::new();
+    let mut indices = std::collections::HashMap::new();
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let project: String = row.get(1)?;
+        let index = *indices.entry(project.clone()).or_insert_with(|| {
+            let index = groups.len();
+            groups.push(json!({"project":project,"runs":[]}));
+            index
+        });
+        let counts = if let Some(body) = row.get::<_, Option<String>>(8)? {
+            let steps: Vec<Vec<[u64; 4]>> = serde_json::from_str(&body)?;
+            let mut totals = [0u64; 4];
+            for page in steps.into_iter().flatten() {
+                for (total, count) in totals.iter_mut().zip(page) {
+                    *total += count;
+                }
+            }
+            Some(totals)
+        } else {
+            None
+        };
+        groups[index]["runs"].as_array_mut().context("missing history group")?.push(json!({
+            "id":row.get::<_,i64>(0)?, "created":row.get::<_,i64>(2)?, "pinned":row.get::<_,bool>(3)?,
+            "ms":row.get::<_,Option<i64>>(4)?, "level":row.get::<_,Option<String>>(5)?,
+            "profile":row.get::<_,Option<String>>(6)?, "tool":row.get::<_,Option<String>>(7)?,
+            "counts":counts,"incomplete":row.get::<_,bool>(9)?
+        }));
+    }
+    Ok(Value::Array(groups))
+}
+
 pub fn read(db: &Connection, id: i64) -> Result<Run> {
     load(db, id, true)
 }
@@ -279,6 +323,37 @@ mod tests {
                 findings: vec![finding],
             }],
         }
+    }
+    #[test]
+    fn desktop_history_marks_a_stopped_plan_incomplete() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = store::open(tmp.path(), Path::new("/project"), &Settings::default()).unwrap();
+        let mut run = fixture();
+        run.plan.push(run.plan[0].clone());
+        record(&db, &mut run, &Settings::default()).unwrap();
+        assert_eq!(grouped(&db).unwrap()[0]["runs"][0]["incomplete"], true);
+    }
+    #[test]
+    fn desktop_history_groups_by_path_and_preserves_legacy_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = store::open(tmp.path(), Path::new("/project"), &Settings::default()).unwrap();
+        for path in ["/a/demo", "/b/demo", "/a/demo"] {
+            let mut r = fixture();
+            r.project = path.to_owned();
+            record(&db, &mut r, &Settings::default()).unwrap();
+        }
+        db.execute("DELETE FROM run_ranks WHERE run=1", []).unwrap();
+        pin(&db, 3).unwrap();
+        let g = grouped(&db).unwrap();
+        assert_eq!(g[0]["project"], "/a/demo");
+        assert_eq!(g[1]["project"], "/b/demo");
+        assert_eq!(g[0]["runs"][0]["id"], 3);
+        assert_eq!(g[0]["runs"][0]["pinned"], true);
+        assert_eq!(g[0]["runs"][0]["counts"], json!([1, 0, 0, 0]));
+        assert_eq!(g[0]["runs"][1]["id"], 1);
+        assert!(g[0]["runs"][1]["level"].is_null());
+        assert!(g[0]["runs"][1]["counts"].is_null());
+        assert_eq!(list(&db).unwrap()[0].as_array().unwrap().len(), 4);
     }
     #[test]
     fn changing_source_hashes_keeps_the_stored_comparison_key() {

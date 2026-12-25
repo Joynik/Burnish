@@ -55,8 +55,22 @@ theme after you apply it.
 Burnish saves both colors in `accents.json` in its data directory. It adjusts text, hover, pressed,
 focus and selection colors automatically. Diagnostic severity colors stay independent of the accent.
 
-Select **Table** for sortable columns. The table sizes columns from their headers and a sample of up
-to 256 filtered findings. Drag a divider to adjust it or double-click to fit its contents. The table
-recalculates widths when the panel, language or filter changes. The list and table render visible
-rows on demand. They keep the complete run in memory. Select the elapsed time for timings and
-baseline actions. Open **Scope** for Git, incremental checks, quality gates and Doctor.
+## Review results
+
+Select a tool or severity above the results to filter findings. **For agent** opens a report with
+the current filters. Use **Report** for raw output or JSON. In **Table**, open **More options** to
+show severity and status alongside the four default columns.
+
+The table sizes columns from their headers and a sample of up to 256 filtered findings. Drag a
+divider to adjust it or double-click to fit its contents. The table recalculates widths when the
+panel, language or filter changes. The list and table render visible rows on demand. They keep the
+complete run in memory. Select the elapsed time for timings and baseline actions.
+
+Open **Scope** to choose a profile, languages, paths or Git changes and set quality gates. Expand
+**More** to run Doctor first or use an incremental check.
+
+## Reopen a check
+
+**History** groups the latest 100 runs by project folder. Select a row to reopen the report. Counts
+include findings before exclusions. A dash means the saved run lacks that detail. The project menu
+clears the entire history of that project, including pins and older runs, after confirmation.

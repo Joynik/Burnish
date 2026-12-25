@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Group recent checks by project with run times, severity counts and one menu for clearing history.
 - Choose a scope, profile and languages in one form. Review Git options only for Git selections.
 - Switch tools above a four-column table. Add severity or status from the menu. Open the agent
   report directly with the current filters, or use Report for JSON and raw output.

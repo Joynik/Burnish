@@ -134,68 +134,6 @@ impl Workspace {
             .child(rule())
             .child(row(l.t("Accent", "Акцент"), accents.into_any_element()))
     }
-    pub fn history_view(&self, c: &Cx) -> Div {
-        let l = self.locale;
-        let mut body = stack();
-        if rows(&self.desk.data).is_empty() {
-            return body.child(hint(l.t("No saved runs", "Пока нет проверок"), c));
-        }
-        for r in rows(&self.desk.data) {
-            let id = r[0].as_i64().unwrap_or_default();
-            let path = string(&r[1]);
-            body = body.child(
-                line()
-                    .child(
-                        div()
-                            .w_24()
-                            .text_color(c.theme().primary)
-                            .child(format!("{} #{id}", if r[3] == true { "★" } else { "" })),
-                    )
-                    .child(act(
-                        format!("run-{id}"),
-                        local_time(&r[2]),
-                        c,
-                        move |s, w, c| s.load_run(id, json!({}), w, c),
-                    ))
-                    .child(div().flex_1().child(code(path.clone(), c)))
-                    .child(
-                        act(
-                            format!("clear-{id}"),
-                            l.t("Clear project history", "Очистить историю проекта"),
-                            c,
-                            move |s, _, _| {
-                                let path = path.clone();
-                                s.ask(
-                                    format!(
-                                        "{}  {path}?",
-                                        l.t(
-                                            "Delete all runs and pins for",
-                                            "Удалить все проверки и закрепления для"
-                                        )
-                                    ),
-                                    move |s, w, c| {
-                                        s.call(
-                                            "clear_history",
-                                            json!(path),
-                                            w,
-                                            c,
-                                            move |s, _, w, c| {
-                                                if s.path() == path {
-                                                    s.reset(w, c)
-                                                }
-                                                s.go(Page::History, w, c)
-                                            },
-                                        )
-                                    },
-                                )
-                            },
-                        )
-                        .ghost(),
-                    ),
-            )
-        }
-        body
-    }
     pub fn init_storage(&mut self, w: &mut Window, c: &mut Cx) {
         for k in ["cache_mb", "history_mb", "history_days"] {
             self.put(k, self.desk.settings[k].to_string(), w, c)

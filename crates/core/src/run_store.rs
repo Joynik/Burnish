@@ -123,7 +123,7 @@ pub fn write(db: &Connection, run: &Run) -> Result<()> {
         .sum::<usize>();
     let body=json!({"id":run.id,"project":run.project,"targets":run.targets,"timings":run.timings,
         "git_scope":run.git_scope,"warning":run.warning,"compared_to":run.compared_to,"resolved_count":run.resolved.len(),
-        "plan":[],"reports":reports}).to_string();
+        "incomplete":!history::complete(run),"plan":[],"reports":reports}).to_string();
     let coverage = if history::pin_blocker(run).is_none() {
         Some(history::coverage(run)?.to_string())
     } else {

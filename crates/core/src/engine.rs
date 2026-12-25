@@ -351,8 +351,8 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     // A post-commit telemetry failure cannot invalidate the saved result.
     if db
         .execute(
-            "UPDATE runs SET body=json_set(body,'$.timings',json(?)) WHERE id=?",
-            rusqlite::params![serde_json::to_string(t)?, run.id],
+            "UPDATE runs SET body=json_set(body,'$.timings',json(?),'$.level',?,'$.profile',?,'$.tool',?) WHERE id=?",
+            rusqlite::params![serde_json::to_string(t)?, req.level, req.profile, req.tool, run.id],
         )
         .is_err()
     {

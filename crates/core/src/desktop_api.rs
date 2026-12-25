@@ -190,6 +190,7 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
                 Ok(json!(steps))
             }
         }
+        "history_groups" => history::grouped(&*history::connection()?),
         "history" => history::list(&*history::connection()?),
         "original" => {
             let db = history::connection()?;

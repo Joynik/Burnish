@@ -3,6 +3,7 @@ mod catalog;
 mod checks;
 mod desk;
 mod feed;
+mod history_view;
 mod integrations;
 mod navigation;
 mod picker;
