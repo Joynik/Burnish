@@ -27,7 +27,7 @@ fn validate(tool: &str, text: &str) -> Result<Value> {
         ensure!(
             !key.is_empty()
                 && seen.insert(key)
-                && r["en"].is_string()
+                && r["en"].as_str().is_some_and(|v| !v.trim().is_empty())
                 && r["group"].is_string()
                 && r["preview"].is_boolean()
                 && r.get("ru")
@@ -77,9 +77,16 @@ pub fn read(root: &Path, tool: &str) -> Result<Value> {
     translated(tool, raw(root, tool)?)
 }
 pub fn install(root: &Path, tool: &str, text: Option<&str>) -> Result<Value> {
-    let old = raw(root, tool)?;
+    builtin(tool)?;
     let dir = root.join("catalogs");
     fs::create_dir_all(&dir)?;
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("update.lock"))?;
+    lock.try_lock()?;
+    let old = raw(root, tool)?;
     let backup = dir.join(format!("{tool}.previous"));
     let new = if let Some(t) = text {
         t.to_string()
@@ -145,4 +152,51 @@ fn changed_meaning_does_not_reuse_old_translation() {
             .get("ru")
             .is_none()
     );
+}
+
+pub fn preview(root: &Path, tool: &str, text: &str) -> Result<Value> {
+    let current = read(root, tool)?;
+    let next = translated(tool, validate(tool, text)?)?;
+    let indexed = |pack: &Value| -> Result<std::collections::BTreeMap<String, Value>> {
+        pack["rules"]
+            .as_array()
+            .context("invalid catalog")?
+            .iter()
+            .map(|r| {
+                Ok((
+                    r["code"].as_str().context("missing code")?.to_string(),
+                    r.clone(),
+                ))
+            })
+            .collect()
+    };
+    let old = indexed(&current)?;
+    let new = indexed(&next)?;
+    let added = new
+        .keys()
+        .filter(|id| !old.contains_key(*id))
+        .collect::<Vec<_>>();
+    let removed = old
+        .keys()
+        .filter(|id| !new.contains_key(*id))
+        .collect::<Vec<_>>();
+    let changed = new
+        .keys()
+        .filter(|id| old.get(*id).is_some_and(|r| r != &new[*id]))
+        .collect::<Vec<_>>();
+    Ok(
+        serde_json::json!({"from":current["version"],"to":next["version"],"upstream":next["upstream"],"added":added,"removed":removed,"changed":changed}),
+    )
+}
+#[test]
+fn preview_reports_changed_removed_and_added_without_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut data = read(dir.path(), "ty").unwrap();
+    data["rules"][0]["code"] = "replacement".into();
+    data["rules"][1]["en"] = "A new explanation".into();
+    let diff = preview(dir.path(), "ty", &data.to_string()).unwrap();
+    for field in ["added", "changed", "removed"] {
+        assert_eq!(diff[field].as_array().unwrap().len(), 1)
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }

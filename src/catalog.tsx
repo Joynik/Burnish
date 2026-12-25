@@ -5,9 +5,17 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
 import { useEvent } from "./event";
-import { Pick, Row } from "./fields";
+import { ConfirmAction, Pick, Row } from "./fields";
 import { api, type Preset, type Translate } from "./model";
 type Rule = { code: string; group: string; en: string; ru?: string; url: string; preview: boolean };
+type Diff = {
+    from: string;
+    to: string;
+    upstream: string;
+    added: string[];
+    removed: string[];
+    changed: string[];
+};
 type Pack = { upstream: string; version: string; rules: Rule[] };
 export function Catalog({
     tool,
@@ -26,7 +34,8 @@ export function Catalog({
         [state, setState] = useState(0),
         [page, move] = useState(0),
         [error, fail] = useState(""),
-        [text, edit] = useState("");
+        [text, edit] = useState(""),
+        [review, show] = useState<{ source: string; diff: Diff }>();
     useEffect(() => {
         let live = true;
         api<Pack>("catalog", tool)
@@ -87,6 +96,16 @@ export function Catalog({
     const importPack = useEvent((e: React.ChangeEvent<HTMLTextAreaElement>) =>
         edit(e.target.value),
     );
+    const preview = useEvent(async () => {
+        try {
+            const diff = await api<Diff>("preview_catalog", { tool, text });
+            show({ source: text, diff });
+            fail("");
+        } catch (e) {
+            fail(String(e));
+            show(undefined);
+        }
+    });
     function install(rollback: boolean) {
         return async () => {
             try {
@@ -97,6 +116,7 @@ export function Catalog({
                 load(data);
                 fail("");
                 edit("");
+                show(undefined);
                 move(0);
                 select("");
             } catch (e) {
@@ -216,13 +236,48 @@ export function Catalog({
                             )}
                         />
                         <div className="line">
-                            <Button disabled={!text} onClick={install(false)}>
-                                {t("Apply", "Применить")}
+                            <Button disabled={!text} onClick={preview}>
+                                {t("Review changes", "Проверить изменения")}
                             </Button>
-                            <Button variant="outline" onClick={install(true)}>
-                                {t("Roll back", "Откатить")}
-                            </Button>
+                            <ConfirmAction
+                                t={t}
+                                label={t("Roll back", "Откатить")}
+                                message={t(
+                                    "Restore the previous catalog?",
+                                    "Восстановить предыдущий каталог?",
+                                )}
+                                action={install(true)}
+                            />
                         </div>
+                        {review && text === review.source && (
+                            <>
+                                <h3>
+                                    {review.diff.from} → {review.diff.to} · {review.diff.upstream}
+                                </h3>
+                                {(["added", "changed", "removed"] as const).map((key, i) => (
+                                    <details key={key}>
+                                        <summary>
+                                            {
+                                                [
+                                                    t("Added", "Добавлены"),
+                                                    t("Changed", "Изменены"),
+                                                    t("Removed", "Удалены"),
+                                                ][i]
+                                            }{" "}
+                                            · {review.diff[key].length}
+                                        </summary>
+                                        <pre>{review.diff[key].join(", ")}</pre>
+                                    </details>
+                                ))}
+                                <small>
+                                    {t(
+                                        "Publisher identity is not verified. Only use trusted files.",
+                                        "Издатель не проверен. Используйте только доверенные файлы.",
+                                    )}
+                                </small>
+                                <Button onClick={install(false)}>{t("Apply", "Применить")}</Button>
+                            </>
+                        )}
                     </details>
                 </>
             )}

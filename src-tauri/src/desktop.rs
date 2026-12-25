@@ -44,6 +44,11 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             data["install"] == true
         )?)),
         "catalog" => my_project::packs::read(&root, data.as_str().unwrap_or_default()),
+        "preview_catalog" => my_project::packs::preview(
+            &root,
+            data["tool"].as_str().unwrap_or_default(),
+            data["text"].as_str().unwrap_or_default(),
+        ),
         "update_catalog" => my_project::packs::install(
             &root,
             data["tool"].as_str().unwrap_or_default(),
