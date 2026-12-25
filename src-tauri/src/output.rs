@@ -54,6 +54,31 @@ pub enum Format {
     Original,
 }
 pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
+    render_inner(run, o, None)
+}
+pub fn saved(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<Rendered> {
+    let tx = db.unchecked_transaction()?;
+    let original = matches!(o.format, Format::Original);
+    if !original
+        && !o.new_only
+        && o.change.is_none()
+        && o.tool.is_none()
+        && o.severity.is_none()
+        && o.search.as_deref().is_none_or(str::is_empty)
+        && o.sort.is_none()
+        && o.max_bytes.is_none()
+        && let Some(w) =
+            crate::run_store::window(&tx, id, o.offset, if o.summary { 0 } else { o.limit })?
+    {
+        return render_inner(&w.run, o, Some((w.total, w.resolved)));
+    }
+    render(&crate::history::load(&tx, id, original)?, o)
+}
+fn render_inner(
+    run: &engine::Run,
+    o: Options,
+    window: Option<(usize, usize)>,
+) -> anyhow::Result<Rendered> {
     let reports: Vec<_> = run
         .reports
         .iter()
@@ -110,10 +135,11 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
             _ => &r.tool,
         });
     }
-    let total = rows.len();
+    let total = window.map_or(rows.len(), |w| w.0);
+    let resolved_count = window.map_or(run.resolved.len(), |w| w.1);
     let page: Vec<_> = rows
         .into_iter()
-        .skip(o.offset)
+        .skip(if window.is_some() { 0 } else { o.offset })
         .take(if o.summary { 0 } else { o.limit })
         .collect();
 
@@ -150,7 +176,7 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
                     total,
                     page.len(),
                     remaining,
-                    run.resolved.len()
+                    resolved_count
                 )?;
                 if let Some(next) = next {
                     writeln!(stdout, "next_offset={next}")?;
@@ -191,7 +217,7 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
                     "schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
                     "id":run.id,"project":run.project,"git_scope":run.git_scope,"status":status,"run_status":run_status,
                     "exit_code":code,"compared_to":run.compared_to,"warning":run.warning,
-                    "resolved":run.resolved.len(),"total":total,"remaining":remaining,
+                    "resolved":resolved_count,"total":total,"remaining":remaining,
                     "next_offset":next,"returned":page.len(),"findings":page,"steps":steps
                 });
                 writeln!(stdout, "{data}")?;

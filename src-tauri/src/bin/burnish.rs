@@ -149,14 +149,11 @@ fn run() -> anyhow::Result<u8> {
             return Ok(0);
         }
         Action::Results { id, output } => {
-            return render(
-                history::load(
-                    &*history::connection()?,
-                    id,
-                    matches!(output.format, Format::Original),
-                )?,
+            return emit(my_project::output::saved(
+                &*history::connection()?,
+                id,
                 output,
-            );
+            )?);
         }
         Action::Exclude {
             id,
@@ -220,6 +217,9 @@ fn run() -> anyhow::Result<u8> {
 }
 fn render(run: engine::Run, o: Options) -> anyhow::Result<u8> {
     let data = my_project::output::render(&run, o)?;
+    emit(data)
+}
+fn emit(data: my_project::output::Rendered) -> anyhow::Result<u8> {
     print!("{}", data.stdout);
     eprint!("{}", data.stderr);
     Ok(data.code)

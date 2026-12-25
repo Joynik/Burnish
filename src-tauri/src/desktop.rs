@@ -188,9 +188,12 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         }
         "render" => {
             let id = serde_json::from_value(data["id"].clone())?;
-            let run = history::load(&*history::connection()?, id, false)?;
             let options = serde_json::from_value(data["options"].clone())?;
-            Ok(json!(my_project::output::render(&run, options)?))
+            Ok(json!(my_project::output::saved(
+                &*history::connection()?,
+                id,
+                options
+            )?))
         }
         "results" => desktop_result(history::load(
             &*history::connection()?,

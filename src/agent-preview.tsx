@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { Button } from "./components/ui/button";
 import { useEvent } from "./event";
 import { api, type Translate } from "./model";
+import { previewQueue } from "./preview-queue";
 
+const schedule = previewQueue();
 type Rendered = { stdout: string; stderr: string; code: number; remaining: number };
 type Props = {
     id: number;
@@ -36,7 +38,10 @@ export function AgentPreview({ id, json, tool, search, severity, t }: Props) {
             search: search || null,
             severity: severity || null,
         };
-        api<Rendered>("render", { id, options })
+        schedule(
+            () => api<Rendered>("render", { id, options }),
+            () => active,
+        )
             .then((data) => {
                 if (active) {
                     show(data);

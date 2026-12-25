@@ -115,6 +115,60 @@ pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
     Ok(run)
 }
 
+pub struct Window {
+    pub run: Run,
+    pub total: usize,
+    pub resolved: usize,
+}
+
+/// Fast path for execution-order pages. User exclusions require the normal live projection.
+pub fn window(db: &Connection, id: i64, offset: usize, limit: usize) -> Result<Option<Window>> {
+    let (body, plan, excluded): (String, String, bool) = db.query_row(
+        "SELECT r.body,p.body,EXISTS(SELECT 1 FROM exclusions WHERE project=r.project)
+        FROM runs r JOIN run_plans p ON p.run=r.id WHERE r.id=?",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if excluded {
+        return Ok(None);
+    }
+    let mut run: Run = serde_json::from_str(&body)?;
+    let summary: serde_json::Value = serde_json::from_str(&body)?;
+    run.plan = serde_json::from_str(&plan)?;
+    let mut total = 0usize;
+    let mut stmt = db.prepare("SELECT body FROM run_pages WHERE run=? AND step=? AND page=?")?;
+    for (step, report) in run.reports.iter_mut().enumerate() {
+        let count = summary["reports"][step]["count"]
+            .as_u64()
+            .ok_or_else(|| anyhow::anyhow!("missing count"))? as usize;
+        let from = offset.saturating_sub(total).min(count);
+        let to = offset
+            .saturating_add(limit)
+            .saturating_sub(total)
+            .min(count);
+        for page in from / PAGE..to.div_ceil(PAGE) {
+            if from == to {
+                break;
+            }
+            let body: String =
+                stmt.query_row(params![id, step as i64, page as i64], |row| row.get(0))?;
+            let chunk: Vec<crate::diagnostics::Finding> = serde_json::from_str(&body)?;
+            let start = from.saturating_sub(page * PAGE);
+            let end = (to - page * PAGE).min(PAGE);
+            ensure!(end <= chunk.len(), "incomplete diagnostic page");
+            report
+                .findings
+                .extend(chunk.into_iter().take(end).skip(start));
+        }
+        total += count;
+    }
+    Ok(Some(Window {
+        run,
+        total,
+        resolved: summary["resolved_count"].as_u64().unwrap_or_default() as usize,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,6 +236,17 @@ mod tests {
             .query_row("SELECT count(*) FROM run_pages", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 200);
+        db.execute_batch("CREATE TABLE exclusions(project TEXT)")
+            .unwrap();
+        for offset in [0, 95, 19997, 20001] {
+            let opts = || {
+                serde_json::from_value(json!({"format":"json","offset":offset,"limit":12})).unwrap()
+            };
+            let expected = crate::output::render(&light, opts()).unwrap();
+            let actual = crate::output::saved(&db, 1, opts()).unwrap();
+            assert_eq!(actual.stdout, expected.stdout);
+        }
+
         let summary: i64 = db
             .query_row("SELECT length(body) FROM runs WHERE pinned=1", [], |r| {
                 r.get(0)
