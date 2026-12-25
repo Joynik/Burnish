@@ -91,3 +91,27 @@ fn real_rust_tools_with_frozen_project() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("needless_return"));
     assert!(!project.join("target").exists());
 }
+
+#[test]
+fn pages_do_not_restart_or_change_a_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("src");
+    fs::create_dir(&p).unwrap();
+    fs::write(p.join("main.py"), "print(missing, other)\n").unwrap();
+    let invoke = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", tmp.path().join("home"))
+            .args(args)
+            .args(["--format", "json", "--limit", "1"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let first = invoke(&["check", p.to_str().unwrap(), "--tool", "ruff"]);
+    fs::write(p.join("main.py"), "").unwrap();
+    let second = invoke(&["results", "1", "--offset", "1"]);
+    assert_eq!(first["total"], 2);
+    assert_eq!(second["remaining"], 0);
+    assert_ne!(first["findings"], second["findings"]);
+}

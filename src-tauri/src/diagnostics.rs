@@ -5,6 +5,10 @@ use std::path::Path;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Finding {
+    #[serde(default)]
+    pub change: String,
+    #[serde(default)]
+    pub excluded: bool,
     pub tool: String,
     pub file: String,
     pub line: u64,
@@ -34,6 +38,8 @@ pub fn ruff(raw: &str, project: &Path) -> Result<Vec<Finding>> {
             let file = Path::new(r["filename"].as_str().context("missing filename")?);
             let code = r["code"].as_str().context("missing rule")?.to_owned();
             Ok(Finding {
+                change: String::new(),
+                excluded: false,
                 tool: "ruff".into(),
                 file: file
                     .strip_prefix(project)

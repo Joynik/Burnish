@@ -1,6 +1,6 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use my_project::{
-    engine,
+    engine, history,
     plan::{self, Request},
     settings::Settings,
 };
@@ -13,6 +13,25 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    History,
+    Results {
+        id: i64,
+        #[command(flatten)]
+        output: Options,
+    },
+    Exclude {
+        id: i64,
+        #[arg(long)]
+        tool: String,
+        #[arg(long)]
+        rule: String,
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        directory: bool,
+        #[arg(long)]
+        reason: String,
+    },
     Check(Input),
     Doctor(Input),
     Explain(Input),
@@ -29,16 +48,34 @@ struct Input {
     level: String,
     #[arg(long)]
     lang: Option<String>,
-    #[arg(long)]
-    tool: Option<String>,
+
     #[arg(long)]
     profile: Option<String>,
     #[arg(long)]
     no_doctor: bool,
+    #[command(flatten)]
+    output: Options,
+    #[arg(long)]
+    timeout: Option<u64>,
+}
+#[derive(Args)]
+struct Options {
     #[arg(long, default_value = "compact")]
     format: Format,
     #[arg(long)]
-    timeout: Option<u64>,
+    severity: Option<String>,
+    #[arg(long)]
+    new_only: bool,
+    #[arg(long)]
+    include_excluded: bool,
+    #[arg(long, default_value_t = 50)]
+    limit: usize,
+    #[arg(long, default_value_t = 0)]
+    offset: usize,
+    #[arg(long)]
+    summary: bool,
+    #[arg(long)]
+    tool: Option<String>,
 }
 #[derive(Clone, ValueEnum)]
 enum Format {
@@ -50,14 +87,42 @@ fn run() -> anyhow::Result<u8> {
     let action = Cli::parse().command;
     let check = matches!(action, Action::Check(_));
     let doctor = matches!(action, Action::Doctor(_));
-    let (Action::Check(a) | Action::Doctor(a) | Action::Explain(a)) = action;
+    let a = match action {
+        Action::Check(a) | Action::Doctor(a) | Action::Explain(a) => a,
+        Action::History => {
+            println!("{}", history::list(&history::connection()?)?);
+            return Ok(0);
+        }
+        Action::Results { id, output } => {
+            return render(history::read(&history::connection()?, id)?, output);
+        }
+        Action::Exclude {
+            id,
+            tool,
+            rule,
+            path,
+            directory,
+            reason,
+        } => {
+            history::exclude(
+                &history::connection()?,
+                id,
+                &tool,
+                &rule,
+                &path,
+                directory,
+                &reason,
+            )?;
+            return Ok(0);
+        }
+    };
     let req = Request {
         project: a.project.or(a.root).unwrap_or_else(|| ".".into()),
         path: a.path,
         level: a.level,
         timeout: a.timeout,
         lang: a.lang,
-        tool: a.tool,
+        tool: a.output.tool.clone(),
         profile: a.profile,
         no_doctor: a.no_doctor,
     };
@@ -71,35 +136,73 @@ fn run() -> anyhow::Result<u8> {
         });
     }
     let run = engine::execute(&req)?;
-    render(run, a.format)
+    render(run, a.output)
 }
-fn render(run: engine::Run, format: Format) -> anyhow::Result<u8> {
-    let mut code = 0;
-    if matches!(format, Format::Json) {
-        println!("{}", serde_json::to_string(&run)?)
-    }
-    for report in &run.reports {
-        code = code.max(match report.status.as_str() {
-            "passed" => 0,
-            "findings" => 1,
-            _ => 2,
-        });
-        match format {
-            Format::Compact => {
-                println!(
-                    "#{} {} {} {}",
-                    run.id,
-                    report.tool,
-                    report.status,
-                    report.findings.len()
-                );
-                for f in &report.findings {
-                    println!("{}", f.compact())
-                }
-                eprint!("{}", report.stderr)
+fn render(run: engine::Run, o: Options) -> anyhow::Result<u8> {
+    let reports: Vec<_> = run
+        .reports
+        .iter()
+        .filter(|r| o.tool.as_ref().is_none_or(|v| v == &r.tool))
+        .collect();
+    anyhow::ensure!(!reports.is_empty(), "tool missing from run");
+    anyhow::ensure!(
+        !o.new_only || run.compared_to.is_some(),
+        "no comparable run"
+    );
+    let rows: Vec<_> = reports
+        .iter()
+        .flat_map(|r| &r.findings)
+        .filter(|f| {
+            (o.include_excluded || !f.excluded)
+                && (!o.new_only || f.change == "new")
+                && o.severity.as_ref().is_none_or(|s| s == &f.severity)
+        })
+        .collect();
+    let total = rows.len();
+    let page: Vec<_> = rows
+        .into_iter()
+        .skip(o.offset)
+        .take(if o.summary { 0 } else { o.limit })
+        .collect();
+    let remaining = total.saturating_sub(o.offset.saturating_add(page.len()));
+    let failed = reports
+        .iter()
+        .any(|r| !matches!(r.status.as_str(), "passed" | "findings"))
+        || run.plan.len() != run.reports.len();
+    let findings = total > 0
+        || reports
+            .iter()
+            .any(|r| r.findings.is_empty() && r.status == "findings");
+    let code = if failed { 2 } else { u8::from(findings) };
+    match o.format {
+        Format::Compact => {
+            println!(
+                "#{} total={} returned={} remaining={} resolved={}",
+                run.id,
+                total,
+                page.len(),
+                remaining,
+                run.resolved.len()
+            );
+            if !run.warning.is_empty() {
+                eprintln!("{}", run.warning)
             }
-            Format::Json => (),
-            Format::Original => {
+            for r in &reports {
+                println!("{} {}", r.tool, r.status);
+                if !matches!(r.status.as_str(), "passed" | "findings") {
+                    eprintln!("{}", r.stderr)
+                }
+            }
+            for f in page {
+                println!("{}", f.compact())
+            }
+        }
+        Format::Json => println!(
+            "{}",
+            serde_json::json!({"id":run.id,"project":run.project,"status":code,"compared_to":run.compared_to,"warning":run.warning,"resolved":run.resolved.len(),"total":total,"remaining":remaining,"returned":page.len(),"findings":page,"steps":reports.iter().map(|r|serde_json::json!({"tool":r.tool,"status":r.status,"error":if matches!(r.status.as_str(),"failed"|"parse failed"){&r.stderr}else{""}})).collect::<Vec<_>>()})
+        ),
+        Format::Original => {
+            for report in reports {
                 print!("{}", report.original);
                 eprint!("{}", report.stderr)
             }

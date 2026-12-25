@@ -39,6 +39,8 @@ export interface Settings {
     tools: Record<string, unknown>;
 }
 export interface Finding {
+    change?: string;
+    excluded?: boolean;
     file: string;
     line: number;
     column: number;
@@ -55,6 +57,9 @@ export interface Report {
     status: string;
 }
 export interface Run {
+    resolved?: Finding[];
+    compared_to?: number;
+    warning?: string;
     id: number;
     project: string;
     reports: Report[];

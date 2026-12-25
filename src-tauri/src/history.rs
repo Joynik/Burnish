@@ -1,0 +1,221 @@
+use crate::{
+    diagnostics::Finding,
+    engine::{self, Run},
+    settings::Settings,
+    store,
+};
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+use std::{collections::HashMap, path::Path};
+pub fn connection() -> Result<Connection> {
+    let root = engine::home()?;
+    store::open(
+        &root,
+        Path::new("/__burnish_unused__"),
+        &Settings::load(&root)?,
+    )
+}
+pub fn list(db: &Connection) -> Result<Value> {
+    let mut st =
+        db.prepare("SELECT id,project,created,pinned FROM runs ORDER BY id DESC LIMIT 100")?;
+    Ok(json!(
+        st.query_map([], |r| Ok(json!([
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, bool>(3)?
+        ])))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+    ))
+}
+pub fn read(db: &Connection, id: i64) -> Result<Run> {
+    let text: String = db.query_row("SELECT body FROM runs WHERE id=?1", [id], |r| r.get(0))?;
+    let mut run: Run = serde_json::from_str(&text)?;
+    run.id = id;
+    apply(db, &mut run)?;
+    Ok(run)
+}
+fn key(f: &Finding) -> (String, String, String, String) {
+    (
+        f.tool.clone(),
+        f.file.clone(),
+        f.code.clone(),
+        f.message.clone(),
+    )
+}
+fn complete(r: &Run) -> bool {
+    r.plan.len() == r.reports.len()
+        && r.reports
+            .iter()
+            .all(|r| matches!(r.status.as_str(), "findings" | "passed"))
+}
+fn compare(run: &mut Run, previous: Run) {
+    run.compared_to = Some(previous.id);
+    let mut old = HashMap::new();
+    for f in previous.reports.into_iter().flat_map(|r| r.findings) {
+        old.entry(key(&f)).or_insert_with(Vec::new).push(f)
+    }
+    for f in run.reports.iter_mut().flat_map(|r| &mut r.findings) {
+        f.change = if old.get_mut(&key(f)).and_then(Vec::pop).is_some() {
+            "existing"
+        } else {
+            "new"
+        }
+        .into()
+    }
+    run.resolved = old.into_values().flatten().collect();
+    run.resolved.sort_by_cached_key(key);
+}
+pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
+    let tx = db.unchecked_transaction()?;
+    if complete(run) {
+        let mut stmt = tx.prepare(
+            "SELECT id,body,pinned FROM runs WHERE project=?1 ORDER BY pinned DESC,id DESC",
+        )?;
+        let mut rows = stmt.query([&run.project])?;
+        while let Some(r) = rows.next()? {
+            let mut prev: Run = serde_json::from_str(&r.get::<_, String>(1)?)?;
+            if complete(&prev)
+                && prev.targets == run.targets
+                && serde_json::to_value(&prev.plan)? == serde_json::to_value(&run.plan)?
+            {
+                prev.id = r.get(0)?;
+                compare(run, prev);
+                break;
+            }
+            if r.get::<_, bool>(2)? {
+                run.warning = "Pinned run has different coverage".into()
+            }
+        }
+    } else {
+        run.warning = "Incomplete run".into()
+    }
+    tx.execute(
+        "INSERT INTO runs(project,body) VALUES(?1,?2)",
+        params![run.project, serde_json::to_string(&run)?],
+    )?;
+    run.id = tx.last_insert_rowid();
+    tx.execute(
+        "DELETE FROM runs WHERE pinned=0 AND id<>?1 AND created<unixepoch()-?2*86400",
+        params![run.id, s.history_days],
+    )?;
+    tx.execute("DELETE FROM runs WHERE id<>?1 AND id IN (SELECT id FROM (SELECT id,sum(length(CAST(body AS BLOB))) OVER (ORDER BY id DESC) AS bytes FROM runs WHERE pinned=0) WHERE bytes>?2*1048576)",params![run.id,s.history_mb])?;
+    apply(&tx, run)?;
+    tx.commit()?;
+    Ok(())
+}
+pub fn pin(db: &Connection, id: i64) -> Result<()> {
+    let run = read(db, id)?;
+    ensure!(complete(&run), "cannot pin incomplete check");
+    db.execute(
+        "UPDATE runs SET pinned=(id=?1) WHERE project=?2",
+        params![id, run.project],
+    )?;
+    Ok(())
+}
+pub fn exclusions(db: &Connection, project: &str) -> Result<Value> {
+    let mut stmt=db.prepare("SELECT id,tool,rule,path,directory,author,reason,run,created FROM exclusions WHERE project=?1")?;
+    Ok(json!(stmt.query_map([project],|r|Ok(json!({
+ "id":r.get::<_,i64>(0)?,"tool":r.get::<_,String>(1)?,"rule":r.get::<_,String>(2)?,"path":r.get::<_,String>(3)?,"directory":r.get::<_,bool>(4)?,"author":r.get::<_,String>(5)?,"reason":r.get::<_,String>(6)?,"run":r.get::<_,i64>(7)?,"created":r.get::<_,i64>(8)?
+ })))?.collect::<rusqlite::Result<Vec<_>>>()?))
+}
+pub fn exclude(
+    db: &Connection,
+    id: i64,
+    tool: &str,
+    rule: &str,
+    path: &str,
+    directory: bool,
+    reason: &str,
+) -> Result<()> {
+    let run = read(db, id)?;
+    ensure!(
+        !reason.trim().is_empty()
+            && !rule.is_empty()
+            && !path.is_empty()
+            && Path::new(path)
+                .components()
+                .all(|v| matches!(v, std::path::Component::Normal(_))),
+        "provide a reason, rule and project-relative path"
+    );
+    ensure!(
+        run.reports
+            .iter()
+            .flat_map(|r| &r.findings)
+            .any(|f| f.tool == tool && f.code == rule && matches_path(&f.file, path, directory)),
+        "no matching finding"
+    );
+    db.execute("INSERT INTO exclusions(project,tool,rule,path,directory,author,reason,run) VALUES(?,?,?,?,?,'Agent',?,?)",params![run.project,tool,rule,path,directory,reason,id])?;
+    Ok(())
+}
+fn matches_path(file: &str, path: &str, dir: bool) -> bool {
+    if dir {
+        Path::new(file).starts_with(path)
+    } else {
+        file == path
+    }
+}
+fn apply(db: &Connection, run: &mut Run) -> Result<()> {
+    let list = exclusions(db, &run.project)?;
+    for f in run.reports.iter_mut().flat_map(|r| &mut r.findings) {
+        f.excluded = list.as_array().unwrap().iter().any(|x| {
+            x["rule"] == f.code
+                && x["tool"] == f.tool
+                && matches_path(&f.file, x["path"].as_str().unwrap(), x["directory"] == true)
+        })
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{engine::Report, plan::Step};
+    fn fixture() -> Run {
+        let step:Step=serde_json::from_value(json!({"tool":"ruff","executable":"ruff","source":"global","profile":"a","profile_source":"global","preset":"a","settings":{},"directory":"/project"})).unwrap();
+        let finding:Finding=serde_json::from_value(json!({"tool":"ruff","file":"dir/a.py","code":"F821","line":1,"column":2,"message":"name","severity":"error"})).unwrap();
+        Run {
+            id: 0,
+            targets: vec![],
+            compared_to: None,
+            resolved: vec![],
+            warning: String::new(),
+            project: "/project".into(),
+            plan: vec![step],
+            reports: vec![Report {
+                tool: "ruff".into(),
+                status: "findings".into(),
+                original: String::new(),
+                stderr: String::new(),
+                findings: vec![finding],
+            }],
+        }
+    }
+    #[test]
+    fn moved_and_excluded_are_not_resolved() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Settings::default();
+        let db = store::open(d.path(), Path::new("/project"), &s).unwrap();
+        let mut a = fixture();
+        record(&db, &mut a, &s).unwrap();
+        pin(&db, a.id).unwrap();
+        exclude(&db, a.id, "ruff", "F821", "dir", true, "legacy").unwrap();
+        let mut b = fixture();
+        b.reports[0].findings[0].line = 50;
+        record(&db, &mut b, &s).unwrap();
+        assert!(b.resolved.is_empty());
+        assert_eq!(b.reports[0].findings[0].change, "existing");
+        assert!(b.reports[0].findings[0].excluded);
+        let mut c = fixture();
+        c.reports[0].status = "failed".into();
+        c.reports[0].findings.clear();
+        record(&db, &mut c, &s).unwrap();
+        assert!(c.resolved.is_empty());
+        let mut last = fixture();
+        last.reports[0].findings.clear();
+        record(&db, &mut last, &Settings { history_mb: 0, ..s }).unwrap();
+        assert_eq!(last.resolved.len(), 1);
+        assert!(read(&db, a.id).is_ok());
+        assert!(read(&db, b.id).is_err())
+    }
+}

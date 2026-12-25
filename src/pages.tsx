@@ -150,13 +150,34 @@ export function Tools({ s, t, save }: Props) {
     );
 }
 function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; t: Translate }) {
-    const [rows, set] = useState<[number | string, string, number][]>([]),
+    const [rows, set] = useState<[number | string, string, number, boolean][]>([]),
         [error, fail] = useState("");
     useEffect(() => {
         api<typeof rows>(history ? "history" : "storage")
             .then(set)
             .catch((e) => fail(String(e)));
     }, [history]);
+    function clear(path: string) {
+        return async () => {
+            if (
+                window.confirm(
+                    t(
+                        "Delete all runs and pinned baselines for ",
+                        "Удалить все проверки и закреплённые результаты проекта ",
+                    ) +
+                        path +
+                        "?",
+                )
+            ) {
+                try {
+                    await api("clear_history", path);
+                    set(rows.filter((row) => row[1] !== path));
+                } catch (e) {
+                    fail(String(e));
+                }
+            }
+        };
+    }
     function loadRun(id: string | number) {
         return () => {
             return api<Run>("results", id)
@@ -167,13 +188,18 @@ function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; 
     return (
         <>
             {error || (!rows.length && t("No records", "Нет записей"))}
-            {rows.map(([id, path, n]) => {
+            {rows.map(([id, path, n, pin]) => {
                 return (
-                    <Row key={id} title={history ? "#" + id : id} hint={path}>
+                    <Row key={id} title={history ? (pin ? "★ #" : "#") + id : id} hint={path}>
                         {history ? (
-                            <Button variant="outline" onClick={loadRun(id)}>
-                                {new Date(n * 1000).toLocaleString()}
-                            </Button>
+                            <span>
+                                <Button variant="outline" onClick={loadRun(id)}>
+                                    {new Date(n * 1000).toLocaleString()}
+                                </Button>
+                                <Button variant="outline" onClick={clear(path)}>
+                                    {t("Clear project history", "Очистить историю проекта")}
+                                </Button>
+                            </span>
                         ) : (
                             (n / 1048576).toFixed(2) + " MB"
                         )}

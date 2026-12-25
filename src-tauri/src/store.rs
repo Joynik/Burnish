@@ -14,5 +14,6 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
  CREATE INDEX IF NOT EXISTS by_project ON runs(project,id);
  PRAGMA user_version=1; COMMIT;")?;
     }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS exclusions(id INTEGER PRIMARY KEY,project TEXT,tool TEXT,rule TEXT,path TEXT,directory INTEGER,author TEXT,reason TEXT,run INTEGER,created INTEGER DEFAULT(unixepoch()),UNIQUE(project,tool,rule,path,directory));")?;
     Ok(db)
 }

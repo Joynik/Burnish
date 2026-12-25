@@ -48,6 +48,8 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize)> {
                     .and_then(|s| s.iter().find(|x| x["is_primary"] == true))
                     .unwrap_or(&Value::Null);
                 items.push(Finding {
+                    change: String::new(),
+                    excluded: false,
                     tool: tool.into(),
                     message: message.into(),
                     code: m["code"]["code"].as_str().unwrap_or_default().into(),

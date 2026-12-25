@@ -4,16 +4,126 @@ import { useState } from "react";
 
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { useEvent } from "./event";
 import { Seg } from "./fields";
-import { filterRows, type Finding, type Run, type Translate } from "./model";
-export function Results({ run, t }: { run: Run; t: Translate }) {
+import { api, filterRows, type Finding, type Run, type Translate } from "./model";
+export function Results({ run: initial, t }: { run: Run; t: Translate }) {
     const [tab, view] = useState(0),
         [split, layout] = useState(0),
         [tool, select] = useState(""),
         [severity, filter] = useState(""),
         [q, search] = useState(""),
         [index, open] = useState(0);
-    const rows = filterRows(run, tool, severity, q);
+    const [run, reload] = useState(initial),
+        [mode, display] = useState(0),
+        [sort, order] = useState(0),
+        [message, notify] = useState(""),
+        [exclusions, review] = useState<
+            {
+                id: number;
+                tool: string;
+                rule: string;
+                path: string;
+                author: string;
+                reason: string;
+            }[]
+        >([]);
+    const modes = React.useMemo(
+        () => [
+            t("Active", "Активные"),
+            t("New", "Новые"),
+            t("Existing", "Прежние"),
+            t("Resolved", "Устранены"),
+            t("Excluded", "Исключены"),
+        ],
+        [t],
+    );
+    const sorts = React.useMemo(
+        () => [
+            t("Default", "Порядок запуска"),
+            t("File", "Файл"),
+            t("Rule", "Правило"),
+            t("Severity", "Важность"),
+        ],
+        [t],
+    );
+    const rows = filterRows(
+        mode === 3
+            ? {
+                  ...run,
+                  reports: [
+                      {
+                          tool: "",
+                          status: "",
+                          stderr: "",
+                          original: "",
+                          findings: run.resolved ?? [],
+                      },
+                  ],
+              }
+            : run,
+        tool,
+        severity,
+        q,
+    ).filter((r) =>
+        mode === 4
+            ? r.excluded
+            : !r.excluded &&
+              (mode === 1 ? r.change === "new" : mode === 2 ? r.change === "existing" : true),
+    );
+    if (sort) {
+        const field = (["tool", "file", "code", "severity"] as const)[sort];
+        rows.sort((a, b) => a[field].localeCompare(b[field]));
+    }
+    const changeMode = useEvent(async (v: number) => {
+        display(v);
+        open(0);
+        if (v === 4) {
+            try {
+                review(await api("exclusions", run.project));
+            } catch (e) {
+                notify(String(e));
+            }
+        }
+    });
+    const pin = useEvent(async () => {
+        try {
+            await api("pin", run.id);
+            notify(t("Baseline saved", "Базовая проверка сохранена"));
+        } catch (e) {
+            notify(String(e));
+        }
+    });
+    function action(op: string, data: unknown) {
+        return async () => {
+            try {
+                await api(op, data);
+                reload(await api("results", run.id));
+                await changeMode(mode);
+            } catch (e) {
+                notify(String(e));
+            }
+        };
+    }
+    function detail(r: Finding) {
+        return (
+            <article>
+                <small>
+                    {r.file}:{r.line}:{r.column}
+                </small>
+                <h3>
+                    {r.tool} · {r.code}
+                </h3>
+                <pre>{r.message}</pre>
+                {!r.excluded && mode !== 3 && r.code && r.file && (
+                    <Button variant="outline" onClick={action("exclude", { ...r, id: run.id })}>
+                        {t("Exclude this rule in this file", "Исключить правило в файле")}
+                    </Button>
+                )}
+            </article>
+        );
+    }
+
     const views = React.useMemo(
         () => [
             t("Human", "Для человека"),
@@ -75,6 +185,35 @@ export function Results({ run, t }: { run: Run; t: Translate }) {
                 <Seg items={views} value={tab} set={view} />
                 {!tab && <Seg items={layouts} value={split} set={layout} />}
             </div>
+            {run.warning && <small>{run.warning}</small>}
+            {message && <output>{message}</output>}
+            {!tab && (
+                <>
+                    <div className="flexline">
+                        <Seg items={modes} value={mode} set={changeMode} />
+                        <Button variant="outline" onClick={pin}>
+                            {t("Pin baseline", "Закрепить результат")}
+                        </Button>
+                    </div>
+                    <div className="flexline">
+                        <Seg items={sorts} value={sort} set={order} />
+                        <small>
+                            {run.compared_to
+                                ? "Δ #" + run.compared_to
+                                : t("No comparable run", "Нет базы сравнения")}
+                        </small>
+                    </div>
+                </>
+            )}
+            {mode === 4 &&
+                exclusions.map((x) => (
+                    <div className="line" key={x.id}>
+                        {x.author} · {x.tool} · {x.rule} · {x.path} · {x.reason}
+                        <Button variant="outline" onClick={action("revoke", x.id)}>
+                            {t("Undo", "Отменить")}
+                        </Button>
+                    </div>
+                ))}
             {tab !== 1 && (
                 <div className="line">
                     {["error", "warning", "info"].map((s, i) => {
@@ -173,14 +312,3 @@ export function Results({ run, t }: { run: Run; t: Translate }) {
         </>
     );
 }
-const detail = (r: Finding) => (
-    <article>
-        <small>
-            {r.file}:{r.line}:{r.column}
-        </small>
-        <h3>
-            {r.tool} · {r.code}
-        </h3>
-        <pre>{r.message}</pre>
-    </article>
-);

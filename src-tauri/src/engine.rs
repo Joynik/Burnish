@@ -67,6 +67,14 @@ use crate::{
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Run {
+    #[serde(default)]
+    pub targets: Vec<String>,
+    #[serde(default)]
+    pub compared_to: Option<i64>,
+    #[serde(default)]
+    pub resolved: Vec<Finding>,
+    #[serde(default)]
+    pub warning: String,
     pub id: i64,
     pub project: String,
     pub plan: Vec<Step>,
@@ -105,15 +113,15 @@ pub fn execute(req: &Request) -> Result<Run> {
     }
     let mut run = Run {
         id: 0,
+        targets,
+        compared_to: None,
+        resolved: vec![],
+        warning: String::new(),
         project: project.display().to_string(),
         plan,
         reports,
     };
-    db.execute(
-        "INSERT INTO runs(project,body) VALUES(?1,?2)",
-        rusqlite::params![run.project, serde_json::to_string(&run)?],
-    )?;
-    run.id = db.last_insert_rowid();
+    crate::history::record(&db, &mut run, &settings)?;
     Ok(run)
 }
 fn run_step(

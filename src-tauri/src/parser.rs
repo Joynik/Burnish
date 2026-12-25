@@ -35,6 +35,8 @@ impl Parser {
         let severity = text("severity");
         let path = Path::new(text("file").strip_prefix("file://").unwrap_or(text("file")));
         Ok(Finding {
+            change: String::new(),
+            excluded: false,
             tool: tool.into(),
             file: path
                 .strip_prefix(root)
