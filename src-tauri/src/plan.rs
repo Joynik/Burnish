@@ -144,6 +144,32 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
     ensure!(!out.is_empty(), "no matching tools or level");
     Ok(out)
 }
+pub fn doctor(steps: &[Step], s: &Settings) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    ensure!(
+        Path::new("/usr/bin/sandbox-exec").is_file(),
+        "sandbox unavailable"
+    );
+    for step in steps {
+        ensure!(
+            step.executable.is_absolute() && step.executable.is_file(),
+            "{} executable unavailable",
+            step.tool
+        );
+        ensure!(step.settings.timeout > 0, "timeout must be positive");
+        if let Some(tool) = s.tools.get(&step.tool) {
+            let tool: crate::custom::Tool = serde_json::from_value(tool.clone())?;
+            ensure!(tool.trusted, "untrusted tool {}", step.tool);
+        }
+        if matches!(step.tool.as_str(), "cargo" | "clippy") {
+            ensure!(
+                step.directory.join("Cargo.toml").is_file(),
+                "missing Cargo.toml"
+            );
+        }
+    }
+    Ok(())
+}
 #[test]
 fn project_wins() {
     let d = tempfile::tempdir().unwrap();

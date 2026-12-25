@@ -120,11 +120,19 @@ fn supervise(mut command: Command, seconds: u64) -> io::Result<Output> {
         .spawn()?;
     let start = Instant::now();
     let limit = 16 * 1024 * 1024;
+    let mut poll = start;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if start.elapsed() >= Duration::from_secs(seconds)
+        let cancelled = if poll.elapsed() >= Duration::from_millis(200) {
+            poll = Instant::now();
+            crate::jobs::cancelled()
+        } else {
+            false
+        };
+        if cancelled
+            || start.elapsed() >= Duration::from_secs(seconds)
             || stdout.metadata()?.len() + stderr.metadata()?.len() > limit
         {
             #[cfg(unix)]
@@ -136,6 +144,9 @@ fn supervise(mut command: Command, seconds: u64) -> io::Result<Output> {
             }
             let _ = child.kill();
             child.wait()?;
+            if cancelled {
+                return Err(io::Error::other("cancelled"));
+            }
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "timeout or output limit exceeded",

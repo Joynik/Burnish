@@ -14,6 +14,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Action {
     History,
+    Jobs,
+    Cancel {
+        id: i64,
+    },
     Results {
         id: i64,
         #[command(flatten)]
@@ -89,6 +93,14 @@ fn run() -> anyhow::Result<u8> {
     let doctor = matches!(action, Action::Doctor(_));
     let a = match action {
         Action::Check(a) | Action::Doctor(a) | Action::Explain(a) => a,
+        Action::Jobs => {
+            println!("{}", my_project::jobs::list()?);
+            return Ok(0);
+        }
+        Action::Cancel { id } => {
+            my_project::jobs::cancel(id)?;
+            return Ok(0);
+        }
         Action::History => {
             println!("{}", history::list(&history::connection()?)?);
             return Ok(0);
@@ -128,6 +140,9 @@ fn run() -> anyhow::Result<u8> {
     };
     if !check {
         let steps = plan::build(&req, &Settings::load(&engine::home()?)?)?;
+        if doctor {
+            plan::doctor(&steps, &Settings::load(&engine::home()?)?)?;
+        }
         println!("{}", serde_json::to_string_pretty(&steps)?);
         return Ok(if doctor && steps.iter().any(|s| !s.executable.is_file()) {
             2

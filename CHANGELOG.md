@@ -11,3 +11,4 @@
 - Build ordered profiles and test JSON, JSON Lines, regex and SARIF mappings against samples.
 - Check Python and Rust projects with ty, Cargo and Clippy. Browse local rule catalogs.
 - Pin comparable runs, page through stored findings and review project exclusions by author.
+- Queue checks per project, cancel jobs and install optional CLI and Skill links.

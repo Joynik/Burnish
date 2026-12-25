@@ -115,3 +115,69 @@ fn pages_do_not_restart_or_change_a_run() {
     assert_eq!(second["remaining"], 0);
     assert_ne!(first["findings"], second["findings"]);
 }
+
+#[test]
+fn clients_queue_cancel_and_exit() {
+    use std::{thread, time::Duration};
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("home");
+    let project = d.path().join("p");
+    fs::create_dir(&project).unwrap();
+    let mut s = my_project::settings::Settings::default();
+    s.profiles
+        .insert("slow".into(), vec!["demo-standard".into()]);
+    s.presets.insert("demo-standard".into(), Default::default());
+    s.tools.insert("demo".into(),serde_json::json!({"trusted":true,"executable":"/bin/sleep","args":["6"],"parser":{"format":"text"}}));
+    s.save(&root).unwrap();
+    let cli = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_burnish"));
+        c.env("BURNISH_HOME", &root);
+        c
+    };
+    let start = || {
+        cli()
+            .arg("check")
+            .arg(&project)
+            .args(["--profile", "slow"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let jobs = || {
+        serde_json::from_slice::<Vec<serde_json::Value>>(
+            &cli().arg("jobs").output().unwrap().stdout,
+        )
+        .unwrap()
+    };
+    let mut a = start();
+    for _ in 0..40 {
+        if !jobs().is_empty() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30))
+    }
+    let mut b = start();
+    for _ in 0..40 {
+        if jobs().len() == 2 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30))
+    }
+    let list = jobs();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[1][3], "queued");
+    for j in list.iter().rev() {
+        assert!(
+            cli()
+                .arg("cancel")
+                .arg(j[0].to_string())
+                .status()
+                .unwrap()
+                .success()
+        )
+    }
+    assert_eq!(a.wait().unwrap().code(), Some(2));
+    assert_eq!(b.wait().unwrap().code(), Some(2));
+    assert!(jobs().is_empty())
+}

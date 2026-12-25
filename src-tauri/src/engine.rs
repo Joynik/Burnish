@@ -81,6 +81,9 @@ pub struct Run {
     pub reports: Vec<Report>,
 }
 pub fn execute(req: &Request) -> Result<Run> {
+    execute_from(req, "CLI")
+}
+pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     let project = req.project.canonicalize()?;
     let root = home()?;
     let settings = Settings::load(&root)?;
@@ -94,8 +97,13 @@ pub fn execute(req: &Request) -> Result<Run> {
     let temp = settings.directory(&root, "temporary")?;
     storage(&project, &temp)?;
     let db = store::open(&root, &project, &settings)?;
+    let job = crate::jobs::Job::start(&db, &root, &project, source)?;
+    if !req.no_doctor {
+        plan::doctor(&plan, &settings)?;
+    }
     let mut reports = vec![];
     for step in &plan {
+        job.step(&step.tool)?;
         let res = run_step(step, &temp, &project, &targets, &settings);
         let report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),

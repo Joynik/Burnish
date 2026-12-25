@@ -1,6 +1,7 @@
 import * as React from "react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { Agents } from "./agents";
 import { Catalog } from "./catalog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -224,6 +225,7 @@ export function Preferences({
             t("History", "История"),
             t("Storage", "Хранилище"),
             t("Paths", "Пути"),
+            t("CLI and Skill", "CLI и Skill"),
         ],
         [t],
     );
@@ -279,6 +281,8 @@ export function Preferences({
                             </span>
                         </Row>
                     </>
+                ) : j === 4 ? (
+                    <Agents s={s} t={t} />
                 ) : j === 3 ? (
                     (["cache", "database", "temporary"] as const).map((k, i) => {
                         return (

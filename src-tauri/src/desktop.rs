@@ -33,6 +33,16 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     let settings = Settings::load(&root)?;
     match op {
+        "jobs" => my_project::jobs::list(),
+        "cancel" => {
+            my_project::jobs::cancel(data.as_i64().unwrap_or_default())?;
+            Ok(Value::Null)
+        }
+        "link" => Ok(json!(my_project::links::manage(
+            data["project"].as_str().map(Path::new),
+            data["kind"].as_str().unwrap_or_default(),
+            data["install"] == true
+        )?)),
         "catalog" => my_project::packs::read(&root, data.as_str().unwrap_or_default()),
         "update_catalog" => my_project::packs::install(
             &root,
@@ -72,7 +82,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         "check" | "explain" => {
             let req: Request = serde_json::from_value(data)?;
             if op == "check" {
-                Ok(json!(engine::execute(&req)?))
+                Ok(json!(engine::execute_from(&req, "Desktop")?))
             } else {
                 Ok(json!(plan::build(&req, &settings)?))
             }

@@ -15,5 +15,6 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
  PRAGMA user_version=1; COMMIT;")?;
     }
     db.execute_batch("CREATE TABLE IF NOT EXISTS exclusions(id INTEGER PRIMARY KEY,project TEXT,tool TEXT,rule TEXT,path TEXT,directory INTEGER,author TEXT,reason TEXT,run INTEGER,created INTEGER DEFAULT(unixepoch()),UNIQUE(project,tool,rule,path,directory));")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,source TEXT,step TEXT,cancelled INTEGER DEFAULT 0);")?;
     Ok(db)
 }

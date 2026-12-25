@@ -3,6 +3,7 @@ import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { Jobs } from "./agents";
 import { Button } from "./components/ui/button";
 import { Switch } from "./components/ui/switch";
 import { useEvent } from "./event";
@@ -153,6 +154,7 @@ function App({ initial }: { initial: Settings }) {
                 </nav>
             </header>
             <main key={page}>
+                <Jobs t={t} />
                 {error && <pre role="alert">{error}</pre>}
                 {page === 0 ? (
                     project ? (

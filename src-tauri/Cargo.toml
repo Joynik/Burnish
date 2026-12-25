@@ -2,7 +2,7 @@
 name = "my-project"
 version = "0.1.0"
 edition = "2024"
-default-run = "Burnish"
+default-run = "burnish-desktop"
 
 [package.metadata.cargo-machete]
 ignored = []
@@ -30,6 +30,6 @@ desktop=["dep:tauri","dep:tauri-build","dep:tauri-plugin-dialog"]
 custom-protocol=["tauri/custom-protocol"]
 
 [[bin]]
-name="Burnish"
+name="burnish-desktop"
 path="src/desktop.rs"
 required-features=["desktop"]
