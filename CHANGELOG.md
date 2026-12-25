@@ -4,6 +4,7 @@
 
 ### Added
 
+- Verify signed offline updates for catalogs, translations, tools and parsers with rollback.
 - Run isolated Ruff checks with three levels, scoped paths and Compact, JSON or Original output.
 - Resolve named profiles from TOML, inspect plans with explain and record checks in SQLite.
 - Choose projects, run checks and inspect history in a bilingual Tauri desktop with two result

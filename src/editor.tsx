@@ -7,6 +7,7 @@ import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
 import { Pick, Row } from "./fields";
 import { api, type Preset, type Save, type Settings, type Translate } from "./model";
+import { PackageEditor } from "./package-editor";
 import { templates } from "./templates";
 type Props = { s: Settings; t: Translate; save: Save };
 const formats = ["text", "json", "jsonl", "regex", "sarif"];
@@ -219,6 +220,18 @@ export function Editor({ s, save, t }: Props) {
     });
     const example = useEvent((e: React.ChangeEvent<HTMLTextAreaElement>) => input(e.target.value));
     const consent = useEvent(() => trust(!trusted));
+    const useDraft = useEvent((kind: string, key: string, data: unknown) => {
+        const d = kind === "tool" ? (data as typeof base) : { ...definition(), parser: data };
+        if (kind === "tool") {
+            id(key);
+            set(d.args);
+            setKeys(d.args.map(() => crypto.randomUUID()));
+            path(d.executable);
+        }
+        select(d.parser.format);
+        json(JSON.stringify({ ...d, trusted: false }, null, 2));
+        trust(false);
+    });
     const keys = Object.keys(s.tools);
     return (
         <>
@@ -236,6 +249,7 @@ export function Editor({ s, save, t }: Props) {
                     )}
                 </small>
             </div>
+            <PackageEditor t={t} apply={useDraft} />
             {keys.length > 0 && (
                 <Pick
                     label={t("Edit tool", "Изменить инструмент")}

@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::path::Path;
 pub fn builtin(tool: &str) -> Result<&'static str> {
     Ok(match tool {
         "ruff" => include_str!("../packs/ruff.json"),
@@ -64,45 +64,96 @@ fn translated(tool: &str, mut pack: Value) -> Result<Value> {
     }
     Ok(pack)
 }
-fn raw(root: &Path, tool: &str) -> Result<Value> {
-    let fallback = builtin(tool)?;
-    let path = root.join("catalogs").join(format!("{tool}.json"));
-    match fs::read_to_string(path) {
-        Ok(text) => validate(tool, &text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => validate(tool, fallback),
-        Err(e) => Err(e.into()),
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Pair {
+    catalog: Option<String>,
+    locale: Option<String>,
+}
+fn pair(text: Option<&str>) -> Result<Pair> {
+    Ok(match text {
+        Some(t) => serde_json::from_str(t)?,
+        None => Pair::default(),
+    })
+}
+fn resolve(root: &Path, tool: &str, pair: Pair) -> Result<Value> {
+    let mut data = if let Some(text) = pair.catalog {
+        let manifest = crate::signed::checked(root, "catalog", tool, &text)?;
+        ensure!(
+            manifest.data["version"] == manifest.version,
+            "catalog version mismatch"
+        );
+        let mut data = validate(tool, &manifest.data.to_string())?;
+        data["issuer"] = manifest.issuer.into();
+        data
+    } else {
+        validate(tool, builtin(tool)?)?
+    };
+    data = translated(tool, data)?;
+    if let Some(text) = pair.locale {
+        let locale = crate::signed::checked(root, "locale", tool, &text)?;
+        ensure!(
+            locale.data["catalog"] == data["version"]
+                && locale.data["upstream"] == data["upstream"],
+            "locale targets a different catalog"
+        );
+        let map = locale.data["ru"]
+            .as_object()
+            .context("missing Russian dictionary")?;
+        let rules = data["rules"].as_array_mut().context("missing rules")?;
+        ensure!(rules.len() == map.len(), "locale key mismatch");
+        for row in rules {
+            let key = row["code"].as_str().context("missing code")?;
+            row["ru"] = map.get(key).context("missing translation")?.clone();
+        }
+        data["locale_version"] = locale.version.into();
+        data["issuer"] = locale.issuer.into();
     }
+    ensure!(
+        data["rules"]
+            .as_array()
+            .context("missing rules")?
+            .iter()
+            .all(|r| r["ru"]
+                .as_str()
+                .is_some_and(|s| s.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё')))),
+        "incomplete Russian explanations"
+    );
+    Ok(data)
 }
 pub fn read(root: &Path, tool: &str) -> Result<Value> {
-    translated(tool, raw(root, tool)?)
+    builtin(tool)?;
+    let slot = crate::signed::slot(root, "rules", tool)?;
+    resolve(root, tool, pair(slot.active.as_deref())?)
+}
+fn candidate(root: &Path, tool: &str, text: &str) -> Result<Pair> {
+    let m = crate::signed::verify(root, text)?;
+    ensure!(m.id == tool, "wrong catalog");
+    match m.kind.as_str() {
+        "catalog" => Ok(Pair {
+            catalog: Some(text.into()),
+            locale: None,
+        }),
+        "locale" => {
+            let old = crate::signed::slot(root, "rules", tool)?;
+            let mut value = pair(old.active.as_deref())?;
+            value.locale = Some(text.into());
+            Ok(value)
+        }
+        _ => anyhow::bail!("expected catalog or locale"),
+    }
 }
 pub fn install(root: &Path, tool: &str, text: Option<&str>) -> Result<Value> {
     builtin(tool)?;
-    let dir = root.join("catalogs");
-    fs::create_dir_all(&dir)?;
-    let lock = fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("update.lock"))?;
-    lock.try_lock()?;
-    let old = raw(root, tool)?;
-    let backup = dir.join(format!("{tool}.previous"));
-    let new = if let Some(t) = text {
-        t.to_string()
-    } else {
-        fs::read_to_string(&backup)?
+    let input = || {
+        text.map(|text| -> Result<String> {
+            Ok(serde_json::to_string(&candidate(root, tool, text)?)?)
+        })
+        .transpose()
     };
-    let v = translated(tool, validate(tool, &new)?)?;
-    let write = |path: &Path, content: &str| -> Result<()> {
-        let f = tempfile::NamedTempFile::new_in(&dir)?;
-        fs::write(f.path(), content)?;
-        f.persist(path)?;
-        Ok(())
-    };
-    write(&backup, &old.to_string())?;
-    write(&dir.join(format!("{tool}.json")), &new)?;
-    Ok(v)
+    crate::signed::change(root, "rules", tool, input, |next| {
+        resolve(root, tool, pair(next)?)
+    })
 }
 #[test]
 fn bundled_and_rollback() {
@@ -111,7 +162,8 @@ fn bundled_and_rollback() {
         let mut data = read(d.path(), name).unwrap();
         assert!(data["rules"].as_array().unwrap().len() > 100);
         data["version"] = "1.1.0".into();
-        install(d.path(), name, Some(&data.to_string())).unwrap();
+        let signed = crate::signed::fixture(d.path(), "catalog", name, data);
+        install(d.path(), name, Some(&signed)).unwrap();
         assert!(install(d.path(), name, Some("{}")).is_err());
         assert_eq!(read(d.path(), name).unwrap()["version"], "1.1.0");
         assert_eq!(install(d.path(), name, None).unwrap()["version"], "1.0.0");
@@ -159,7 +211,7 @@ fn changed_meaning_does_not_reuse_old_translation() {
 
 pub fn preview(root: &Path, tool: &str, text: &str) -> Result<Value> {
     let current = read(root, tool)?;
-    let next = translated(tool, validate(tool, text)?)?;
+    let next = resolve(root, tool, candidate(root, tool, text)?)?;
     let indexed = |pack: &Value| -> Result<std::collections::BTreeMap<String, Value>> {
         pack["rules"]
             .as_array()
@@ -188,7 +240,7 @@ pub fn preview(root: &Path, tool: &str, text: &str) -> Result<Value> {
         .filter(|id| old.get(*id).is_some_and(|r| r != &new[*id]))
         .collect::<Vec<_>>();
     Ok(
-        serde_json::json!({"from":current["version"],"to":next["version"],"upstream":next["upstream"],"added":added,"removed":removed,"changed":changed}),
+        serde_json::json!({"issuer":next["issuer"],"from":current["version"],"to":next["version"],"locale":next["locale_version"],"upstream":next["upstream"],"added":added,"removed":removed,"changed":changed}),
     )
 }
 #[test]
@@ -197,9 +249,43 @@ fn preview_reports_changed_removed_and_added_without_writes() {
     let mut data = read(dir.path(), "ty").unwrap();
     data["rules"][0]["code"] = "replacement".into();
     data["rules"][1]["en"] = "A new explanation".into();
-    let diff = preview(dir.path(), "ty", &data.to_string()).unwrap();
+    let signer = tempfile::tempdir().unwrap();
+    let text = crate::signed::fixture(signer.path(), "catalog", "ty", data);
+    std::fs::rename(
+        signer.path().join("publishers"),
+        dir.path().join("publishers"),
+    )
+    .unwrap();
+    let diff = preview(dir.path(), "ty", &text).unwrap();
     for field in ["added", "changed", "removed"] {
         assert_eq!(diff[field].as_array().unwrap().len(), 1)
     }
-    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert!(!dir.path().join("packages").exists());
+}
+
+#[test]
+fn locale_updates_bind_to_complete_matching_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let old = read(root, "ty").unwrap();
+    let mut ru: Value = serde_json::from_str(include_str!("../packs/ty.ru.json")).unwrap();
+    let code = old["rules"][0]["code"].as_str().unwrap();
+    ru[code] = "Перевод проверки".into();
+    let sign = |version: &str, map: &Value| {
+        crate::signed::fixture(
+            root,
+            "locale",
+            "ty",
+            serde_json::json!({"catalog":version,"upstream":old["upstream"],"ru":map}),
+        )
+    };
+    assert!(install(root, "ty", Some(&sign("9.9.9", &ru))).is_err());
+    assert!(install(root, "ty", Some(&sign("1.0.0", &serde_json::json!({})))).is_err());
+    install(root, "ty", Some(&sign("1.0.0", &ru))).unwrap();
+    assert_eq!(
+        read(root, "ty").unwrap()["rules"][0]["ru"],
+        "Перевод проверки"
+    );
+    assert_eq!(install(root, "ty", None).unwrap(), old);
 }

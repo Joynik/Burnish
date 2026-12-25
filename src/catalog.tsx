@@ -9,6 +9,8 @@ import { ConfirmAction, Pick, Row } from "./fields";
 import { api, type Preset, type Translate } from "./model";
 type Rule = { code: string; group: string; en: string; ru?: string; url: string; preview: boolean };
 type Diff = {
+    issuer: string;
+    locale?: string;
     from: string;
     to: string;
     upstream: string;
@@ -237,8 +239,8 @@ export function Catalog({
                             value={text}
                             onChange={importPack}
                             placeholder={t(
-                                "Paste trusted catalog JSON",
-                                "Вставьте JSON проверенного каталога",
+                                "Paste signed catalog or locale JSON",
+                                "Вставьте подписанный JSON каталога или перевода",
                             )}
                         />
                         <div className="line">
@@ -277,9 +279,10 @@ export function Catalog({
                                 ))}
                                 <small>
                                     {t(
-                                        "Publisher identity is not verified. Only use trusted files.",
-                                        "Издатель не проверен. Используйте только доверенные файлы.",
-                                    )}
+                                        "Signature verified with local publisher key",
+                                        "Подпись проверена локальным ключом издателя",
+                                    )}{" "}
+                                    {review.diff.issuer} · {review.diff.locale}
                                 </small>
                                 <Button onClick={install(false)}>{t("Apply", "Применить")}</Button>
                             </>

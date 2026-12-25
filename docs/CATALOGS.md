@@ -6,15 +6,24 @@ installed [Ruff](https://github.com/astral-sh/ruff), [ty](https://github.com/ast
 version. The rule list can differ from your local version.
 
 Use Tools → Presets to search by code, summary or group. Preview rules require the Ruff preview
-toggle. Russian descriptions fall back to the upstream text when a translation is unavailable. The
-editor accepts trusted local catalog JSON. It checks the schema and IDs before replacement. It
-retains one previous revision. It does not verify a publisher signature or download updates.
+toggle. Catalogs include Russian summaries for all 164 ty rules, 980 Ruff rules and 841 Clippy
+rules. Open the information control for the original explanation and documentation link.
 
-Cargo runs offline with a frozen lockfile and an isolated Cargo home. Dependencies missing from that
-environment cause a failed check. Cargo and Clippy can still read repository build settings. Only
-run checks on trusted projects.
+## Offline updates
 
-The built-in Russian summaries cover all 164 ty rules, 980 Ruff rules and 841 Clippy rules. Open the
-information control for the English description and documentation URL. The catalog keeps
-translations only while the rule ID and source description match. An updated pack can include its
-own `ru` field for any rule.
+1. Verify the publisher's public key through a trusted channel. Place its PEM file in
+   `~/.config/.burnish/publishers/<issuer>.pem` or under the configured Burnish home. Anyone holding
+   the corresponding private key can sign updates for any supported package.
+2. Open the catalog or tool editor. Paste a signed package. Check its publisher and version.
+3. Review the changes before applying them. A tool or parser loads into an editable draft. Confirm
+   command permissions separately. Imported tools start without execution permission.
+4. Roll back to the previous revision if needed. This does not undo saved edits to profiles.
+
+Burnish checks signatures again when reading packages. A locale must match the active catalog's
+version, upstream version and rule IDs. A new catalog must provide Russian text for new or changed
+rules. Burnish can reuse translations when the English explanation and rule ID still match.
+
+## Cargo
+
+Cargo runs offline with a frozen lockfile and an isolated Cargo home. Missing dependencies cause a
+failed check. Cargo and Clippy can still read repository build settings. Use trusted projects.

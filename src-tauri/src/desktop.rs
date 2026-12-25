@@ -43,6 +43,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             data["kind"].as_str().unwrap_or_default(),
             data["install"] == true
         )?)),
+        "editor_package" => my_project::signed::editor(&root, &data),
         "catalog" => my_project::packs::read(&root, data.as_str().unwrap_or_default()),
         "preview_catalog" => my_project::packs::preview(
             &root,
