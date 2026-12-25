@@ -12,6 +12,7 @@ import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row, Seg } from "./fields";
 import { api, pick, type Run, type Save, type Settings, type Translate } from "./model";
 import { Repository } from "./repository";
+import { Variables } from "./variables";
 type Props = { s: Settings; save: Save; t: Translate };
 function Panel({ items, children }: { items: string[]; children: (n: number) => ReactNode }) {
     const [page, set] = useState(0);
@@ -241,6 +242,7 @@ export function Preferences({
         ],
         [t],
     );
+    const variablesChanged = useEvent((variables: Settings["variables"]) => save({ variables }));
     const switchLanguage = useEvent((v: string) => {
         return save({ language: v === "English" ? "en" : "ru" });
     });
@@ -298,29 +300,32 @@ export function Preferences({
                 ) : j === 4 ? (
                     <Agents s={s} t={t} />
                 ) : j === 3 ? (
-                    (["cache", "database", "temporary"] as const).map((k, i) => {
-                        if (k === "database") {
-                            return <DatabasePath key={k} s={s} t={t} save={save} />;
-                        }
-                        return (
-                            <Row
-                                key={k}
-                                title={
-                                    [
-                                        t("Cache", "Кеш"),
-                                        t("Database", "База данных"),
-                                        t("Temporary files", "Временные файлы"),
-                                    ][i]
-                                }
-                            >
-                                <Input
-                                    defaultValue={s[k]}
-                                    placeholder={t("Default", "По умолчанию")}
-                                    onBlur={changeDirectory(k)}
-                                />
-                            </Row>
-                        );
-                    })
+                    <>
+                        <Variables t={t} values={s.variables} change={variablesChanged} />
+                        {(["cache", "database", "temporary"] as const).map((k, i) => {
+                            if (k === "database") {
+                                return <DatabasePath key={k} s={s} t={t} save={save} />;
+                            }
+                            return (
+                                <Row
+                                    key={k}
+                                    title={
+                                        [
+                                            t("Cache", "Кеш"),
+                                            t("Database", "База данных"),
+                                            t("Temporary files", "Временные файлы"),
+                                        ][i]
+                                    }
+                                >
+                                    <Input
+                                        defaultValue={s[k]}
+                                        placeholder={t("Default", "По умолчанию")}
+                                        onBlur={changeDirectory(k)}
+                                    />
+                                </Row>
+                            );
+                        })}
+                    </>
                 ) : (
                     <>
                         <Data key={j} history={j === 1} open={open} t={t} />

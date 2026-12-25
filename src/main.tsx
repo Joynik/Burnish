@@ -9,7 +9,7 @@ import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
 import { Explanation, ProjectSettings } from "./controls";
 import { useEvent } from "./event";
-import { Pick, Row } from "./fields";
+import { ConfirmAction, Pick, Row } from "./fields";
 import { api, levels, pick, type Run, type Save, type Settings, translator } from "./model";
 import { Preferences, Tools } from "./pages";
 import { Results } from "./results";
@@ -171,6 +171,17 @@ function App({ initial }: { initial: Settings }) {
             return go(i);
         };
     }
+    function removeProject(p: string) {
+        return () => {
+            const remaining = { ...s.projects };
+            delete remaining[p];
+            save({ projects: remaining });
+            if (project === p) {
+                select(Object.keys(remaining)[0] ?? "");
+                go(1);
+            }
+        };
+    }
     function openProject(p: string) {
         return () => {
             return select(p);
@@ -295,6 +306,17 @@ function App({ initial }: { initial: Settings }) {
                                             {t("Open", "Открыть")}
                                         </Button>
                                     </Row>
+                                    {!busy && (
+                                        <ConfirmAction
+                                            t={t}
+                                            action={removeProject(p)}
+                                            label={t("Remove from list", "Убрать из списка")}
+                                            message={t(
+                                                "Remove project settings? Files and history will stay.",
+                                                "Удалить настройки проекта? Файлы и история сохранятся.",
+                                            )}
+                                        />
+                                    )}
                                     <ProjectSettings {...{ s, t, save }} path={p} />
                                 </section>
                             );

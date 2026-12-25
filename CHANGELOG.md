@@ -26,3 +26,4 @@
 - Test reviewed tool drafts in an isolated workspace before saving them.
 - Copy and verify the history database before switching locations. Keep the original for recovery.
 - Show whether portable profiles differ from the local Git copy without polling the remote.
+- Edit command variables at global and project scope and unregister projects without deleting files.

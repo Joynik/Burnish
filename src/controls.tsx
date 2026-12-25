@@ -16,6 +16,7 @@ import {
     type Settings,
     type Translate,
 } from "./model";
+import { Variables } from "./variables";
 type Props = { s: Settings; save: Save; t: Translate };
 export function Retention({ s, t, save }: Props) {
     const [message, show] = useState("");
@@ -87,6 +88,7 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
             ],
         }),
     );
+    const variablesChanged = useEvent((variables: Project["variables"]) => patch({ variables }));
     function mapping(key: string) {
         return (value: string) => {
             const levels = { ...p.levels };
@@ -114,6 +116,7 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
     return (
         <details>
             <summary>{t("Project overrides", "Настройки проекта")}</summary>
+            <Variables values={p.variables} t={t} change={variablesChanged} />
             <ProjectData t={t} path={path} />
             <Row title={t("Languages", "Языки")} hint="python, rust, javascript">
                 <Input defaultValue={p.languages.join(", ")} onBlur={edit} />
