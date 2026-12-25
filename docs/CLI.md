@@ -148,3 +148,10 @@ dependencies may be unavailable in it. No dependency installation takes place. L
 structured findings to added or edited lines. It cannot hide execution errors. Renames are treated
 as additions at the new path. Deleted paths are omitted. Empty selections return 2 instead of
 silently widening to the whole project. Use a configured absolute Git path in `paths.git` if needed.
+
+## Local history upgrade
+
+Opening history upgrades earlier databases to schema 3 in a single SQLite transaction. Keep a copy
+before switching versions. Older Burnish builds cannot open upgraded databases. An interrupted or
+invalid migration rolls back. The upgrade stores raw streams separately and indexes compatible runs.
+Database files can retain unused pages for reuse.

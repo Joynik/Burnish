@@ -149,7 +149,14 @@ fn run() -> anyhow::Result<u8> {
             return Ok(0);
         }
         Action::Results { id, output } => {
-            return render(history::read(&*history::connection()?, id)?, output);
+            return render(
+                history::load(
+                    &*history::connection()?,
+                    id,
+                    matches!(output.format, Format::Original),
+                )?,
+                output,
+            );
         }
         Action::Exclude {
             id,

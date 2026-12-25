@@ -12,7 +12,14 @@ use tauri_plugin_dialog::DialogExt;
 async fn pick(app: tauri::AppHandle) -> Option<PathBuf> {
     app.dialog().file().blocking_pick_folder()?.into_path().ok()
 }
-fn desktop_result(run: engine::Run) -> Result<Value> {
+fn desktop_result(mut run: engine::Run) -> Result<Value> {
+    for report in &mut run.reports {
+        if !(report.status == my_project::outcome::StepStatus::Findings
+            && report.findings.is_empty())
+        {
+            report.original.clear();
+        }
+    }
     let mut value = serde_json::to_value(&run)?;
     value["pin_blocker"] = json!(history::pin_blocker(&run));
     Ok(value)
@@ -168,15 +175,27 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             }
         }
         "history" => history::list(&*history::connection()?),
+        "original" => {
+            let db = history::connection()?;
+            let id = data["id"].as_i64().unwrap_or_default();
+            let tool = data["tool"].as_str().unwrap_or_default();
+            let mut stmt=db.prepare("SELECT s.original FROM run_streams s JOIN runs r ON r.id=s.run WHERE s.run=?1 AND (?2='' OR json_extract(r.body, '$.reports['||s.step||'].tool')=?2) ORDER BY s.step")?;
+            let streams = stmt
+                .query_map(rusqlite::params![id, tool], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            anyhow::ensure!(!streams.is_empty(), "no matching streams");
+            Ok(json!(streams.join("\n")))
+        }
         "render" => {
             let id = serde_json::from_value(data["id"].clone())?;
-            let run = history::read(&*history::connection()?, id)?;
+            let run = history::load(&*history::connection()?, id, false)?;
             let options = serde_json::from_value(data["options"].clone())?;
             Ok(json!(my_project::output::render(&run, options)?))
         }
-        "results" => desktop_result(history::read(
+        "results" => desktop_result(history::load(
             &*history::connection()?,
             data.as_i64().unwrap_or_default(),
+            false,
         )?),
         "pin" => {
             history::pin(&*history::connection()?, data.as_i64().unwrap_or_default())?;
@@ -320,6 +339,9 @@ mod tests {
         assert_eq!(dispatch("history", Value::Null).unwrap(), json!([]));
         let result = dispatch("check", req).unwrap();
         let id = result["id"].clone();
+        assert_eq!(result["reports"][0]["original"], "");
+        let original = dispatch("original", json!({"id":id,"tool":"ruff"})).unwrap();
+        assert!(original.as_str().unwrap().contains("F821"));
         let preview = dispatch("render", json!({"id":id,"options":{"format":"json"}})).unwrap();
         let output: Value = serde_json::from_str(preview["stdout"].as_str().unwrap()).unwrap();
         assert_eq!(output["status"], 1);

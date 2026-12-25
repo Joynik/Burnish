@@ -5,7 +5,7 @@ use crate::{
     store,
 };
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
 /// Keep the location stable until SQLite has closed, including commits and rollbacks.
@@ -54,9 +54,10 @@ pub fn list(db: &Connection) -> Result<Value> {
     ))
 }
 pub fn read(db: &Connection, id: i64) -> Result<Run> {
-    let text: String = db.query_row("SELECT body FROM runs WHERE id=?1", [id], |r| r.get(0))?;
-    let mut run: Run = serde_json::from_str(&text)?;
-    run.id = id;
+    load(db, id, true)
+}
+pub fn load(db: &Connection, id: i64, original: bool) -> Result<Run> {
+    let mut run = crate::run_store::read(db, id, original)?;
     crate::exclusions::apply(db, &mut run, false)?;
     Ok(run)
 }
@@ -116,24 +117,19 @@ pub fn record_with(
         run.warning
             .push_str(" Comparison unavailable for external project settings.");
     } else if complete(run) {
-        let mut stmt = tx.prepare(
-            "SELECT id,body,pinned FROM runs WHERE project=?1 ORDER BY pinned DESC,id DESC",
-        )?;
-        let mut rows = stmt.query([&run.project])?;
-        let key = coverage(run)?;
-        let mut other_pin = false;
-        let mut matched_pin = false;
-        while let Some(r) = rows.next()? {
-            let mut prev: Run = serde_json::from_str(&r.get::<_, String>(1)?)?;
-            if pin_blocker(&prev).is_none() && coverage(&prev)? == key {
-                matched_pin = r.get(2)?;
-                prev.id = r.get(0)?;
-                crate::fingerprint::compare(run, prev);
-                break;
-            }
-            other_pin |= r.get::<_, bool>(2)?;
+        let key = coverage(run)?.to_string();
+        let found=tx.query_row("SELECT id,pinned FROM runs WHERE project=? AND coverage=? ORDER BY pinned DESC,id DESC LIMIT 1",params![run.project,key],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,bool>(1)?))).optional()?;
+        if let Some((id, _)) = found {
+            let prev = crate::run_store::read(&tx, id, false)?;
+            crate::fingerprint::compare(run, prev);
         }
-        if other_pin && !matched_pin {
+        if !matches!(found, Some((_, true)))
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE project=? AND pinned=1)",
+                [&run.project],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
             run.warning.push_str(" Pinned run has different coverage")
         }
     } else {
@@ -142,9 +138,10 @@ pub fn record_with(
     run.warning = run.warning.trim().to_string();
     tx.execute(
         "INSERT INTO runs(project,body) VALUES(?1,?2)",
-        params![run.project, serde_json::to_string(&run)?],
+        params![run.project, "{}"],
     )?;
     run.id = tx.last_insert_rowid();
+    crate::run_store::write(&tx, run)?;
     if complete(run) {
         comparison.save(&tx, run)?;
     }
@@ -152,7 +149,7 @@ pub fn record_with(
         "DELETE FROM runs WHERE pinned=0 AND id NOT IN (SELECT run FROM snapshots WHERE expires>unixepoch()) AND id<>?1 AND created<unixepoch()-?2*86400",
         params![run.id, s.history_days],
     )?;
-    tx.execute("DELETE FROM runs WHERE id<>?1 AND id IN (SELECT id FROM (SELECT id,sum(length(CAST(body AS BLOB))) OVER (ORDER BY id DESC) AS bytes FROM runs WHERE pinned=0 AND id NOT IN (SELECT run FROM snapshots WHERE expires>unixepoch())) WHERE bytes>?2*1048576)",params![run.id,s.history_mb])?;
+    tx.execute("DELETE FROM runs WHERE id<>?1 AND id IN (SELECT id FROM (SELECT id,sum(bytes) OVER (ORDER BY id DESC) AS bytes FROM runs WHERE pinned=0 AND id NOT IN (SELECT run FROM snapshots WHERE expires>unixepoch())) WHERE bytes>?2*1048576)",params![run.id,s.history_mb])?;
     crate::exclusions::apply(&tx, run, true)?;
     tx.commit()?;
     Ok(())
@@ -163,23 +160,10 @@ pub fn pin(db: &Connection, id: i64) -> Result<()> {
     if let Some(reason) = pin_blocker(&run) {
         anyhow::bail!("cannot pin baseline: {reason}");
     }
-    let key = coverage(&run)?;
-    {
-        let mut stmt =
-            tx.prepare("SELECT id,body FROM runs WHERE project=?1 AND pinned=1 AND id<>?2")?;
-        let mut rows = stmt.query(params![run.project, id])?;
-        let mut replaced = vec![];
-        while let Some(row) = rows.next()? {
-            let old: Run = serde_json::from_str(&row.get::<_, String>(1)?)?;
-            if coverage(&old)? == key {
-                replaced.push(row.get::<_, i64>(0)?);
-            }
-        }
-        drop(rows);
-        for old in replaced {
-            tx.execute("UPDATE runs SET pinned=0 WHERE id=?1", [old])?;
-        }
-    }
+    tx.execute(
+        "UPDATE runs SET pinned=0 WHERE project=? AND coverage=? AND pinned=1",
+        params![run.project, coverage(&run)?.to_string()],
+    )?;
     tx.execute("UPDATE runs SET pinned=1 WHERE id=?1", [id])?;
     tx.commit()?;
     Ok(())

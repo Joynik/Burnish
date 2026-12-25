@@ -4,6 +4,11 @@
 
 ### Added
 
+- Use the flame and check icon in the desktop header and Dock.
+- Check Git changes and staged snapshots, compare named runs, bound CLI output by bytes and inspect
+  capabilities and localized rule descriptions offline.
+- Report catalog coverage, distinguish ambiguous findings, review exclusion activity and show tool
+  timing. Migrate history to indexed summaries with separate output streams.
 - Give Burnish a new app icon. Show tool discovery results, explain storage paths and group catalog
   rules by topic. Highlight the current preset and Skill installation scope.
 - Select multiple languages per check and restrict Bun to TypeScript or JavaScript files.

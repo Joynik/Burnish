@@ -30,6 +30,7 @@ pub mod snapshots;
 pub mod store;
 pub mod sync;
 
+mod run_store;
 mod runner;
 pub mod signed;
 mod workspace;

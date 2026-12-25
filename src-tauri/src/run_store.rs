@@ -1,0 +1,205 @@
+//! Store bounded diagnostic pages separately from raw output. All writes share the run transaction.
+use crate::{engine::Run, history};
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, params};
+use serde_json::json;
+
+const PAGE: usize = 100;
+
+pub fn migrate(db: &Connection) -> Result<()> {
+    db.execute_batch("ALTER TABLE runs ADD COLUMN coverage TEXT;
+        ALTER TABLE runs ADD COLUMN bytes INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX compatible_run ON runs(project,coverage,pinned DESC,id DESC);
+        CREATE TABLE run_pages(run INTEGER NOT NULL,step INTEGER NOT NULL,page INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,step,page));
+        CREATE TABLE run_streams(run INTEGER NOT NULL,step INTEGER NOT NULL,original TEXT NOT NULL,PRIMARY KEY(run,step));
+        CREATE TABLE run_plans(run INTEGER PRIMARY KEY,body TEXT NOT NULL);
+        CREATE TRIGGER clear_parts AFTER DELETE ON runs BEGIN
+            DELETE FROM run_pages WHERE run=OLD.id;
+            DELETE FROM run_streams WHERE run=OLD.id;
+            DELETE FROM run_plans WHERE run=OLD.id;
+        END;")?;
+    let mut last = 0;
+    loop {
+        let mut stmt = db.prepare("SELECT id,body FROM runs WHERE id>? ORDER BY id LIMIT 1")?;
+        let mut rows = stmt.query([last])?;
+        let Some(row) = rows.next()? else { break };
+        last = row.get(0)?;
+        let mut run: Run = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        run.id = last;
+        drop(rows);
+        write(db, &run)?;
+    }
+    db.execute_batch("PRAGMA user_version=3;")?;
+    Ok(())
+}
+
+pub fn write(db: &Connection, run: &Run) -> Result<()> {
+    let plan = serde_json::to_string(&run.plan)?;
+    let mut bytes = plan.len();
+    db.execute("INSERT INTO run_plans VALUES(?,?)", params![run.id, plan])?;
+    let mut pages = db.prepare("INSERT INTO run_pages VALUES(?,?,?,?)")?;
+    let mut save = |step: i64, rows: &[crate::diagnostics::Finding]| -> Result<()> {
+        for (page, chunk) in rows.chunks(PAGE).enumerate() {
+            let content = serde_json::to_string(chunk)?;
+            bytes += content.len();
+            pages.execute(params![run.id, step, page as i64, content])?;
+        }
+        Ok(())
+    };
+    save(-1, &run.resolved)?;
+    let mut reports = vec![];
+    for (index, r) in run.reports.iter().enumerate() {
+        save(index as i64, &r.findings)?;
+        db.execute(
+            "INSERT INTO run_streams VALUES(?,?,?)",
+            params![run.id, index as i64, r.original],
+        )?;
+        reports.push(json!({"tool":r.tool,"status":r.status,"stderr":r.stderr,"original":"","findings":[],"count":r.findings.len()}));
+    }
+    bytes += run.reports.iter().map(|r| r.original.len()).sum::<usize>();
+    let body=json!({"id":run.id,"project":run.project,"targets":run.targets,"timings":run.timings,
+        "git_scope":run.git_scope,"warning":run.warning,"compared_to":run.compared_to,"resolved_count":run.resolved.len(),
+        "plan":[],"reports":reports}).to_string();
+    let coverage = if history::pin_blocker(run).is_none() {
+        Some(history::coverage(run)?.to_string())
+    } else {
+        None
+    };
+    db.execute(
+        "UPDATE runs SET body=?,coverage=?,bytes=? WHERE id=?",
+        params![body, coverage, (bytes + body.len()) as i64, run.id],
+    )?;
+    Ok(())
+}
+
+pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
+    let (body,plan):(String,String)=db.query_row("SELECT runs.body,run_plans.body FROM runs JOIN run_plans ON run_plans.run=runs.id WHERE runs.id=?",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let summary: serde_json::Value = serde_json::from_str(&body)?;
+    let mut run: Run = serde_json::from_str(&body)?;
+    run.plan = serde_json::from_str(&plan)?;
+    let mut stmt = db.prepare("SELECT step,body FROM run_pages WHERE run=? ORDER BY step,page")?;
+    let mut pages = stmt.query([id])?;
+    while let Some(page) = pages.next()? {
+        let step: i64 = page.get(0)?;
+        let findings: Vec<crate::diagnostics::Finding> =
+            serde_json::from_str(&page.get::<_, String>(1)?)?;
+        if step == -1 {
+            run.resolved.extend(findings);
+        } else {
+            ensure!(
+                (step as usize) < run.reports.len(),
+                "invalid diagnostic page"
+            );
+            run.reports[step as usize].findings.extend(findings);
+        }
+    }
+    ensure!(
+        summary["resolved_count"] == run.resolved.len(),
+        "missing resolved diagnostics"
+    );
+    for (step, report) in run.reports.iter_mut().enumerate() {
+        ensure!(
+            summary["reports"][step]["count"] == report.findings.len(),
+            "missing diagnostic page"
+        );
+        if original
+            || (report.findings.is_empty() && report.status == crate::outcome::StepStatus::Findings)
+        {
+            report.original = db.query_row(
+                "SELECT original FROM run_streams WHERE run=? AND step=?",
+                params![id, step as i64],
+                |r| r.get(0),
+            )?;
+        }
+    }
+    Ok(run)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn old_database() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE runs(id INTEGER PRIMARY KEY,project TEXT,body TEXT,pinned INTEGER DEFAULT 0);PRAGMA user_version=2;").unwrap();
+        db
+    }
+    fn legacy(n: usize) -> String {
+        let row = json!({"tool":"ruff","file":"lib.py","code":"F401","line":1,"column":2,"severity":"warning","message":"unused"});
+        json!({"id":0,"project":"/project","plan":[{"tool":"ruff","executable":"ruff","source":"global","profile":"a","profile_source":"global","preset":"a","settings":{},"directory":"/project"}],
+            "reports":[{"tool":"ruff","status":"findings","original":"original\n".repeat(n),"stderr":"","findings":vec![row;n]}]}).to_string()
+    }
+
+    #[test]
+    fn migration_is_atomic_if_a_later_record_is_unreadable() {
+        let db = old_database();
+        let old = legacy(1);
+        db.execute("INSERT INTO runs(body) VALUES(?),('corrupt')", [&old])
+            .unwrap();
+        {
+            let tx = db.unchecked_transaction().unwrap();
+            assert!(migrate(&tx).is_err());
+        }
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            db.query_row("SELECT body FROM runs WHERE id=1", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            old
+        );
+        assert!(db.prepare("SELECT * FROM run_pages").is_err());
+    }
+
+    #[test]
+    fn large_legacy_run_preserves_pages_pin_and_original() {
+        let db = old_database();
+        let body = legacy(20_000);
+        db.execute(
+            "INSERT INTO runs(project,body,pinned) VALUES('/project',?,1)",
+            [&body],
+        )
+        .unwrap();
+        let start = Instant::now();
+        let tx = db.unchecked_transaction().unwrap();
+        migrate(&tx).unwrap();
+        tx.commit().unwrap();
+        let migrated = start.elapsed();
+        let start = Instant::now();
+        let light = read(&db, 1, false).unwrap();
+        let loaded = start.elapsed();
+        assert_eq!(light.reports[0].findings.len(), 20_000);
+        assert!(light.reports[0].original.is_empty());
+        assert_eq!(
+            read(&db, 1, true).unwrap().reports[0].original,
+            "original\n".repeat(20_000)
+        );
+        let count: i64 = db
+            .query_row("SELECT count(*) FROM run_pages", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 200);
+        let summary: i64 = db
+            .query_row("SELECT length(body) FROM runs WHERE pinned=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(summary < 1024);
+        eprintln!(
+            "20000 findings: legacy {} bytes, summary {summary} bytes, migration {migrated:?}, structured read {loaded:?}",
+            body.len()
+        );
+        db.execute("DELETE FROM runs", []).unwrap();
+        for table in ["run_pages", "run_plans", "run_streams"] {
+            assert_eq!(
+                db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+        }
+    }
+}

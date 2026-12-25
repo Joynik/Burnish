@@ -32,7 +32,8 @@ export function Results({
         [split, layout] = useState(0),
         [tool, select] = useState(""),
         [severity, filter] = useState(""),
-        [q, search] = useState(""),
+        [input, search] = useState(""),
+        [q, query] = useState(""),
         [index, open] = useState(0);
     const [humanMode, display] = useState(0),
         [sort, order] = useState(0),
@@ -52,6 +53,10 @@ export function Results({
                 expires: number | null;
             }[]
         >([]);
+    React.useEffect(() => {
+        const handle = window.setTimeout(() => query(input), input ? 180 : 0);
+        return () => window.clearTimeout(handle);
+    }, [input]);
     const mode = tab === 0 ? humanMode : 0;
     const modes = React.useMemo(
         () => [
@@ -77,49 +82,56 @@ export function Results({
         ],
         [t],
     );
-    const visible = filterRows(
-        mode === 3
-            ? {
-                  ...run,
-                  reports: [
-                      {
-                          tool: "",
-                          status: "",
-                          stderr: "",
-                          original: "",
-                          findings: run.resolved ?? [],
-                      },
-                  ],
-              }
-            : run,
-        "",
-        "",
-        q,
-    ).filter((r) =>
-        mode === 4
-            ? r.excluded
-            : !r.excluded &&
-              (mode === 1
-                  ? r.change === "new"
-                  : mode === 2
-                    ? r.change === "existing"
-                    : mode === 5
-                      ? r.change === "ambiguous"
-                      : true),
+    const visible = React.useMemo(
+        () =>
+            filterRows(
+                mode === 3
+                    ? {
+                          ...run,
+                          reports: [
+                              {
+                                  tool: "",
+                                  status: "",
+                                  stderr: "",
+                                  original: "",
+                                  findings: run.resolved ?? [],
+                              },
+                          ],
+                      }
+                    : run,
+                "",
+                "",
+                q,
+            ).filter((r) =>
+                mode === 4
+                    ? r.excluded
+                    : !r.excluded &&
+                      (mode === 1
+                          ? r.change === "new"
+                          : mode === 2
+                            ? r.change === "existing"
+                            : mode === 5
+                              ? r.change === "ambiguous"
+                              : true),
+            ),
+        [run, mode, q],
     );
     const raw =
         mode === 0 ? run.reports.filter((r) => unstructured(r) && (!tool || tool === r.tool)) : [];
-    const byTool = visible.filter((r) => !tool || r.tool === tool);
-    const rows = byTool.filter((r) => !severity || r.severity === severity);
-    if (sort) {
-        const field = (["tool", "file", "code", "severity", "tool", "change"] as const)[sort];
-        const ranks: Record<string, number> = { error: 0, warning: 1, info: 2 };
-        rows.sort((a, b) =>
-            field === "severity"
-                ? (ranks[a.severity] ?? 3) - (ranks[b.severity] ?? 3)
-                : (a[field] ?? "").localeCompare(b[field] ?? ""),
-        );
-    }
+    const { byTool, rows } = React.useMemo(() => {
+        const selectedTool = visible.filter((r) => !tool || r.tool === tool);
+        const sorted = selectedTool.filter((r) => !severity || r.severity === severity);
+        if (sort) {
+            const field = (["tool", "file", "code", "severity", "tool", "change"] as const)[sort];
+            const ranks: Record<string, number> = { error: 0, warning: 1, info: 2 };
+            sorted.sort((a, b) =>
+                field === "severity"
+                    ? (ranks[a.severity] ?? 3) - (ranks[b.severity] ?? 3)
+                    : (a[field] ?? "").localeCompare(b[field] ?? ""),
+            );
+        }
+        return { byTool: selectedTool, rows: sorted };
+    }, [visible, tool, severity, sort]);
     const last = Math.max(0, Math.ceil(rows.length / 100) - 1);
     const current = Math.min(page, last);
     const items = rows.slice(current * 100, (current + 1) * 100);
@@ -397,7 +409,7 @@ export function Results({
                         <Search />
                         <Input
                             aria-label={t("Search results", "Поиск по результатам")}
-                            value={q}
+                            value={input}
                             onChange={searchText}
                             placeholder={t("Search results", "Поиск по результатам")}
                         />
@@ -433,16 +445,7 @@ export function Results({
                 </div>
             )}
             {tab === 1 ? (
-                <pre>
-                    {run.reports
-                        .filter((r) => !tool || tool === r.tool)
-                        .map((r) =>
-                            [r.original, unstructured(r) ? r.stderr : ""]
-                                .filter(Boolean)
-                                .join("\n"),
-                        )
-                        .join("\n")}
-                </pre>
+                <Original key={JSON.stringify([run.id, tool])} id={run.id} tool={tool} t={t} />
             ) : tab === 2 || tab === 3 ? (
                 <AgentPreview
                     key={JSON.stringify([run.id, tab, tool, severity, q])}
@@ -500,4 +503,23 @@ export function Results({
             )}
         </>
     );
+}
+
+function Original({ id, tool, t }: { id: number; tool: string; t: Translate }) {
+    const [output, set] = useState<string>();
+    React.useEffect(() => {
+        let active = true;
+        const finish = (text: string) => {
+            if (active) {
+                set(text);
+            }
+        };
+        api<string>("original", { id, tool })
+            .then(finish)
+            .catch((e: unknown) => finish(String(e)));
+        return () => {
+            active = false;
+        };
+    }, [id, tool]);
+    return <pre>{output ?? t("Loading results…", "Загрузка результатов…")}</pre>;
 }

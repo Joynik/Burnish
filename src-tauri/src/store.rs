@@ -41,12 +41,12 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
         Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?
     };
     let version: u32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    ensure!(version <= 2, "unsupported history database");
-    if version < 2 {
+    ensure!(version <= 3, "unsupported history database");
+    if version < 3 {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // A concurrent client may have finished migration while we waited.
         let current: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        ensure!(current <= 2, "unsupported history database");
+        ensure!(current <= 3, "unsupported history database");
         if current < 2 {
             tx.execute_batch(" CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, created INTEGER DEFAULT(unixepoch()), pinned INTEGER DEFAULT 0, body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS by_project ON runs(project,id);
@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS exclusions(id INTEGER PRIMARY KEY,project TEXT,tool T
  ALTER TABLE exclusions ADD COLUMN expires INTEGER;
  ALTER TABLE exclusions ADD COLUMN coverage TEXT;
  PRAGMA user_version=2;")?;
+        }
+        if current < 3 {
+            crate::run_store::migrate(&tx)?;
         }
         tx.commit()?;
     }
