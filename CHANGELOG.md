@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-25
+
 ### Added
 
 - Review changed files against Git with `--review`, enforce quality gates, and inspect numbered
@@ -13,11 +15,10 @@
 
 ### Changed
 
-- Generate desktop contracts and tool names from Rust. Share filters and page desktop results.
-- Index severity counts per diagnostic page for bounded output and read individual findings
-  directly.
-- Load large tool streams on demand, reuse the cancellation reader, and refresh cache inventory
-  incrementally. History upgrades atomically to schema 4.
+- Use the same filters in the desktop and CLI. Load large results one page at a time.
+- Open individual findings and severity-sorted pages faster. Load full tool output on demand.
+- Upgrade local history to schema 4 on first use. Back up history before upgrading if you plan to
+  return to 0.1.0. Older versions cannot open the upgraded database.
 
 ### Fixed
 
