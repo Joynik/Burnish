@@ -134,6 +134,9 @@ fn run_step(
         let tool: crate::custom::Tool = serde_json::from_value(value.clone())?;
         return tool.run(step, project, work.path(), targets, settings);
     }
+    if matches!(step.tool.as_str(), "cargo" | "clippy" | "ty") {
+        return crate::native::run(step, work.path(), project, targets);
+    }
     ensure!(step.tool == "ruff", "unsupported tool");
     let p = &step.settings;
     let mut args = vec!["check".to_string(), "--output-format=json".into()];

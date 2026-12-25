@@ -85,6 +85,19 @@ fn run_with(
         .env("CARGO_TARGET_DIR", cache.join("target"))
         .env("CARGO_NET_OFFLINE", "true")
         .stdin(std::process::Stdio::null());
+    if let Some(bin) = executable
+        .parent()
+        .filter(|p| p.join("rustc").is_file() && p.join("cargo").is_file())
+    {
+        command
+            .env(
+                "PATH",
+                std::env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")])
+                    .map_err(io::Error::other)?,
+            )
+            .env("RUSTC", bin.join("rustc"))
+            .env("CARGO", bin.join("cargo"));
+    }
     supervise(command, seconds)
 }
 

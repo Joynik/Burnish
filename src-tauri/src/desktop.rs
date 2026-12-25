@@ -34,6 +34,12 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     let settings = Settings::load(&root)?;
     match op {
+        "catalog" => my_project::packs::read(&root, data.as_str().unwrap_or_default()),
+        "update_catalog" => my_project::packs::install(
+            &root,
+            data["tool"].as_str().unwrap_or_default(),
+            data["text"].as_str(),
+        ),
         "parse" => {
             let parser: my_project::parser::Parser =
                 serde_json::from_value(data["parser"].clone())?;

@@ -9,3 +9,4 @@
 - Choose projects, run checks and inspect history in a bilingual Tauri desktop with two result
   layouts.
 - Build ordered profiles and test JSON, JSON Lines, regex and SARIF mappings against samples.
+- Check Python and Rust projects with ty, Cargo and Clippy. Browse local rule catalogs.

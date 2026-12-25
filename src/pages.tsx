@@ -1,6 +1,7 @@
 import * as React from "react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { Catalog } from "./catalog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
@@ -60,9 +61,11 @@ export function Tools({ s, t, save }: Props) {
     const enablePreview = useEvent((preview: boolean) => {
         return change({ preview });
     });
-    const changePath = useEvent((e: React.ChangeEvent<HTMLInputElement>) => {
-        return save({ paths: { ...s.paths, ruff: e.target.value } });
-    });
+    function changePath(tool: string) {
+        return (e: React.FocusEvent<HTMLInputElement>) =>
+            save({ paths: { ...s.paths, [tool]: e.target.value } });
+    }
+    const tool = name.split("-")[0];
     function assignProfile(k: string) {
         return (x: string) => {
             return save({ levels: { ...s.levels, [k]: x } });
@@ -82,14 +85,16 @@ export function Tools({ s, t, save }: Props) {
         <Panel items={toolPages}>
             {(j) => {
                 return j === 0 ? (
-                    <Row title="Ruff">
-                        <Input
-                            aria-label="Ruff"
-                            placeholder={t("Auto", "Автоматически")}
-                            value={s.paths.ruff ?? ""}
-                            onChange={changePath}
-                        />
-                    </Row>
+                    ["ruff", "ty", "cargo", "clippy"].map((k) => (
+                        <Row key={k} title={k}>
+                            <Input
+                                aria-label={k}
+                                placeholder={t("Auto", "Автоматически")}
+                                defaultValue={s.paths[k] ?? ""}
+                                onBlur={changePath(k)}
+                            />
+                        </Row>
+                    ))
                 ) : j === 1 ? (
                     <>
                         <Pick
@@ -118,6 +123,9 @@ export function Tools({ s, t, save }: Props) {
                                 </Row>
                             );
                         })}
+                        {["ruff", "ty", "clippy"].includes(tool) && (
+                            <Catalog key={name} {...{ tool, p, t, change }} />
+                        )}
                     </>
                 ) : j === 2 ? (
                     <Profiles {...{ s, t, save }} />

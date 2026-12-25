@@ -124,7 +124,11 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                     "discovery",
                 )
             };
-            let executable = engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path));
+            let executable = if source == "discovery" && matches!(tool, "cargo" | "clippy") {
+                crate::native::rust_bin(tool).unwrap_or_else(|| PathBuf::from(path))
+            } else {
+                engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path))
+            };
             out.push(Step {
                 tool: tool.to_owned(),
                 executable,

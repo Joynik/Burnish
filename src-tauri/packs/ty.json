@@ -1,0 +1,1156 @@
+{
+    "schema": 1,
+    "version": "1.0.0",
+    "tool": "ty",
+    "upstream": "ty 1.5.0",
+    "rules": [
+        {
+            "code": "abstract-and-final-method",
+            "group": "error",
+            "en": "detects methods that are both abstract and final",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#abstract-and-final-method"
+        },
+        {
+            "code": "abstract-class-instantiation",
+            "group": "error",
+            "en": "detects direct instantiation of abstract classes and protocols",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#abstract-class-instantiation"
+        },
+        {
+            "code": "abstract-method-call",
+            "group": "error",
+            "en": "detects calls to abstract methods with trivial bodies on class objects",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#abstract-method-call"
+        },
+        {
+            "code": "abstract-method-in-final-class",
+            "group": "error",
+            "en": "detects `@final` classes with unimplemented abstract methods",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#abstract-method-in-final-class"
+        },
+        {
+            "code": "ambiguous-protocol-member",
+            "group": "warn",
+            "en": "detects protocol classes with ambiguous interfaces",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#ambiguous-protocol-member"
+        },
+        {
+            "code": "assert-type-unspellable-subtype",
+            "group": "error",
+            "en": "detects failed type assertions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#assert-type-unspellable-subtype"
+        },
+        {
+            "code": "blanket-ignore-comment",
+            "group": "ignore",
+            "en": "detects blanket `ty: ignore` comments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#blanket-ignore-comment"
+        },
+        {
+            "code": "call-to-function-with-unknown-signature",
+            "group": "error",
+            "en": "detects calls to the top callable type",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#call-to-function-with-unknown-signature"
+        },
+        {
+            "code": "conflicting-declarations",
+            "group": "error",
+            "en": "detects conflicting declarations",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#conflicting-declarations"
+        },
+        {
+            "code": "conflicting-metaclass",
+            "group": "error",
+            "en": "detects conflicting metaclasses",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#conflicting-metaclass"
+        },
+        {
+            "code": "cyclic-class-definition",
+            "group": "error",
+            "en": "detects cyclic class definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#cyclic-class-definition"
+        },
+        {
+            "code": "cyclic-type-alias-definition",
+            "group": "error",
+            "en": "detects cyclic type alias definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#cyclic-type-alias-definition"
+        },
+        {
+            "code": "deprecated",
+            "group": "warn",
+            "en": "detects uses of deprecated items",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#deprecated"
+        },
+        {
+            "code": "disjoint-cast",
+            "group": "ignore",
+            "en": "detects `cast` calls between disjoint types",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#disjoint-cast"
+        },
+        {
+            "code": "disjoint-type-is-narrowing",
+            "group": "error",
+            "en": "detects incompatible `TypeIs` narrowings to disjoint types",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#disjoint-type-is-narrowing"
+        },
+        {
+            "code": "division-by-zero",
+            "group": "ignore",
+            "en": "detects division by zero",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#division-by-zero"
+        },
+        {
+            "code": "duplicate-base",
+            "group": "error",
+            "en": "detects class definitions with duplicate bases",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#duplicate-base"
+        },
+        {
+            "code": "duplicate-kw-only",
+            "group": "error",
+            "en": "detects dataclass definitions with more than one usage of `KW_ONLY`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#duplicate-kw-only"
+        },
+        {
+            "code": "dynamic-function-decorator-return",
+            "group": "ignore",
+            "en": "detects decorators that replace a function with a dynamic type such as `Any`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#dynamic-function-decorator-return"
+        },
+        {
+            "code": "escape-character-in-forward-annotation",
+            "group": "error",
+            "en": "detects forward type annotations with escape characters",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#escape-character-in-forward-annotation"
+        },
+        {
+            "code": "experimental-syntax",
+            "group": "warn",
+            "en": "detects experimental syntax",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#experimental-syntax"
+        },
+        {
+            "code": "final-on-non-method",
+            "group": "error",
+            "en": "detects `@final` applied to non-method functions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#final-on-non-method"
+        },
+        {
+            "code": "final-without-value",
+            "group": "error",
+            "en": "detects `Final` declarations without a value",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#final-without-value"
+        },
+        {
+            "code": "implicit-string-concatenation-in-annotation",
+            "group": "error",
+            "en": "detects type expressions written as multiple adjacent string literals",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#implicit-string-concatenation-in-annotation"
+        },
+        {
+            "code": "import-not-found",
+            "group": "error",
+            "en": "detects imports of unresolved modules",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#import-not-found"
+        },
+        {
+            "code": "incompatible-attribute-override",
+            "group": "error",
+            "en": "detects attribute overrides that violate inherited type or access requirements",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#incompatible-attribute-override"
+        },
+        {
+            "code": "incompatible-method-override",
+            "group": "error",
+            "en": "detects method definitions that violate the Liskov Substitution Principle",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#incompatible-method-override"
+        },
+        {
+            "code": "incompatible-mutable-override",
+            "group": "error",
+            "en": "detects overrides that narrow writable attribute types",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#incompatible-mutable-override"
+        },
+        {
+            "code": "incompatible-property-override",
+            "group": "error",
+            "en": "detects incompatible overrides involving properties",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#incompatible-property-override"
+        },
+        {
+            "code": "inconsistent-mro",
+            "group": "error",
+            "en": "detects class definitions with an inconsistent MRO",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#inconsistent-mro"
+        },
+        {
+            "code": "inconsistent-overload-decorator",
+            "group": "error",
+            "en": "detects inconsistent use of `@staticmethod` or `@classmethod` on overloaded methods",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#inconsistent-overload-decorator"
+        },
+        {
+            "code": "inconsistent-overload-implementation",
+            "group": "error",
+            "en": "detects implementations that are inconsistent with their overloads",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#inconsistent-overload-implementation"
+        },
+        {
+            "code": "index-out-of-bounds",
+            "group": "error",
+            "en": "detects index out of bounds errors",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#index-out-of-bounds"
+        },
+        {
+            "code": "ineffective-final",
+            "group": "warn",
+            "en": "detects calls to `final()` that type checkers cannot interpret",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#ineffective-final"
+        },
+        {
+            "code": "instance-layout-conflict",
+            "group": "error",
+            "en": "detects class definitions that raise `TypeError` due to instance layout conflict",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#instance-layout-conflict"
+        },
+        {
+            "code": "invalid-argument-type",
+            "group": "error",
+            "en": "detects call arguments whose type is not assignable to the corresponding typed parameter",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-argument-type"
+        },
+        {
+            "code": "invalid-assignment",
+            "group": "error",
+            "en": "detects invalid assignments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-assignment"
+        },
+        {
+            "code": "invalid-attribute-access",
+            "group": "error",
+            "en": "Invalid attribute access",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-attribute-access"
+        },
+        {
+            "code": "invalid-await",
+            "group": "error",
+            "en": "detects awaiting on types that don't support it",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-await"
+        },
+        {
+            "code": "invalid-base",
+            "group": "error",
+            "en": "detects class bases that will cause the class definition to raise an exception at runtime",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-base"
+        },
+        {
+            "code": "invalid-context-manager",
+            "group": "error",
+            "en": "detects expressions used in with statements that don't implement the context manager protocol",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-context-manager"
+        },
+        {
+            "code": "invalid-dataclass",
+            "group": "error",
+            "en": "detects invalid `@dataclass` applications",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-dataclass"
+        },
+        {
+            "code": "invalid-dataclass-field-order",
+            "group": "error",
+            "en": "detects dataclass definitions with required fields after fields with default values",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-dataclass-field-order"
+        },
+        {
+            "code": "invalid-dataclass-override",
+            "group": "error",
+            "en": "detects dataclasses with `frozen=True` that have a custom `__setattr__` or `__delattr__` implementation",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-dataclass-override"
+        },
+        {
+            "code": "invalid-dataclass-post-init",
+            "group": "error",
+            "en": "detects incompatible dataclass `__post_init__` signatures",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-dataclass-post-init"
+        },
+        {
+            "code": "invalid-declaration",
+            "group": "error",
+            "en": "detects invalid declarations",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-declaration"
+        },
+        {
+            "code": "invalid-enum-member-annotation",
+            "group": "warn",
+            "en": "detects type annotations on enum members",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-enum-member-annotation"
+        },
+        {
+            "code": "invalid-exception-caught",
+            "group": "error",
+            "en": "detects exception handlers that catch classes that do not inherit from `BaseException`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-exception-caught"
+        },
+        {
+            "code": "invalid-explicit-override",
+            "group": "error",
+            "en": "detects methods that are decorated with `@override` but do not override any method in a superclass",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-explicit-override"
+        },
+        {
+            "code": "invalid-explicit-return",
+            "group": "error",
+            "en": "detects return statements whose value is incompatible with the expected return type",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-explicit-return"
+        },
+        {
+            "code": "invalid-frozen-dataclass-subclass",
+            "group": "error",
+            "en": "detects dataclasses with invalid frozen/non-frozen subclassing",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-frozen-dataclass-subclass"
+        },
+        {
+            "code": "invalid-generator-return-type",
+            "group": "error",
+            "en": "detects generator functions with incompatible return annotations",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-generator-return-type"
+        },
+        {
+            "code": "invalid-generic-class",
+            "group": "error",
+            "en": "detects invalid generic classes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-generic-class"
+        },
+        {
+            "code": "invalid-generic-enum",
+            "group": "error",
+            "en": "detects generic enum classes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-generic-enum"
+        },
+        {
+            "code": "invalid-ignore-comment",
+            "group": "warn",
+            "en": "detects ignore comments that use invalid syntax",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-ignore-comment"
+        },
+        {
+            "code": "invalid-implicit-return",
+            "group": "error",
+            "en": "detects nonempty functions that can implicitly return an incompatible `None`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-implicit-return"
+        },
+        {
+            "code": "invalid-implicit-return-in-function-with-stub-body",
+            "group": "error",
+            "en": "detects functions with stub-like bodies whose return type excludes `None`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-implicit-return-in-function-with-stub-body"
+        },
+        {
+            "code": "invalid-init-type-variable",
+            "group": "error",
+            "en": "detects type variables from outer scopes in `__init__` receiver annotations",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-init-type-variable"
+        },
+        {
+            "code": "invalid-legacy-positional-parameter",
+            "group": "ignore",
+            "en": "detects incorrect usage of the legacy convention for specifying positional-only parameters",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-legacy-positional-parameter"
+        },
+        {
+            "code": "invalid-legacy-type-variable",
+            "group": "error",
+            "en": "detects invalid legacy type variables",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-legacy-type-variable"
+        },
+        {
+            "code": "invalid-match-pattern",
+            "group": "error",
+            "en": "detect invalid match patterns",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-match-pattern"
+        },
+        {
+            "code": "invalid-metaclass",
+            "group": "error",
+            "en": "detects invalid `metaclass=` arguments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-metaclass"
+        },
+        {
+            "code": "invalid-module-getattr-call",
+            "group": "error",
+            "en": "detects imports that fail while calling module-level `__getattr__`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-module-getattr-call"
+        },
+        {
+            "code": "invalid-named-tuple",
+            "group": "error",
+            "en": "detects invalid `NamedTuple` class definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-named-tuple"
+        },
+        {
+            "code": "invalid-named-tuple-override",
+            "group": "warn",
+            "en": "detects subclass members that override inherited `NamedTuple` fields",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-named-tuple-override"
+        },
+        {
+            "code": "invalid-newtype",
+            "group": "error",
+            "en": "detects invalid NewType definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-newtype"
+        },
+        {
+            "code": "invalid-parameter-default",
+            "group": "error",
+            "en": "detects default values that can't be assigned to the parameter's annotated type",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-parameter-default"
+        },
+        {
+            "code": "invalid-paramspec",
+            "group": "error",
+            "en": "detects invalid ParamSpec usage",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-paramspec"
+        },
+        {
+            "code": "invalid-protocol",
+            "group": "error",
+            "en": "detects invalid protocol class definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-protocol"
+        },
+        {
+            "code": "invalid-raise",
+            "group": "error",
+            "en": "detects `raise` statements that raise invalid exceptions or use invalid causes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-raise"
+        },
+        {
+            "code": "invalid-super-argument",
+            "group": "error",
+            "en": "detects invalid arguments for `super()`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-super-argument"
+        },
+        {
+            "code": "invalid-syntax-in-forward-annotation",
+            "group": "error",
+            "en": "detects invalid syntax in forward annotations",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-syntax-in-forward-annotation"
+        },
+        {
+            "code": "invalid-total-ordering",
+            "group": "error",
+            "en": "detects `@total_ordering` classes without an ordering method",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-total-ordering"
+        },
+        {
+            "code": "invalid-type-alias-type",
+            "group": "error",
+            "en": "detects invalid TypeAliasType definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-alias-type"
+        },
+        {
+            "code": "invalid-type-arguments",
+            "group": "error",
+            "en": "detects invalid type arguments in generic specialization",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-arguments"
+        },
+        {
+            "code": "invalid-type-checking-constant",
+            "group": "error",
+            "en": "detects invalid `TYPE_CHECKING` constant assignments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-checking-constant"
+        },
+        {
+            "code": "invalid-type-form",
+            "group": "error",
+            "en": "detects invalid type forms",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-form"
+        },
+        {
+            "code": "invalid-type-guard-definition",
+            "group": "error",
+            "en": "detects type guard functions without a positional parameter to narrow",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-guard-definition"
+        },
+        {
+            "code": "invalid-type-variable-bound",
+            "group": "error",
+            "en": "detects invalid type variable bounds",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-variable-bound"
+        },
+        {
+            "code": "invalid-type-variable-constraints",
+            "group": "error",
+            "en": "detects invalid type variable constraints",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-variable-constraints"
+        },
+        {
+            "code": "invalid-type-variable-default",
+            "group": "error",
+            "en": "detects invalid type variable defaults",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-type-variable-default"
+        },
+        {
+            "code": "invalid-typed-dict-field",
+            "group": "error",
+            "en": "detects invalid `TypedDict` field declarations",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-typed-dict-field"
+        },
+        {
+            "code": "invalid-typed-dict-header",
+            "group": "error",
+            "en": "detects invalid statements in `TypedDict` class headers",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-typed-dict-header"
+        },
+        {
+            "code": "invalid-typed-dict-key",
+            "group": "error",
+            "en": "detects invalid keys when accessing TypedDict items",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-typed-dict-key"
+        },
+        {
+            "code": "invalid-typed-dict-statement",
+            "group": "error",
+            "en": "detects invalid statements in `TypedDict` class bodies",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-typed-dict-statement"
+        },
+        {
+            "code": "invalid-yield",
+            "group": "error",
+            "en": "detects yield expressions where the \"yield\" or \"send\" type is incompatible with the annotated return type",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#invalid-yield"
+        },
+        {
+            "code": "isinstance-against-protocol",
+            "group": "error",
+            "en": "reports invalid runtime checks against protocol classes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#isinstance-against-protocol"
+        },
+        {
+            "code": "isinstance-against-typed-dict",
+            "group": "error",
+            "en": "reports runtime checks against `TypedDict` classes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#isinstance-against-typed-dict"
+        },
+        {
+            "code": "lost-keyword-for-regular-parameter",
+            "group": "error",
+            "en": "detects method overrides that drop a positional parameter's keyword name",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#lost-keyword-for-regular-parameter"
+        },
+        {
+            "code": "mismatched-enum-name",
+            "group": "ignore",
+            "en": "detects mismatched names in enum classes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-enum-name"
+        },
+        {
+            "code": "mismatched-namedtuple-name",
+            "group": "ignore",
+            "en": "detects mismatched names in named tuples",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-namedtuple-name"
+        },
+        {
+            "code": "mismatched-newtype-name",
+            "group": "warn",
+            "en": "detects mismatched names in `NewType` definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-newtype-name"
+        },
+        {
+            "code": "mismatched-paramspec-name",
+            "group": "warn",
+            "en": "detects mismatched names in `ParamSpec` definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-paramspec-name"
+        },
+        {
+            "code": "mismatched-sentinel-name",
+            "group": "ignore",
+            "en": "detects sentinel definitions whose declared name does not match the assigned variable",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-sentinel-name"
+        },
+        {
+            "code": "mismatched-type-alias-name",
+            "group": "warn",
+            "en": "detects mismatched names in `TypeAliasType` definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-type-alias-name"
+        },
+        {
+            "code": "mismatched-typeddict-name",
+            "group": "warn",
+            "en": "detects mismatched names in typed dictionaries",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-typeddict-name"
+        },
+        {
+            "code": "mismatched-typevar-name",
+            "group": "warn",
+            "en": "detects mismatched names in `TypeVar` definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-typevar-name"
+        },
+        {
+            "code": "mismatched-typevartuple-name",
+            "group": "warn",
+            "en": "detects mismatched names in `TypeVarTuple` definitions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#mismatched-typevartuple-name"
+        },
+        {
+            "code": "misplaced-overload-decorator",
+            "group": "error",
+            "en": "detects misplaced `@final` or `@override` decorators on overloaded methods",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#misplaced-overload-decorator"
+        },
+        {
+            "code": "missing-argument",
+            "group": "error",
+            "en": "detects missing required arguments in a call",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-argument"
+        },
+        {
+            "code": "missing-attribute",
+            "group": "error",
+            "en": "detects references to missing attributes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-attribute"
+        },
+        {
+            "code": "missing-direct-dependency",
+            "group": "ignore",
+            "en": "detects imports of dependencies that are not declared directly",
+            "preview": true,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-direct-dependency"
+        },
+        {
+            "code": "missing-module-member",
+            "group": "error",
+            "en": "detects imports of missing names from resolved modules",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-module-member"
+        },
+        {
+            "code": "missing-overload-implementation",
+            "group": "error",
+            "en": "detects overloaded functions missing a required implementation",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-overload-implementation"
+        },
+        {
+            "code": "missing-override-decorator",
+            "group": "ignore",
+            "en": "detects methods that override a superclass member without an `@override` annotation",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-override-decorator"
+        },
+        {
+            "code": "missing-slot",
+            "group": "error",
+            "en": "detects assignments to declared attributes without instance storage",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-slot"
+        },
+        {
+            "code": "missing-type-argument",
+            "group": "ignore",
+            "en": "detects cases where omitting a type argument causes ty to implicitly specialize a generic type with `Unknown`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-type-argument"
+        },
+        {
+            "code": "missing-typed-dict-key",
+            "group": "error",
+            "en": "detects missing required keys when constructing `TypedDict` instances",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-typed-dict-key"
+        },
+        {
+            "code": "missing-union-attribute",
+            "group": "error",
+            "en": "detects attribute accesses where some union members lack the attribute",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#missing-union-attribute"
+        },
+        {
+            "code": "no-matching-overload",
+            "group": "error",
+            "en": "detects calls that do not match any overload",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#no-matching-overload"
+        },
+        {
+            "code": "non-callable-init-subclass",
+            "group": "error",
+            "en": "detects class definitions that will fail due to non-callable `__init_subclass__`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#non-callable-init-subclass"
+        },
+        {
+            "code": "non-exhaustive-match",
+            "group": "ignore",
+            "en": "detects match statements that do not cover all possible values",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#non-exhaustive-match"
+        },
+        {
+            "code": "non-literal-typed-dict-key",
+            "group": "error",
+            "en": "detects non-literal string keys in TypedDict subscripts",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#non-literal-typed-dict-key"
+        },
+        {
+            "code": "not-callable",
+            "group": "error",
+            "en": "detects calls to non-callable objects",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#not-callable"
+        },
+        {
+            "code": "not-iterable",
+            "group": "error",
+            "en": "detects iteration over an object that is not iterable",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#not-iterable"
+        },
+        {
+            "code": "not-subscriptable",
+            "group": "error",
+            "en": "detects subscripting objects that do not support subscripting",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#not-subscriptable"
+        },
+        {
+            "code": "override-of-final-method",
+            "group": "error",
+            "en": "detects overrides of final methods",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#override-of-final-method"
+        },
+        {
+            "code": "override-of-final-variable",
+            "group": "error",
+            "en": "detects overrides of Final class variables",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#override-of-final-variable"
+        },
+        {
+            "code": "parameter-already-assigned",
+            "group": "error",
+            "en": "detects multiple arguments for the same parameter",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#parameter-already-assigned"
+        },
+        {
+            "code": "positional-only-parameter-as-kwarg",
+            "group": "error",
+            "en": "detects positional-only parameters passed as keyword arguments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#positional-only-parameter-as-kwarg"
+        },
+        {
+            "code": "possibly-missing-attribute",
+            "group": "ignore",
+            "en": "detects references to possibly missing attributes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#possibly-missing-attribute"
+        },
+        {
+            "code": "possibly-missing-implicit-call",
+            "group": "warn",
+            "en": "detects implicit calls to possibly missing methods",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#possibly-missing-implicit-call"
+        },
+        {
+            "code": "possibly-missing-import",
+            "group": "ignore",
+            "en": "detects possibly missing imports",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#possibly-missing-import"
+        },
+        {
+            "code": "possibly-missing-submodule",
+            "group": "warn",
+            "en": "detects accesses of submodules that may not be available as attributes on their parent module",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#possibly-missing-submodule"
+        },
+        {
+            "code": "possibly-unresolved-reference",
+            "group": "ignore",
+            "en": "detects references to possibly undefined names",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#possibly-unresolved-reference"
+        },
+        {
+            "code": "pydantic-discarded-extra-argument",
+            "group": "warn",
+            "en": "detects extra constructor arguments that Pydantic silently discards",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#pydantic-discarded-extra-argument"
+        },
+        {
+            "code": "raw-string-type-annotation",
+            "group": "error",
+            "en": "detects raw strings in type annotation positions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#raw-string-type-annotation"
+        },
+        {
+            "code": "redundant-cast",
+            "group": "warn",
+            "en": "detects redundant `cast` calls",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#redundant-cast"
+        },
+        {
+            "code": "redundant-condition",
+            "group": "warn",
+            "en": "detects conditions that are always truthy or always falsey",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#redundant-condition"
+        },
+        {
+            "code": "redundant-condition-strict",
+            "group": "ignore",
+            "en": "detects conditions that are always truthy or always falsey (strict)",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#redundant-condition-strict"
+        },
+        {
+            "code": "redundant-final-classvar",
+            "group": "warn",
+            "en": "detects redundant combinations of `ClassVar` and `Final`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#redundant-final-classvar"
+        },
+        {
+            "code": "renamed-rule-in-ignore-comment",
+            "group": "warn",
+            "en": "detects ignore comments that use a rule's old name",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#renamed-rule-in-ignore-comment"
+        },
+        {
+            "code": "shadowed-type-variable",
+            "group": "error",
+            "en": "detects type variables that shadow type variables from outer scopes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#shadowed-type-variable"
+        },
+        {
+            "code": "single-overload",
+            "group": "warn",
+            "en": "detects functions with only one overload declaration",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#single-overload"
+        },
+        {
+            "code": "static-assert-error",
+            "group": "error",
+            "en": "Failed static assertion",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#static-assert-error"
+        },
+        {
+            "code": "subclass-of-dataclass-with-order",
+            "group": "warn",
+            "en": "detects subclasses of dataclasses with `order=True`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#subclass-of-dataclass-with-order"
+        },
+        {
+            "code": "subclass-of-final-class",
+            "group": "error",
+            "en": "detects subclasses of final classes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#subclass-of-final-class"
+        },
+        {
+            "code": "super-call-in-named-tuple-method",
+            "group": "error",
+            "en": "detects `super()` calls in methods of `NamedTuple` classes",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#super-call-in-named-tuple-method"
+        },
+        {
+            "code": "suspicious-type-is-narrowing",
+            "group": "warn",
+            "en": "detects incompatible `TypeIs` narrowings to overlapping types",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#suspicious-type-is-narrowing"
+        },
+        {
+            "code": "too-many-positional-arguments",
+            "group": "error",
+            "en": "detects calls passing too many positional arguments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#too-many-positional-arguments"
+        },
+        {
+            "code": "truthiness-test-of-callable",
+            "group": "warn",
+            "en": "detects truthiness tests of `Callable`-typed objects",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#truthiness-test-of-callable"
+        },
+        {
+            "code": "truthiness-test-of-iterable",
+            "group": "warn",
+            "en": "detects truthiness tests of `Iterable`-typed objects",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#truthiness-test-of-iterable"
+        },
+        {
+            "code": "truthiness-test-of-none-union",
+            "group": "ignore",
+            "en": "detects truthiness checks that conflate `None` with other falsy values",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#truthiness-test-of-none-union"
+        },
+        {
+            "code": "type-assertion-failure",
+            "group": "error",
+            "en": "detects failed type assertions",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#type-assertion-failure"
+        },
+        {
+            "code": "unavailable-implicit-super-arguments",
+            "group": "error",
+            "en": "detects invalid `super()` calls where implicit arguments are unavailable.",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unavailable-implicit-super-arguments"
+        },
+        {
+            "code": "unbound-type-variable",
+            "group": "error",
+            "en": "detects type variables used outside of their bound scope",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unbound-type-variable"
+        },
+        {
+            "code": "undefined-reveal",
+            "group": "warn",
+            "en": "detects usages of `reveal_type` without importing it",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#undefined-reveal"
+        },
+        {
+            "code": "unknown-argument",
+            "group": "error",
+            "en": "detects unknown keyword arguments in calls",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unknown-argument"
+        },
+        {
+            "code": "unknown-rule-in-ignore-comment",
+            "group": "warn",
+            "en": "detects `ty: ignore` comments that reference unknown rules",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unknown-rule-in-ignore-comment"
+        },
+        {
+            "code": "unknown-typed-dict-constructor-key",
+            "group": "error",
+            "en": "detects unknown keys when constructing a TypedDict",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unknown-typed-dict-constructor-key"
+        },
+        {
+            "code": "unresolved-global",
+            "group": "warn",
+            "en": "detects `global` statements with no definition in the global scope",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unresolved-global"
+        },
+        {
+            "code": "unresolved-reference",
+            "group": "error",
+            "en": "detects references to names that are not defined",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unresolved-reference"
+        },
+        {
+            "code": "unsound-assignment",
+            "group": "ignore",
+            "en": "detects assignments that unsoundly assign a type that is not a subtype of the declared type",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unsound-assignment"
+        },
+        {
+            "code": "unsound-return",
+            "group": "ignore",
+            "en": "detects return statements that unsoundly return a type that is not a subtype of the function's annotated return type",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unsound-return"
+        },
+        {
+            "code": "unsound-yield",
+            "group": "ignore",
+            "en": "detects yield expressions that unsoundly yield a type that is not a subtype of the generator's annotated yield type",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unsound-yield"
+        },
+        {
+            "code": "unsupported-base",
+            "group": "warn",
+            "en": "detects class bases that are unsupported as ty could not feasibly calculate the class's MRO",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unsupported-base"
+        },
+        {
+            "code": "unsupported-bool-conversion",
+            "group": "error",
+            "en": "detects boolean conversion where the object incorrectly implements `__bool__`",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unsupported-bool-conversion"
+        },
+        {
+            "code": "unsupported-dynamic-base",
+            "group": "ignore",
+            "en": "detects dynamic class bases that are unsupported as ty could not feasibly calculate the class's MRO",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unsupported-dynamic-base"
+        },
+        {
+            "code": "unsupported-operator",
+            "group": "error",
+            "en": "detects binary, unary, or comparison expressions where the operands don't support the operator",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unsupported-operator"
+        },
+        {
+            "code": "unused-coroutine",
+            "group": "warn",
+            "en": "detects coroutines that are used as expression statements without being awaited",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unused-coroutine"
+        },
+        {
+            "code": "unused-ignore-comment",
+            "group": "warn",
+            "en": "detects unused `ty: ignore` comments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unused-ignore-comment"
+        },
+        {
+            "code": "unused-type-ignore-comment",
+            "group": "warn",
+            "en": "detects unused `type: ignore` comments",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#unused-type-ignore-comment"
+        },
+        {
+            "code": "useless-overload-body",
+            "group": "warn",
+            "en": "detects `@overload`-decorated functions with non-stub bodies",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#useless-overload-body"
+        },
+        {
+            "code": "zero-stepsize-in-slice",
+            "group": "error",
+            "en": "detects a slice step size of zero",
+            "preview": false,
+            "url": "https://docs.astral.sh/ty/reference/rules/#zero-stepsize-in-slice"
+        }
+    ]
+}

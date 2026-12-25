@@ -102,7 +102,31 @@ impl Default for Settings {
             );
             s.profiles
                 .insert(key.clone(), vec![format!("ruff-{level}")]);
-            s.levels.insert(key.clone(), key);
+            s.levels.insert(key.clone(), key.clone());
+            for tool in ["ty", "cargo", "clippy"] {
+                let mut preset = Preset::default();
+                if level == "strict" {
+                    preset.rules = match tool {
+                        "ty" => vec!["all".into()],
+                        "clippy" => vec!["pedantic".into()],
+                        _ => vec![],
+                    }
+                }
+                s.presets.insert(format!("{tool}-{level}"), preset);
+            }
+            if level != "light" {
+                s.profiles
+                    .get_mut(&key)
+                    .unwrap()
+                    .push(format!("ty-{level}"));
+            }
+            let rust = format!("rust-{level}");
+            let mut steps = vec![format!("cargo-{level}")];
+            if level != "light" {
+                steps.push(format!("clippy-{level}"))
+            }
+            s.profiles.insert(rust.clone(), steps);
+            s.levels.insert(rust.clone(), rust);
         }
         s
     }

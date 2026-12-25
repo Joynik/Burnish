@@ -60,3 +60,34 @@ fn custom_command_requires_trust() {
         )
     }
 }
+
+#[test]
+fn real_rust_tools_with_frozen_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("rust");
+    fs::create_dir_all(project.join("src")).unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname='fixture'\nversion='0.1.0'\nedition='2024'\n[workspace]\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("src/lib.rs"),
+        "pub fn value()->i32 {return 1;}",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", dir.path().join("home"))
+        .arg("check")
+        .arg(&project)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("needless_return"));
+    assert!(!project.join("target").exists());
+}

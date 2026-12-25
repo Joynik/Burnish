@@ -4,6 +4,8 @@
 pub mod custom;
 pub mod diagnostics;
 pub mod engine;
+pub mod native;
+pub mod packs;
 pub mod parser;
 pub mod plan;
 pub mod sandbox;

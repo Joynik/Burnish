@@ -1,0 +1,169 @@
+use crate::{diagnostics::Finding, engine::Report, parser::Parser, plan::Step, sandbox};
+use anyhow::{Result, ensure};
+use serde_json::Value;
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
+
+pub fn rust_bin(tool: &str) -> Option<PathBuf> {
+    let home = env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".rustup")))?;
+    let text = fs::read_to_string(home.join("settings.toml")).ok()?;
+    let settings: toml::Value = toml::from_str(&text).ok()?;
+    let dir = home
+        .join("toolchains")
+        .join(settings.get("default_toolchain")?.as_str()?)
+        .join("bin");
+    let exe = dir.join(if tool == "clippy" {
+        "cargo-clippy"
+    } else {
+        "cargo"
+    });
+    exe.is_file().then_some(exe)
+}
+fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize)> {
+    let mut items = vec![];
+    let mut bad = 0;
+    let mut finished = false;
+    for line in raw.lines() {
+        let Ok(row) = serde_json::from_str::<Value>(line) else {
+            bad += 1;
+            continue;
+        };
+        match row["reason"].as_str() {
+            Some("build-finished") => finished = true,
+            Some("compiler-message") => {
+                let m = &row["message"];
+                if !matches!(m["level"].as_str(), Some("error" | "warning")) {
+                    continue;
+                }
+                let Some(message) = m["message"].as_str() else {
+                    bad += 1;
+                    continue;
+                };
+                let span = m["spans"]
+                    .as_array()
+                    .and_then(|s| s.iter().find(|x| x["is_primary"] == true))
+                    .unwrap_or(&Value::Null);
+                items.push(Finding {
+                    tool: tool.into(),
+                    message: message.into(),
+                    code: m["code"]["code"].as_str().unwrap_or_default().into(),
+                    file: span["file_name"].as_str().unwrap_or_default().into(),
+                    line: span["line_start"].as_u64().unwrap_or_default(),
+                    column: span["column_start"].as_u64().unwrap_or_default(),
+                    severity: m["level"].as_str().unwrap_or("error").into(),
+                });
+            }
+            Some("compiler-artifact" | "build-script-executed") => {}
+            _ => bad += 1,
+        }
+    }
+    ensure!(finished, "no build-finished event");
+    Ok((items, bad))
+}
+pub fn run(step: &Step, work: &Path, project: &Path, targets: &[String]) -> Result<Report> {
+    let p = &step.settings;
+    let ty = step.tool == "ty";
+    let mut args = vec![];
+    if ty {
+        args.extend(["check".to_string(), "--output-format=sarif".into()]);
+        if !p.project_mode {
+            let config = work.join("ty.toml");
+            fs::write(&config, "")?;
+            args.push(format!("--config-file={}", config.display()));
+            for rule in &p.rules {
+                args.push(format!("--error={rule}"))
+            }
+            for rule in &p.ignore {
+                args.push(format!("--ignore={rule}"))
+            }
+        }
+        args.push("--".into());
+        args.extend_from_slice(targets)
+    } else {
+        let clippy = step.tool == "clippy";
+        args.extend([
+            if clippy { "clippy" } else { "check" }.to_string(),
+            "--frozen".into(),
+            "--message-format=json".into(),
+        ]);
+        if clippy && !p.project_mode {
+            args.push("--".into());
+            for rule in &p.rules {
+                args.push(format!("-Wclippy::{rule}"))
+            }
+            for rule in &p.ignore {
+                args.push(format!("-Aclippy::{rule}"))
+            }
+        }
+    }
+    let out = sandbox::timed(
+        &step.directory,
+        work,
+        &step.executable,
+        &args.iter().map(|x| x.as_ref()).collect::<Vec<_>>(),
+        p.timeout,
+    )?;
+    let mut r = Report {
+        tool: step.tool.clone(),
+        status: "failed".into(),
+        original: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        findings: vec![],
+    };
+    let parsed = if ty {
+        Parser {
+            format: "sarif".into(),
+            ..Default::default()
+        }
+        .parse(&r.original, "ty", project)
+    } else {
+        cargo(&r.original, &step.tool)
+    };
+    match parsed {
+        Ok((mut rows, bad)) => {
+            let diagnosed = !rows.is_empty();
+            if !ty {
+                for f in &mut rows {
+                    if let Ok(path) = step.directory.join(&f.file).strip_prefix(project) {
+                        f.file = path.to_string_lossy().into_owned()
+                    }
+                }
+                if !targets.is_empty() {
+                    rows.retain(|f| targets.iter().any(|t| project.join(&f.file).starts_with(t)))
+                }
+            }
+            r.status = if bad > 0 {
+                "partial"
+            } else if !out.status.success() && !diagnosed {
+                "failed"
+            } else if !rows.is_empty() {
+                "findings"
+            } else {
+                "passed"
+            }
+            .into();
+            r.findings = rows;
+        }
+        Err(e) => {
+            if out.status.success() {
+                r.status = "parse failed".into()
+            }
+            r.stderr.push_str(&format!("\n{e}"))
+        }
+    }
+    Ok(r)
+}
+#[test]
+fn incomplete_build_is_not_clean() {
+    assert!(cargo("", "cargo").is_err());
+    assert!(
+        cargo(r#"{"reason":"build-finished"}"#, "cargo")
+            .unwrap()
+            .0
+            .is_empty()
+    )
+}
