@@ -2,7 +2,7 @@ use super::*;
 fn bytes(n: u64) -> String {
     format!("{:.2} MB", n as f64 / 1048576.)
 }
-fn local_time(v: &Value) -> String {
+pub(super) fn local_time(v: &Value) -> String {
     v.as_i64()
         .and_then(|n| jiff::Timestamp::from_second(n).ok())
         .map(|t| {

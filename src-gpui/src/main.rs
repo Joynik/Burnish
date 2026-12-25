@@ -1,13 +1,17 @@
 mod catalog;
-mod integrations;
-mod preferences;
-mod presets;
-mod projects;
-mod tools;
-use projects::{join, select};
 mod checks;
 mod desk;
+mod feed;
+mod integrations;
+mod preferences;
+mod presentation;
+mod presets;
+mod projects;
+mod results;
 mod review;
+mod tools;
+mod view;
+
 use burnish::{desktop_api::dispatch, quality::Policy};
 use desk::*;
 use gpui_kit::component::{
@@ -18,9 +22,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
-use serde_json::json;
-mod results;
-mod view;
+use presentation::{display, facts, impact, quality};
+use projects::{join, select};
 
 use std::{env, fs, os::unix::process::CommandExt, path::PathBuf, process::Command, sync::Arc};
 
@@ -34,7 +37,7 @@ use gpui_kit::{
     *,
 };
 use results::{Diagnostics, Locale, Results};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 gpui_kit::actions!(
     burnish_ui,
@@ -82,8 +85,12 @@ fn main() -> Result<()> {
     let editor = fs::read(root.join("editor.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .filter(Value::is_object)
         .unwrap_or_else(|| json!({"args":["{file}:{line}:{column}"]}));
-    let settings = dispatch("load", Value::Null)?;
+    let mut settings = dispatch("load", Value::Null)?;
+    if !root.join("settings.toml").exists() {
+        settings["color"] = json!(3)
+    }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
@@ -160,6 +167,7 @@ fn menus(l: Locale, cx: &App) {
 
 struct Workspace {
     desk: Desk,
+    scroll: UniformListScrollHandle,
     focus: FocusHandle,
     logo: Arc<Image>,
     project: Option<PathBuf>,
@@ -195,12 +203,14 @@ impl Workspace {
             }
         });
         let selection = cx.subscribe(&table, |this: &mut Self, _, event, cx| {
-            if matches!(event, TableEvent::SelectRow(_)) {
+            if let TableEvent::SelectRow(i) = event {
+                this.scroll.scroll_to_item(*i, ScrollStrategy::Nearest);
                 this.inspect(cx);
             }
         });
         let mut s = Self {
             desk: Desk::default(),
+            scroll: UniformListScrollHandle::new(),
             focus,
             project,
             logo: Arc::new(Image::from_bytes(
@@ -225,7 +235,7 @@ impl Workspace {
     }
 
     fn can_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.pending || self.desk.busy || self.desk.confirm.is_some() {
+        if self.pending || self.desk.busy {
             self.error = Some(
                 self.locale
                     .t(
@@ -255,7 +265,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let picked = picker.await.map_err(anyhow::Error::from).and_then(|r| r);
             this.update_in(cx, |this, window, cx| {
-                if this.pending {
+                if this.pending || this.desk.busy || this.desk.confirm.is_some() {
                     return;
                 }
                 match picked {
@@ -314,7 +324,9 @@ impl Workspace {
 
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.copied = false;
         self.desk.meta = Value::Null;
+        self.desk.notice.clear();
         self.inspection = None;
         self.detail = None;
         self.error = None;
@@ -348,7 +360,7 @@ impl Workspace {
         self.go(Page::Check, window, cx);
         self.reset(window, cx);
         self.pending = true;
-        self.poll(project.clone(), cx);
+        self.poll(project, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -532,7 +544,7 @@ impl Workspace {
     }
 
     fn focus_results(&self, _: &FocusResults, window: &mut Window, cx: &mut Context<Self>) {
-        if self.table.read(cx).delegate().count() > 0 {
+        if self.desk.grid && self.table.read(cx).delegate().count() > 0 {
             self.table.read(cx).focus_handle(cx).focus(window, cx);
         } else {
             self.focus.focus(window, cx);

@@ -84,6 +84,7 @@ impl Workspace {
             .collect()
     }
     fn set_args(&mut self, args: &[String], w: &mut Window, c: &mut Cx) {
+        self.desk.data["trusted"] = false.into();
         self.desk.data["count"] = json!(args.len());
         for (i, arg) in args.iter().enumerate() {
             self.put(&format!("arg-{i}"), arg.clone(), w, c)
@@ -247,8 +248,7 @@ impl Workspace {
                 .child(self.field("tool-name", "ID", c))
                 .child(self.field("command", l.t("Executable", "Программа"), c)),
         );
-        for (i, arg) in self.args(c).iter().enumerate() {
-            let _ = arg;
+        for i in 0..self.desk.data["count"].as_u64().unwrap_or_default() as usize {
             settings = settings.child(
                 line()
                     .child(self.field(&format!("arg-{i}"), format!("argv · {}", i + 1), c))
@@ -290,7 +290,10 @@ impl Workspace {
                 string(&d[k]),
                 items.into_iter().map(String::from).collect(),
                 c,
-                move |s, v, _, _| s.desk.data[k] = v.into(),
+                move |s, v, _, _| {
+                    s.desk.data[k] = v.into();
+                    s.desk.data["trusted"] = false.into()
+                },
             ))
         }
         let members = keys(&self.desk.settings["profiles"])
@@ -347,14 +350,19 @@ impl Workspace {
                         "import-json",
                         l.t("Import JSON", "Импорт JSON"),
                         c,
-                        |s, w, c| match serde_json::from_str(&s.read("advanced", c)) {
-                            Ok(v) => s.load_tool(
-                                &s.read("tool-name", c),
-                                v,
-                                s.desk.data["editing"] == s.read("tool-name", c),
-                                w,
-                                c,
-                            ),
+                        |s, w, c| match serde_json::from_str::<Value>(&s.read("advanced", c)) {
+                            Ok(mut v) => {
+                                if v.is_object() {
+                                    v["trusted"] = false.into()
+                                }
+                                s.load_tool(
+                                    &s.read("tool-name", c),
+                                    v,
+                                    s.desk.data["editing"] == s.read("tool-name", c),
+                                    w,
+                                    c,
+                                )
+                            }
                             Err(e) => s.error = Some(e.to_string()),
                         },
                     )),
@@ -529,5 +537,46 @@ mod tests {
         assert!(register(s.clone(), "", "ruff", "python", d.clone()).is_err());
         let next = register(s, "", "mypy", "python", d.clone()).unwrap();
         assert!(register(next, "", "mypy", "python", d).is_err());
+    }
+}
+
+#[cfg(all(test, feature = "driver"))]
+mod trust_tests {
+    use super::{Workspace, base, json};
+    use gpui_kit::{AppContext, TestAppContext, WindowOptions, test::TestWindowExt};
+
+    #[gpui_kit::test]
+    async fn imported_definition_cannot_grant_itself_trust(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.settings = json!(burnish::settings::Settings::default());
+                s.go(crate::Page::Tools, w, c);
+                let mut original = base();
+                original["executable"] = json!("/bin/echo");
+                s.load_tool("fixture", original.clone(), true, w, c);
+                original["trusted"] = true.into();
+                original["executable"] = json!("/usr/bin/true");
+                s.area("advanced", original.to_string(), w, c);
+            });
+            w.render_frame(c);
+            w.click("import-json", c);
+            let s = workspace.read(c);
+            assert_eq!(s.read("command", c), "/usr/bin/true");
+            assert_eq!(s.desk.data["trusted"], false);
+            w.click("trusted", c);
+            assert_eq!(workspace.read(c).desk.data["trusted"], true);
+            w.click("append", c);
+            assert_eq!(workspace.read(c).desk.data["trusted"], false);
+        })
+        .unwrap();
     }
 }

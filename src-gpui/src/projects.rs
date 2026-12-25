@@ -15,6 +15,7 @@ pub fn select(
         .small()
         .outline()
         .label(label)
+        .icon(gpui_kit::component::IconName::ChevronDown)
         .dropdown_menu(move |mut menu, _, _| {
             for name in &items {
                 let name = name.clone();

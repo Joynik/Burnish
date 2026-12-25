@@ -313,7 +313,7 @@ impl Workspace {
                     .when(
                         !self.desk.data.is_null()
                             && self.candidate(c).ok().as_ref() == Some(&self.desk.data["draft"]),
-                        |v| v.child(code(format!("{:#}", self.desk.data["result"]), c)),
+                        |v| v.child(impact(l, &self.desk.data["result"], c)),
                     ),
             )
             .child(

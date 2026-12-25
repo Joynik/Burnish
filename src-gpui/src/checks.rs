@@ -24,17 +24,65 @@ impl Workspace {
             .collect::<Vec<_>>()
             .join(",");
         let policy = if gate {
-            json!({"gate":o["gate"],"max_new_errors":self.read("errors",c).trim().parse::<usize>()?,
-            "max_new_warnings":self.read("warnings",c).trim().parse::<usize>()?,"require_tool":csv(&self.read("required",c)),"deny_excluded":o["deny"]==true})
+            json!({
+                "gate": o["gate"],
+                "max_new_errors": self.read("errors", c).trim().parse::<usize>()?,
+                "max_new_warnings": self.read("warnings", c).trim().parse::<usize>()?,
+                "require_tool": csv(&self.read("required", c)),
+                "deny_excluded": o["deny"] == true
+            })
         } else {
             json!({})
         };
-        Ok(
-            json!({"project":self.path(),"level":self.level,"path":if git{vec![]}else{csv(&self.read("target",c))},
-            "lang":(profile.is_empty()&&!lang.is_empty()).then_some(lang),"profile":(!profile.is_empty()).then_some(profile),
-            "incremental":o["incremental"]==true,"no_doctor":o["skip"]==true,"policy":policy,
-            "git":{"changed":scope=="changed","staged":scope=="staged","since":(scope=="since").then(||self.read("revision",c).trim().to_owned()),"lines":git&&o["lines"]==true,"review":git&&(gate||o["review"]==true)}}),
-        )
+        Ok(json!({
+            "project": self.path(),
+            "level": self.level,
+            "path": if git { vec![] } else { csv(&self.read("target",c)) },
+            "lang": (profile.is_empty() && !lang.is_empty()).then_some(lang),
+            "profile": (!profile.is_empty()).then_some(profile),
+            "incremental": o["incremental"] == true,
+            "no_doctor": o["skip"] == true,
+            "policy": policy,
+            "git": {
+                "changed": scope == "changed",
+                "staged": scope == "staged",
+                "since": (scope == "since").then(||self.read("revision",c).trim().to_owned()),
+                "lines": git && o["lines"] == true,
+                "review": git && (gate || o["review"] == true)
+            }
+        }))
+    }
+    pub fn scope_summary(&self, c: &App) -> String {
+        let o = &self.desk.options;
+        let l = self.locale;
+        let scope = match o["scope"].as_str() {
+            Some("changed") => l.t("Git changes", "Изменения Git"),
+            Some("staged") => l.t("Git index", "Индекс Git"),
+            Some("since") => l.t("Since commit", "От коммита"),
+            _ if !self.read("target", c).trim().is_empty() => {
+                l.t("Selected files", "Выбранные файлы")
+            }
+            _ => "",
+        };
+        let profile = if o["profile"] == "" {
+            join(&o["lang"])
+        } else {
+            string(&o["profile"])
+        };
+        let gate = if o["gate"] == "off" {
+            String::new()
+        } else {
+            format!(
+                "{} · {}",
+                l.t("Gate", "Порог"),
+                l.level(&string(&o["gate"]))
+            )
+        };
+        [scope.to_owned(), profile, gate]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("    /    ")
     }
     fn preview(&mut self, op: &'static str, w: &mut Window, c: &mut Cx) {
         match self.request(c) {
@@ -148,20 +196,39 @@ impl Workspace {
                 ),
         );
         if o["gate"] != "off" {
-            policy = policy.child(
-                line()
-                    .child(self.field("errors", l.t("New errors", "Новые ошибки"), c))
-                    .child(self.field("warnings", l.t("New warnings", "Новые предупреждения"), c))
-                    .child(self.field(
-                        "required",
-                        l.t("Required tools", "Обязательные инструменты"),
-                        c,
-                    ))
-                    .child(toggle(
-                        "deny",
-                        l.t("Deny exclusions", "Запретить исключения"),
-                    )),
-            )
+            policy = policy
+                .child(hint(
+                    if o["scope"] == "all" {
+                        l.t(
+                            "Requires a comparable saved check.",
+                            "Нужна совместимая сохранённая проверка.",
+                        )
+                    } else {
+                        l.t(
+                            "Compares with the base commit using isolated settings.",
+                            "Сравнение с базовым коммитом требует изолированных настроек.",
+                        )
+                    },
+                    c,
+                ))
+                .child(
+                    line()
+                        .child(self.field("errors", l.t("New errors", "Новые ошибки"), c))
+                        .child(self.field(
+                            "warnings",
+                            l.t("New warnings", "Новые предупреждения"),
+                            c,
+                        ))
+                        .child(self.field(
+                            "required",
+                            l.t("Required tools", "Обязательные инструменты"),
+                            c,
+                        ))
+                        .child(toggle(
+                            "deny",
+                            l.t("Deny exclusions", "Запретить исключения"),
+                        )),
+                )
         }
         stack()
             .child(source)
@@ -279,9 +346,63 @@ impl Workspace {
                 )))
             }
             for note in rows(&row["notes"]) {
-                step = step.child(string(note))
+                step = step.child(l.warning(&string(note)))
             }
-            body = body.child(step.child(code(format!("{row:#}"), c)))
+            let detail = self.desk.data["expanded"] == i;
+            step = step
+                .child(facts(
+                    l,
+                    row,
+                    &[
+                        ("runner", "Runner", "Запуск"),
+                        ("launcher", "Launcher", "Программа запуска"),
+                        ("catalog", "Catalog", "Каталог"),
+                        ("profile_source", "Profile source", "Источник профиля"),
+                        (
+                            "definition_source",
+                            "Definition source",
+                            "Источник настроек",
+                        ),
+                    ],
+                    c,
+                ))
+                .child(facts(
+                    l,
+                    &row["coverage"],
+                    &[
+                        ("requested", "Requested selectors", "Запрошено селекторов"),
+                        (
+                            "catalog_matches",
+                            "Catalog matches",
+                            "Совпадения в каталоге",
+                        ),
+                        (
+                            "verified_active",
+                            "Verified active",
+                            "Подтверждено активных",
+                        ),
+                        ("missing", "Missing", "Не найдены"),
+                        (
+                            "preview_required",
+                            "Preview required",
+                            "Нужен режим preview",
+                        ),
+                    ],
+                    c,
+                ));
+            step = step.child(line().child(act(
+                format!("details-{i}"),
+                if detail {
+                    l.t("Hide details", "Скрыть детали")
+                } else {
+                    l.t("Show full plan", "Показать все параметры")
+                },
+                c,
+                move |s, _, _| {
+                    s.desk.data["expanded"] = if detail { Value::Null } else { json!(i) }
+                },
+            )));
+            body = body.child(step.when(detail, |v| v.child(code(format!("{row:#}"), c))));
         }
         body
     }

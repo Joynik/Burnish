@@ -47,9 +47,11 @@ pub struct Desk {
     pub data: Value,
     pub meta: Value,
     pub inline: bool,
+    pub grid: bool,
     pub editor: Value,
     pub notice: String,
     pub confirm: Option<(String, Callback)>,
+    watchers: HashMap<String, Subscription>,
     inputs: HashMap<String, Entity<InputState>>,
     areas: HashMap<String, Entity<TextareaState>>,
 }
@@ -130,16 +132,42 @@ impl Workspace {
             .unwrap_or_default()
     }
     pub fn put(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
-        self.desk.inputs.insert(
-            key.into(),
-            c.new(|c| InputState::new(w, c).default_value(value)),
-        );
+        let input = c.new(|c| InputState::new(w, c).default_value(value));
+        if key == "command" || key.starts_with("arg-") {
+            self.desk.watchers.insert(
+                key.into(),
+                c.subscribe(&input, |s, _, event, c| {
+                    if matches!(event, InputEvent::Change) && s.desk.page == Page::Tools {
+                        s.desk.data["trusted"] = false.into();
+                        c.notify();
+                    }
+                }),
+            );
+        }
+        self.desk.inputs.insert(key.into(), input);
     }
     pub fn area(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
-        self.desk.areas.insert(
-            key.into(),
-            c.new(|c| TextareaState::new(w, c).rows(5).default_value(value)),
-        );
+        let area = c.new(|c| TextareaState::new(w, c).rows(5).default_value(value));
+        if matches!(key, "advanced" | "signed") {
+            let signed = key == "signed";
+            self.desk.watchers.insert(
+                key.into(),
+                c.subscribe(&area, move |s, _, event, c| {
+                    if !matches!(event, InputEvent::Change) {
+                        return;
+                    }
+                    if signed && matches!(s.desk.page, Page::Catalog | Page::Tools) {
+                        s.desk.data["diff"] = Value::Null;
+                        s.desk.data["verified"] = Value::Null
+                    }
+                    if !signed && s.desk.page == Page::Tools {
+                        s.desk.data["trusted"] = false.into()
+                    }
+                    c.notify()
+                }),
+            );
+        }
+        self.desk.areas.insert(key.into(), area);
     }
     pub fn read(&self, key: &str, c: &App) -> String {
         if let Some(v) = self.desk.areas.get(key) {
@@ -214,6 +242,7 @@ impl Workspace {
             self.desk.drafts.insert(self.desk.preset.clone(), v);
         }
         self.desk.watch = None;
+        self.desk.notice.clear();
         self.desk.page = page;
         self.desk.data = Value::Null;
         self.error = None;
@@ -354,10 +383,6 @@ impl Workspace {
                     )
                     .child(act("dismiss", "×", c, |s, _, _| s.error = None)),
             )
-        } else if self.desk.busy {
-            bar = bar.child(hint(l.t("Working…", "Выполняется…"), c).px_4())
-        } else if !self.desk.notice.is_empty() {
-            bar = bar.child(hint(self.desk.notice.clone(), c).px_4())
         }
         bar
     }

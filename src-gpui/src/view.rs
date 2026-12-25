@@ -128,12 +128,20 @@ impl Workspace {
             .icon(icon)
             .tooltip(label)
             .accessibility_label(label)
-            .selected(self.desk.page == page)
+            .when(self.desk.page == page, |b| {
+                b.custom(
+                    gpui_kit::component::button::ButtonCustomVariant::new(c)
+                        .color(c.theme().primary)
+                        .foreground(c.theme().primary)
+                        .hover(c.theme().accent),
+                )
+            })
             .disabled(self.pending || self.desk.busy || self.desk.confirm.is_some())
             .on_click(c.listener(move |s, _, w, c| s.go(page, w, c)))
     }
     fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
         let l = self.locale;
+        let summary = self.scope_summary(cx);
         let name = self
             .project
             .as_deref()
@@ -172,13 +180,24 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, w, cx| this.pick(&PickProject, w, cx))),
             )
             .child(
-                div()
+                v_flex()
                     .min_w_0()
                     .flex_1()
-                    .truncate()
-                    .text_color(cx.theme().muted_foreground)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(name),
+                    .child(
+                        div()
+                            .truncate()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(name),
+                    )
+                    .when(!summary.is_empty(), |v| {
+                        v.child(
+                            hint(summary, cx)
+                                .text_xs()
+                                .truncate()
+                                .text_color(cx.theme().primary),
+                        )
+                    }),
             )
             .child(
                 h_flex()
@@ -211,7 +230,13 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
             } else {
                 Button::new("check")
-                    .primary()
+                    .custom(
+                        gpui_kit::component::button::ButtonCustomVariant::new(cx)
+                            .color(cx.theme().primary)
+                            .foreground(cx.theme().primary)
+                            .hover(cx.theme().primary)
+                            .hover_foreground(cx.theme().primary_foreground),
+                    )
                     .icon(IconName::Play)
                     .label(l.t("Run check", "Проверить"))
                     .tooltip("⌘↵")
@@ -264,7 +289,25 @@ impl Workspace {
             .justify_center()
             .p_6()
             .gap_3()
-            .child(img(self.logo.clone()).size_16())
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(img(self.logo.clone()).size_12())
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_3xl()
+                            .child("Burnish"),
+                    ),
+            )
+            .child(
+                div()
+                    .bg(cx.theme().primary)
+                    .w_12()
+                    .rounded_full()
+                    .h_1()
+                    .my_3(),
+            )
             .child(
                 div()
                     .text_xl()
@@ -272,6 +315,25 @@ impl Workspace {
                     .child(heading),
             )
             .child(div().text_color(cx.theme().muted_foreground).child(hint))
+            .when(selected && !self.pending, |v| {
+                v.child(
+                    line().children(
+                        rows(&self.desk.settings["projects"][self.path()]["languages"])
+                            .iter()
+                            .map(|lang| {
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_full()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .bg(cx.theme().accent)
+                                    .text_color(cx.theme().primary)
+                                    .child(string(lang))
+                            }),
+                    ),
+                )
+            })
             .when(selected && !self.pending, |v| {
                 v.child(self.preview_buttons(cx))
             })
@@ -319,16 +381,21 @@ impl Workspace {
         let l = self.locale;
         let d = self.table.read(cx).delegate();
         let count = d.count();
-        let mut tools = h_flex().px_4().py_2().gap_1().flex_wrap();
+        let mut tools = line().gap_1();
         if let Some(run) = &d.run {
             for step in &run.steps {
                 let tool = step.tool.clone();
-                let label = format!("{}  ·  {}  {}", tool, l.status(step.status), step.count);
+                let label = if step.status.complete() {
+                    format!("{}   {}", tool, step.count)
+                } else {
+                    format!("{}  ·  {}", tool, l.status(step.status))
+                };
                 tools = tools.child(
                     Button::new(SharedString::from(format!("tool-{}", step.tool)))
                         .small()
                         .ghost()
                         .label(label)
+                        .tooltip(l.status(step.status))
                         .selected(d.tool.as_ref() == Some(&tool))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.filter(
@@ -362,7 +429,7 @@ impl Workspace {
                     )
                     .child(div().flex_1())
                     .child(
-                        div().w_64().min_w_0().child(
+                        div().flex_1().min_w_0().child(
                             Input::new(&self.input)
                                 .cleanable(true)
                                 .aria_label(l.t("Search results", "Поиск по результатам"))
@@ -370,20 +437,44 @@ impl Workspace {
                         ),
                     ),
             )
-            .child(h_flex().px_4().pt_3().gap_1().flex_wrap().children(
-                ["", "error", "warning", "info"].map(|severity| {
-                    let id = if severity.is_empty() { "all" } else { severity };
-                    Button::new(id)
-                        .small()
-                        .outline()
-                        .label(l.severity(severity))
-                        .selected(d.severity == severity)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.filter(|d| d.severity = severity, cx)
-                        }))
-                }),
-            ))
-            .child(tools)
+            .child(
+                line()
+                    .px_4()
+                    .gap_1()
+                    .pt_2()
+                    .child(select(
+                        "severity",
+                        l.severity(d.severity),
+                        ["", "error", "warning", "info"]
+                            .map(|k| l.severity(k).to_owned())
+                            .into(),
+                        cx,
+                        move |s, v, _, c| {
+                            let key = ["", "error", "warning", "info"]
+                                .into_iter()
+                                .find(|k| l.severity(k) == v)
+                                .unwrap_or("");
+                            s.filter(|d| d.severity = key, c)
+                        },
+                    ))
+                    .child(tools)
+                    .child(div().flex_1())
+                    .child(
+                        act(
+                            "grid",
+                            if self.desk.grid {
+                                l.t("List", "Список")
+                            } else {
+                                l.t("Table", "Таблица")
+                            },
+                            cx,
+                            |s, _, _| s.desk.grid = !s.desk.grid,
+                        )
+                        .ghost()
+                        .icon(IconName::LayoutDashboard),
+                    ),
+            )
+            .child(div().h_2())
             .child(if count == 0 {
                 let has_findings = d
                     .run
@@ -413,6 +504,8 @@ impl Workspace {
                     .justify_center()
                     .child(message)
                     .into_any_element()
+            } else if !self.desk.grid {
+                self.feed(cx)
             } else {
                 div()
                     .flex_1()
@@ -428,7 +521,7 @@ impl Workspace {
 
     fn inspector(&self, cx: &Context<Self>) -> impl IntoElement {
         let l = self.locale;
-        let mut body = v_flex().p_4().gap_3().min_w_0();
+        let mut body = v_flex().p_5().gap_3().min_w_0();
         if let Some((id, number, f)) = self.selected(cx) {
             body = body
                 .child(
@@ -463,11 +556,17 @@ impl Workspace {
                 )
                 .child(
                     div()
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_2xl()
+                        .text_color(cx.theme().primary)
+                        .font_weight(FontWeight::BOLD)
                         .child(f.code.clone()),
                 )
-                .child(f.message.clone())
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(f.message.clone()),
+                )
                 .child(
                     div()
                         .text_xs()
@@ -482,7 +581,7 @@ impl Workspace {
                     if let Some(lines) = detail["context"].as_array() {
                         let mut code = v_flex()
                             .py_2()
-                            .bg(cx.theme().muted)
+                            .bg(cx.theme().background)
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_xs();
                         for line in lines {
@@ -589,7 +688,11 @@ impl Workspace {
                         (l.t("Definition", "Определение"), "definition_source"),
                         (l.t("Severity", "Важность"), "severity_source"),
                     ] {
-                        let value = string(&detail[key]);
+                        let value = if key.ends_with("_source") {
+                            l.label(&string(&detail[key]))
+                        } else {
+                            string(&detail[key])
+                        };
                         if !value.is_empty() {
                             sources = sources.child(
                                 line()
@@ -621,7 +724,7 @@ impl Workspace {
         }
         if let Some(run) = &self.table.read(cx).delegate().run {
             if !run.warning.is_empty() {
-                body = body.child(run.warning.clone());
+                body = body.child(l.warning(&run.warning));
             }
             for step in &run.steps {
                 if !step.status.complete()
@@ -650,6 +753,7 @@ impl Workspace {
         div()
             .size_full()
             .bg(cx.theme().sidebar)
+            .rounded_xl()
             .child(body)
             .overflow_y_scrollbar()
             .id("inspector")
@@ -685,9 +789,15 @@ impl Workspace {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .flex_shrink_0()
-            .child(status)
+            .child(if self.desk.busy {
+                l.t("Working…", "Выполняется…").to_owned()
+            } else if self.desk.notice.is_empty() {
+                status
+            } else {
+                self.desk.notice.clone()
+            })
             .child(div().flex_1())
-            .when(d.run.is_some(), |v| {
+            .when(self.desk.page == Page::Check && d.run.is_some(), |v| {
                 v.child(l.t(
                     "⌘F  Search     ⌘J  Results     ↑↓  Navigate",
                     "⌘F  Поиск     ⌘J  Результаты     ↑↓  Выбор",
@@ -706,6 +816,7 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::move_selection))
             .on_action(cx.listener(Self::pick))
             .on_action(cx.listener(Self::check))
             .on_action(cx.listener(Self::language))
@@ -716,7 +827,7 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &Search, w, cx| {
-                if this.table.read(cx).delegate().run.is_some() {
+                if this.desk.page == Page::Check && this.table.read(cx).delegate().run.is_some() {
                     this.input.update(cx, |input, cx| input.focus(w, cx));
                 }
             }))
@@ -755,9 +866,15 @@ impl Render for Workspace {
                                         )
                                         .child(
                                             resizable_panel()
-                                                .size(rem * 25.0)
+                                                .size(rem * 27.0)
                                                 .size_range(rem * 17.0..rem * 55.0)
-                                                .child(self.inspector(cx)),
+                                                .child(
+                                                    div()
+                                                        .size_full()
+                                                        .pr_3()
+                                                        .py_3()
+                                                        .child(self.inspector(cx)),
+                                                ),
                                         )
                                         .into_any_element()
                                 }))

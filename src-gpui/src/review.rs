@@ -56,7 +56,7 @@ impl Workspace {
         let l = self.locale;
         let d = self.table.read(c).delegate();
         let m = &self.desk.meta;
-        let mut summary = line().gap_4();
+        let mut summary = line().gap_4().child(self.distribution(c));
         for (i, (name, color)) in [
             ("error", c.theme().danger),
             ("warning", c.theme().warning),
@@ -69,7 +69,12 @@ impl Workspace {
                 h_flex()
                     .gap_2()
                     .child(div().rounded_full().size_2().bg(color))
-                    .child(title(m["counts"][i].to_string()))
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::BOLD)
+                            .child(m["counts"][i].to_string()),
+                    )
                     .child(hint(l.severity(name), c)),
             )
         }
@@ -84,7 +89,7 @@ impl Workspace {
                         } else {
                             c.theme().danger
                         })
-                        .child(string(&m["quality"]["reason"])),
+                        .child(l.label(&string(&m["quality"]["reason"]))),
                 )
             })
             .child(nav("timings", format_ms(m), Page::Timing, c))
@@ -106,15 +111,20 @@ impl Workspace {
             ("excluded", l.t("Excluded", "Исключены")),
             ("ambiguous", l.t("Ambiguous", "Неоднозначные")),
         ];
-        let mut tabs = line()
-            .gap_1()
-            .children(modes.into_iter().map(|(key, label)| {
-                act(format!("mode-{key}"), label, c, move |s, _, c| {
-                    s.filter(|d| d.mode = key, c)
+        let mut tabs = line().gap_1().children(
+            modes
+                .into_iter()
+                .filter(|(key, _)| {
+                    *key != "ambiguous" || m["quality"]["ambiguous"] != 0 || d.mode == "ambiguous"
                 })
-                .ghost()
-                .selected(key == d.mode)
-            }));
+                .map(|(key, label)| {
+                    act(format!("mode-{key}"), label, c, move |s, _, c| {
+                        s.filter(|d| d.mode = key, c)
+                    })
+                    .ghost()
+                    .selected(key == d.mode)
+                }),
+        );
         tabs = tabs.child(div().flex_1()).child(act(
             "exclusions",
             l.t("Exclusions", "Исключения"),
@@ -155,9 +165,9 @@ impl Workspace {
                         format!(
                             "{}  {}   ·   {}  {}",
                             l.t("Previous", "Ранее"),
-                            m["previous"],
+                            display(&m["previous"]),
                             l.t("Baseline", "База"),
-                            m["compared"]
+                            display(&m["compared"])
                         ),
                         c,
                     ))
@@ -192,20 +202,32 @@ impl Workspace {
                     .child(hint(blocker, c)),
             )
             .child(
-                card(c).child(title(l.t("Quality", "Качество"))).child(
-                    line().children(
-                        keys(q)
-                            .into_iter()
-                            .map(|k| code(format!("{k}  {}", q[&k]), c)),
-                    ),
-                ),
+                card(c)
+                    .child(title(l.t("Quality", "Качество")))
+                    .child(quality(l, q, c)),
             )
             .child(
-                line().children(keys(t).into_iter().filter(|k| k != "steps").map(|k| {
-                    card(c)
-                        .child(hint(k.clone(), c))
-                        .child(title(t[&k].to_string()))
-                })),
+                card(c)
+                    .child(title(l.t("Duration · ms", "Время · мс")))
+                    .child(facts(
+                        l,
+                        t,
+                        &[
+                            ("setup_ms", "Setup", "Подготовка"),
+                            ("queue_ms", "Queue", "Очередь"),
+                            ("git_ms", "Git", "Git"),
+                            ("reference_ms", "Reference", "База"),
+                            ("doctor_ms", "Doctor", "Doctor"),
+                            ("history_ms", "History", "История"),
+                            ("cleanup_ms", "Cleanup", "Очистка"),
+                            (
+                                "process_peak_bytes",
+                                "Peak memory · bytes",
+                                "Пик памяти · байты",
+                            ),
+                        ],
+                        c,
+                    )),
             );
         for step in rows(&t["steps"]) {
             let ratio = step["elapsed_ms"].as_f64().unwrap_or(0.)
@@ -311,7 +333,32 @@ impl Workspace {
                     })
                 }))
             }
-            body = body.child(card(c).child(row).child(code(format!("{item}"), c)))
+            body = body.child(
+                card(c)
+                    .child(row)
+                    .child(facts(
+                        l,
+                        item,
+                        &[
+                            ("state", "State", "Состояние"),
+                            ("author", "Author", "Автор"),
+                            ("reason", "Reason", "Причина"),
+                            ("hits", "Matches", "Совпадения"),
+                            ("run", "Run", "Проверка"),
+                        ],
+                        c,
+                    ))
+                    .child(hint(
+                        format!(
+                            "{}  {}    ·    {}  {}",
+                            l.t("Last used", "Применено"),
+                            crate::preferences::local_time(&item["last_used"]),
+                            l.t("Expires", "До"),
+                            crate::preferences::local_time(&item["expires"])
+                        ),
+                        c,
+                    )),
+            )
         }
         body
     }
@@ -319,7 +366,12 @@ impl Workspace {
         let d = self.table.read(c).delegate();
         let m = &self.desk.meta;
         let mut opts = m["policy"].clone();
-        for (k,v) in json!({"tool":d.tool,"format":format,"offset":offset,"limit":50,"severity":(!d.severity.is_empty()).then_some(d.severity),"search":d.query}).as_object().unwrap(){opts[k]=v.clone()}
+        opts["tool"] = json!(d.tool);
+        opts["format"] = json!(format);
+        opts["offset"] = json!(offset);
+        opts["limit"] = 50.into();
+        opts["severity"] = json!((!d.severity.is_empty()).then_some(d.severity));
+        opts["search"] = json!(d.query);
         let (op, data) = if format == "original" {
             ("original", json!({"id":m["id"],"tool":d.tool}))
         } else {

@@ -1,110 +1,15 @@
 {
-  "mypy": [
-    "python",
-    "mypy",
-    [
-      "--cache-dir",
-      "{cache}",
-      "{target}"
-    ]
-  ],
-  "pyright": [
-    "python",
-    "pyright",
-    [
-      "{target}"
-    ]
-  ],
-  "pylint": [
-    "python",
-    "pylint",
-    [
-      "{target}"
-    ]
-  ],
-  "rustfmt": [
-    "rust",
-    "rustfmt",
-    [
-      "--check",
-      "{target}"
-    ]
-  ],
-  "bunlint": [
-    "javascript",
-    "bun",
-    [
-      "lint",
-      "--no-script",
-      "{target}"
-    ]
-  ],
-  "bunfmt": [
-    "javascript",
-    "bun",
-    [
-      "fmt",
-      "--no-script",
-      "--check",
-      "{target}"
-    ]
-  ],
-  "biome": [
-    "javascript",
-    "biome",
-    [
-      "check",
-      "{target}"
-    ]
-  ],
-  "eslint": [
-    "javascript",
-    "eslint",
-    [
-      "{target}"
-    ]
-  ],
-  "tsc": [
-    "javascript",
-    "tsc",
-    [
-      "--noEmit",
-      "--project",
-      "{project}"
-    ]
-  ],
-  "shellcheck": [
-    "shell",
-    "shellcheck",
-    [
-      "-f",
-      "json",
-      "{target}"
-    ]
-  ],
-  "rumdl": [
-    "markdown",
-    "rumdl",
-    [
-      "check",
-      "{target}"
-    ]
-  ],
-  "tombi": [
-    "toml",
-    "tombi",
-    [
-      "lint",
-      "--offline",
-      "{target}"
-    ]
-  ],
-  "taplo": [
-    "toml",
-    "taplo",
-    [
-      "check",
-      "{target}"
-    ]
-  ]
+    "mypy": ["python", "mypy", ["--cache-dir", "{cache}", "{target}"]],
+    "pyright": ["python", "pyright", ["{target}"]],
+    "pylint": ["python", "pylint", ["{target}"]],
+    "rustfmt": ["rust", "rustfmt", ["--check", "{target}"]],
+    "bunlint": ["javascript", "bun", ["lint", "--no-script", "{target}"]],
+    "bunfmt": ["javascript", "bun", ["fmt", "--no-script", "--check", "{target}"]],
+    "biome": ["javascript", "biome", ["check", "{target}"]],
+    "eslint": ["javascript", "eslint", ["{target}"]],
+    "tsc": ["javascript", "tsc", ["--noEmit", "--project", "{project}"]],
+    "shellcheck": ["shell", "shellcheck", ["-f", "json", "{target}"]],
+    "rumdl": ["markdown", "rumdl", ["check", "{target}"]],
+    "tombi": ["toml", "tombi", ["lint", "--offline", "{target}"]],
+    "taplo": ["toml", "taplo", ["check", "{target}"]]
 }
