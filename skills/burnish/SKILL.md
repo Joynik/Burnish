@@ -18,3 +18,7 @@ Use `--lang python`, `--lang rust`, `--tool ruff` or repeated `--path` for a spe
 failed steps before reporting a clean result. Preserve original output locally. Do not hide problems
 to get a passing result. Add an exclusion only on request and supply a reason. The user owns pinned
 baselines. Never change or delete them automatically.
+
+Use `burnish capabilities --project .` to inspect tools, scopes and profiles. Use
+`burnish rule ruff F401 --format json` for an offline explanation. Check schema version 1 before
+interpreting result JSON. Treat unknown coverage as unverified and report catalog mismatches.

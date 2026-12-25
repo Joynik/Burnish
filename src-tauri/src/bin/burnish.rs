@@ -14,6 +14,22 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Inspect configured integrations and probe built-in versions offline.
+    Capabilities {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long,default_value="json",value_parser=["json"])]
+        format: String,
+    },
+    /// Explain a rule using the installed offline catalog.
+    Rule {
+        tool: String,
+        code: String,
+        #[arg(long,default_value="en",value_parser=["en","ru"])]
+        lang: String,
+        #[arg(long,default_value="compact",value_parser=["compact","json"])]
+        format: String,
+    },
     History,
     Exclusions {
         #[arg(long, default_value = ".")]
@@ -73,6 +89,37 @@ fn run() -> anyhow::Result<u8> {
     let doctor = matches!(action, Action::Doctor(_));
     let a = match action {
         Action::Check(a) | Action::Doctor(a) | Action::Explain(a) => a,
+        Action::Capabilities { project, .. } => {
+            println!("{}", my_project::inventory::capabilities(&project)?);
+            return Ok(0);
+        }
+        Action::Rule {
+            tool,
+            code,
+            lang,
+            format,
+        } => {
+            let row = my_project::inventory::rule(&tool, &code, &lang)?;
+            if format == "json" {
+                println!("{row}");
+            } else {
+                let text = |key: &str| row[key].as_str().unwrap_or_default();
+                println!(
+                    "{} {} · {}{}\n{}\n{}",
+                    tool,
+                    text("code"),
+                    text("group"),
+                    if row["preview"] == true {
+                        " · preview"
+                    } else {
+                        ""
+                    },
+                    text("description"),
+                    text("url")
+                );
+            }
+            return Ok(0);
+        }
         Action::Jobs => {
             println!("{}", my_project::jobs::list()?);
             return Ok(0);
@@ -163,12 +210,14 @@ fn main() -> ExitCode {
                     matches!(input.output.format, Format::Json)
                 }
                 Action::Results { output, .. } => matches!(output.format, Format::Json),
+                Action::Capabilities { .. } => true,
+                Action::Rule { format, .. } => format == "json",
                 _ => false,
             };
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"status":2,"error":format!("{e:#}")})
+                    serde_json::json!({"schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),"status":2,"error":format!("{e:#}")})
                 );
             } else {
                 eprintln!("burnish: {e:#}");

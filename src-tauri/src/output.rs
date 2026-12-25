@@ -153,13 +153,25 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
             }
         }
         Format::Json => {
-            let steps:Vec<_>=reports.iter().map(|r|serde_json::json!({
-                "tool":r.tool,
-                "version":run.plan.iter().find(|s|s.tool==r.tool).map(|s|&s.version),
-                "status":r.status,
-                "error":if matches!(r.status.as_str(),"passed"|"findings"){""}else{&r.stderr}
-            })).collect();
-            let data = serde_json::json!({"id":run.id,"project":run.project,"status":status,"run_status":run_status,"exit_code":code,"compared_to":run.compared_to,"warning":run.warning,"resolved":run.resolved.len(),"total":total,"remaining":remaining,"returned":page.len(),"findings":page,"steps":steps});
+            let steps: Vec<_> = reports
+                .iter()
+                .map(|r| {
+                    let step = run.plan.iter().find(|s| s.tool == r.tool);
+                    serde_json::json!({
+                        "tool":r.tool, "version":step.map(|s|&s.version),
+                        "coverage":step.and_then(|s|s.coverage.as_ref()),
+                        "status":r.status,
+                        "error":if r.status.complete(){""}else{&r.stderr}
+                    })
+                })
+                .collect();
+            let data = serde_json::json!({
+                "schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
+                "id":run.id,"project":run.project,"status":status,"run_status":run_status,
+                "exit_code":code,"compared_to":run.compared_to,"warning":run.warning,
+                "resolved":run.resolved.len(),"total":total,"remaining":remaining,
+                "returned":page.len(),"findings":page,"steps":steps
+            });
             writeln!(stdout, "{data}")?;
         }
         Format::Original => {

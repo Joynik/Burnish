@@ -40,23 +40,20 @@ pub fn inspect(steps: &mut [Step], s: &Settings, project: &Path) -> Result<()> {
             }
             if step.settings.mode() == crate::outcome::ConfigMode::Burnish {
                 let rules = pack["rules"].as_array().context("missing rules")?;
-                for code in step.settings.rules.iter().chain(&step.settings.ignore) {
-                    if code.eq_ignore_ascii_case("all") {
-                        continue;
-                    }
-                    if let Some(r) = rules.iter().find(|r| r["code"] == *code) {
-                        if step.tool == "ruff" && r["preview"] == true && !step.settings.preview {
-                            step.notes.push(format!("{code} requires Ruff preview"));
-                        }
-                    } else if !rules.iter().any(|r| {
-                        r["group"] == *code
-                            || (step.tool == "ruff"
-                                && r["code"].as_str().is_some_and(|v| v.starts_with(code)))
-                    }) {
-                        step.notes
-                            .push(format!("{code} missing from catalog {}", step.catalog));
-                    }
+                let coverage = crate::coverage::inspect(
+                    &step.tool,
+                    &step.settings,
+                    rules,
+                    step.version == upstream,
+                );
+                for code in &coverage.missing {
+                    step.notes
+                        .push(format!("{code} missing from catalog {}", step.catalog));
                 }
+                for code in &coverage.preview_required {
+                    step.notes.push(format!("{code} requires Ruff preview"));
+                }
+                step.coverage = Some(coverage);
             }
         }
     }

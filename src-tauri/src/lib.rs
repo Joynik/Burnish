@@ -3,12 +3,14 @@
 
 pub mod adapters;
 mod bun;
+pub mod coverage;
 pub mod custom;
 pub mod diagnostics;
 mod discovery;
 pub mod doctor;
 pub mod engine;
 pub mod history;
+pub mod inventory;
 pub mod jobs;
 pub mod links;
 pub mod maintenance;

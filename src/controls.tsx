@@ -282,6 +282,14 @@ export function Explanation({
         version: string;
         catalog: string;
         notes: string[];
+        coverage?: {
+            requested: number;
+            catalog_matches: number;
+            verified_active: number | null;
+            version_matches: boolean;
+            missing: string[];
+            preview_required: string[];
+        };
         candidates: string[];
         directory: string;
         rule_sources: Record<string, string[]>;
@@ -307,6 +315,32 @@ export function Explanation({
                             title={x.version}
                             hint={x.catalog ? t("Catalog", "Каталог") + " " + x.catalog : undefined}
                         />
+                    )}
+                    {x.coverage && (
+                        <Row
+                            title={t("Rule coverage", "Охват правил")}
+                            hint={t(
+                                "Catalog matches are estimates. Only tools that report active rules can confirm the count.",
+                                "Совпадения с каталогом дают оценку. Только сам инструмент может подтвердить число активных правил.",
+                            )}
+                        >
+                            <div className="stack">
+                                <small>
+                                    {t("Requested selectors", "Запрошено селекторов")} ·{" "}
+                                    {x.coverage.requested}
+                                </small>
+                                <small>
+                                    {t("Catalog matches", "По каталогу")} ·{" "}
+                                    {x.coverage.requested
+                                        ? x.coverage.catalog_matches
+                                        : t("Tool defaults", "Выбор инструмента")}
+                                </small>
+                                <small>
+                                    {t("Confirmed active", "Подтверждено активных")} ·{" "}
+                                    {x.coverage.verified_active ?? t("Unknown", "Неизвестно")}
+                                </small>
+                            </div>
+                        </Row>
                     )}
                     {x.notes.map((note) => (
                         <small key={note}>{warning(note, t)}</small>

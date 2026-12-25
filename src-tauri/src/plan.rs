@@ -29,6 +29,8 @@ pub struct Step {
     #[serde(default)]
     pub catalog: String,
     #[serde(default)]
+    pub coverage: Option<crate::coverage::RuleCoverage>,
+    #[serde(default)]
     pub notes: Vec<String>,
     #[serde(default)]
     pub candidates: Vec<PathBuf>,
@@ -260,6 +262,7 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 launcher,
                 version: String::new(),
                 catalog: String::new(),
+                coverage: None,
                 notes: vec![],
                 candidates,
                 rule_sources,

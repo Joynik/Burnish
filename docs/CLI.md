@@ -86,3 +86,19 @@ burnish exclusions --project .
 
 Use `--change` with new, existing or resolved. Resolved results describe an earlier run. They do not
 count as active findings. Sort by severity, file, tool, rule or change before paging.
+
+## Discover tools and rules offline
+
+```sh
+burnish capabilities --project . --format json
+burnish rule ruff F401 --lang ru
+burnish rule clippy needless_return --format json
+```
+
+Capabilities reports configured paths, profile names and supported scopes. Run it only for trusted
+projects. Version probes run inside the sandbox for built-in integrations. Custom tools are never
+started by discovery. A null version means the version was not verified.
+
+Check and result JSON, capabilities and rule responses carry `schema_version` and `burnish_version`.
+Doctor reports catalog matches separately from the requested selectors. A null `verified_active` is
+unknown. A catalog match alone cannot prove a rule ran.

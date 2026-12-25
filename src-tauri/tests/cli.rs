@@ -551,3 +551,55 @@ fn scoped_custom_tools_respect_requested_files() {
         Some(2)
     );
 }
+
+#[test]
+fn offline_rule_lookup_and_versioned_discovery() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("project");
+    fs::create_dir(&p).unwrap();
+    let home = tmp.path().join("home");
+    let mut settings = my_project::settings::Settings::default();
+    settings
+        .variables
+        .insert("TEST".into(), "must-not-be-exported".into());
+    settings.tools.insert("sample".into(),serde_json::json!({"executable":"/bin/echo","trusted":true,"args":["{target}"],"parser":{"format":"text"}}));
+    settings.save(&home).unwrap();
+    let run = |args: &[&str], code| {
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", &home)
+            .current_dir(&p)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{out:?}");
+        let row: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(row["schema_version"], 1);
+        row
+    };
+    let ru = run(
+        &["rule", "ruff", "F401", "--lang", "ru", "--format", "json"],
+        0,
+    );
+    assert!(
+        ru["description"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .any(|ch| matches!(ch, 'а'..='я'))
+    );
+    assert_eq!(
+        run(&["rule", "ruff", "UNKNOWN", "--format", "json"], 2)["status"],
+        2
+    );
+    let inventory = run(&["capabilities", "--format", "json"], 0);
+    assert!(!inventory.to_string().contains("must-not-be-exported"));
+    let tools = inventory["tools"].as_array().unwrap();
+    let custom = tools.iter().find(|v| v["id"] == "sample").unwrap();
+    assert_eq!(custom["capabilities"]["scope"], "native");
+    assert!(custom["version"].is_null());
+    assert!(
+        tools
+            .iter()
+            .any(|t| t["id"] == "ruff" && t["version"].is_string())
+    );
+}

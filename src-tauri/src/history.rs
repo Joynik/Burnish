@@ -108,6 +108,7 @@ fn coverage(run: &Run) -> Result<Value> {
     let mut plan = serde_json::to_value(&run.plan)?;
     for step in plan.as_array_mut().context("invalid plan")? {
         if let Some(map) = step.as_object_mut() {
+            map.remove("coverage");
             map.remove("candidates");
             map.remove("rule_sources");
         }
