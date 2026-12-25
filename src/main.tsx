@@ -1,4 +1,4 @@
-import { Boxes, Folder, Info, Layers, Play, Plus, ScanLine, Settings2 } from "lucide-react";
+import { Boxes, Folder, Info, Play, Plus, ScanLine, Settings2 } from "lucide-react";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -194,7 +194,12 @@ function App({ initial }: { initial: Settings }) {
         <>
             <header>
                 <strong>
-                    <Layers />
+                    <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+                        <path
+                            fillRule="evenodd"
+                            d="M4 3Q4 2 5 2H18Q21 2 23 4L13 14L9 10L6 13L13 20L26 7Q29 12 24 16C32 20 28 30 19 30H5Q4 30 4 29ZM12 25H19C23 25 23 20 19 20H17Z"
+                        />
+                    </svg>
                     Burnish
                 </strong>
                 <nav>
