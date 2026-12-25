@@ -5,6 +5,8 @@ use std::path::Path;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Finding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
     #[serde(default)]
     pub change: crate::outcome::Change,
     #[serde(default)]
@@ -38,6 +40,7 @@ pub fn ruff(raw: &str, project: &Path) -> Result<Vec<Finding>> {
             let file = Path::new(r["filename"].as_str().context("missing filename")?);
             let code = r["code"].as_str().context("missing rule")?.to_owned();
             Ok(Finding {
+                fingerprint: None,
                 change: Default::default(),
                 excluded: false,
                 tool: "ruff".into(),

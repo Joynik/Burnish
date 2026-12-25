@@ -102,3 +102,10 @@ started by discovery. A null version means the version was not verified.
 Check and result JSON, capabilities and rule responses carry `schema_version` and `burnish_version`.
 Doctor reports catalog matches separately from the requested selectors. A null `verified_active` is
 unknown. A catalog match alone cannot prove a rule ran.
+
+## Repeated findings
+
+Burnish uses normalized source lines and nearby declaration names to distinguish repeated
+diagnostics. These hints are heuristic. For unavailable source or files larger than 4 MiB, Burnish
+falls back to matching tool, path, rule and message. Inspect uncertain duplicates with
+`--change ambiguous`. A new-only query returns exit code 2 if ambiguity prevents a reliable answer.

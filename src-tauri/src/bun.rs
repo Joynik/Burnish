@@ -66,6 +66,7 @@ pub(crate) fn parse(step: &Step, root: &Path, out: std::process::Output) -> Resu
                 severity: crate::outcome::Severity::Warning,
                 message: "File needs formatting".into(),
                 excluded: false,
+                fingerprint: None,
                 change: Default::default(),
             });
         }
@@ -90,6 +91,7 @@ pub(crate) fn parse(step: &Step, root: &Path, out: std::process::Output) -> Resu
                     },
                     message: m.message,
                     excluded: false,
+                    fingerprint: None,
                     change: Default::default(),
                 });
             }

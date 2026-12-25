@@ -22,7 +22,7 @@ wire_enum!(StepStatus {
     Partial => "partial", ParseFailed => "parse failed", Skipped => "skipped",
     Cancelled => "cancelled", TimedOut => "timed out"
 });
-wire_enum!(#[derive(Default)] Change { #[default] Unknown => "", New => "new", Existing => "existing", Resolved => "resolved" });
+wire_enum!(#[derive(Default)] Change { #[default] Unknown => "", New => "new", Existing => "existing", Resolved => "resolved", Ambiguous => "ambiguous" });
 wire_enum!(Source { Cli => "CLI", Desktop => "Desktop" });
 wire_enum!(Author { Agent => "Agent", User => "User" });
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -72,6 +72,7 @@ impl Parser {
         let severity = text("severity");
 
         Ok(Finding {
+            fingerprint: None,
             change: Default::default(),
             excluded: false,
             tool: tool.into(),

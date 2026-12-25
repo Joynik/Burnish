@@ -50,6 +50,7 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize, bool)> {
                     .and_then(|s| s.iter().find(|x| x["is_primary"] == true))
                     .unwrap_or(&Value::Null);
                 items.push(Finding {
+                    fingerprint: None,
                     change: Default::default(),
                     excluded: false,
                     tool: tool.into(),

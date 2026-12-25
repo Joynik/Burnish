@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::Path};
+use std::path::Path;
 /// Keep the location stable until SQLite has closed, including commits and rollbacks.
 pub struct Session {
     db: Connection,
@@ -61,35 +61,11 @@ pub fn read(db: &Connection, id: i64) -> Result<Run> {
     apply(db, &mut run)?;
     Ok(run)
 }
-fn key(f: &Finding) -> (String, String, String, String) {
-    (
-        f.tool.clone(),
-        f.file.clone(),
-        f.code.clone(),
-        f.message.clone(),
-    )
-}
 pub(crate) fn complete(r: &Run) -> bool {
     r.plan.len() == r.reports.len()
         && r.reports
             .iter()
             .all(|r| matches!(r.status.as_str(), "findings" | "passed"))
-}
-fn compare(run: &mut Run, previous: Run) {
-    run.compared_to = Some(previous.id);
-    let mut old = HashMap::new();
-    for f in previous.reports.into_iter().flat_map(|r| r.findings) {
-        old.entry(key(&f)).or_insert_with(Vec::new).push(f)
-    }
-    for f in run.reports.iter_mut().flat_map(|r| &mut r.findings) {
-        f.change = if old.get_mut(&key(f)).and_then(Vec::pop).is_some() {
-            crate::outcome::Change::Existing
-        } else {
-            crate::outcome::Change::New
-        }
-    }
-    run.resolved = old.into_values().flatten().collect();
-    run.resolved.sort_by_cached_key(key);
 }
 pub fn pin_blocker(run: &Run) -> Option<&'static str> {
     if !complete(run) {
@@ -137,7 +113,7 @@ pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
             if pin_blocker(&prev).is_none() && coverage(&prev)? == key {
                 matched_pin = r.get(2)?;
                 prev.id = r.get(0)?;
-                compare(run, prev);
+                crate::fingerprint::compare(run, prev);
                 break;
             }
             other_pin |= r.get::<_, bool>(2)?;

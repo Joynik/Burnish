@@ -603,3 +603,37 @@ fn offline_rule_lookup_and_versioned_discovery() {
             .any(|t| t["id"] == "ruff" && t["version"].is_string())
     );
 }
+
+#[test]
+fn repeated_findings_follow_functions_and_report_ambiguity() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let check = |code: &str| {
+        fs::write(project.join("a.py"), code).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .current_dir(&project)
+            .env("BURNISH_HOME", tmp.path().join("state"))
+            .args(["check", "--level", "light", "--format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    check("def first():\n    print(missing)\ndef second():\n    print(missing)\n");
+    let changed = check("def second():\n    print(missing)\ndef third():\n    print(missing)\n");
+    assert_eq!(changed["findings"][0]["change"], "existing", "{changed}");
+    assert_eq!(changed["findings"][1]["change"], "new");
+    assert_eq!(changed["resolved"], 1);
+    let dup = check("def second():\n    print(missing)\n    print(missing)\n");
+    assert_eq!(dup["findings"][0]["change"], "ambiguous");
+    assert_eq!(dup["findings"][1]["change"], "ambiguous");
+    assert_eq!(dup["resolved"], 1);
+    let filtered = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", tmp.path().join("state"))
+        .args(["results", "3", "--new-only"])
+        .output()
+        .unwrap();
+    assert_eq!(filtered.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&filtered.stderr).contains("ambiguous"));
+}

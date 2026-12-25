@@ -157,13 +157,14 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         }
         let lease = crate::maintenance::Cache::for_tool(&project, &cache, &step.tool)?;
         let res = run_step(step, &temp, &project, &targets, &settings, &lease.path);
-        let report = res.unwrap_or_else(|e| Report {
+        let mut report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
             status: StepStatus::failure(&e),
             stderr: format!("{e:#}"),
             original: String::new(),
             findings: vec![],
         });
+        crate::fingerprint::capture(&project, &mut report.findings);
         let stop = report.status == StepStatus::Cancelled
             || (!report.status.complete() && step.settings.stop_on_error)
             || (report.status == StepStatus::Findings

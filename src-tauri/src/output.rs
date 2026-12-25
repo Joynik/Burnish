@@ -24,7 +24,7 @@ pub struct Options {
     search: Option<String>,
     #[arg(long,value_parser=["file","tool","severity","rule","change"])]
     sort: Option<String>,
-    #[arg(long,value_parser=["new","existing","resolved"], conflicts_with="new_only")]
+    #[arg(long,value_parser=["new","existing","resolved","ambiguous"], conflicts_with="new_only")]
     change: Option<String>,
     #[arg(long)]
     #[serde(default)]
@@ -62,6 +62,16 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
         !o.new_only || run.compared_to.is_some(),
         "no comparable run"
     );
+    if o.new_only {
+        anyhow::ensure!(
+            !reports
+                .iter()
+                .flat_map(|r| &r.findings)
+                .any(|f| f.change == crate::outcome::Change::Ambiguous
+                    && (!f.excluded || o.include_excluded)),
+            "ambiguous comparison: inspect --change ambiguous"
+        );
+    }
     let resolved = o.change.as_deref() == Some("resolved");
     anyhow::ensure!(
         o.change.is_none() || run.compared_to.is_some(),
@@ -149,6 +159,9 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
                 }
             }
             for finding in page {
+                if finding.change == crate::outcome::Change::Ambiguous {
+                    write!(stdout, "[ambiguous] ")?;
+                }
                 writeln!(stdout, "{}", finding.compact())?;
             }
         }

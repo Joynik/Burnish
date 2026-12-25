@@ -55,8 +55,11 @@ export function Results({
             t("Existing", "Прежние"),
             t("Resolved", "Устранены"),
             t("Excluded", "Исключены"),
+            ...(run.reports.some((r) => r.findings.some((f) => f.change === "ambiguous"))
+                ? [t("Ambiguous", "Неоднозначные")]
+                : []),
         ],
-        [t],
+        [t, run.reports],
     );
     const sorts = React.useMemo(
         () => [
@@ -91,7 +94,13 @@ export function Results({
         mode === 4
             ? r.excluded
             : !r.excluded &&
-              (mode === 1 ? r.change === "new" : mode === 2 ? r.change === "existing" : true),
+              (mode === 1
+                  ? r.change === "new"
+                  : mode === 2
+                    ? r.change === "existing"
+                    : mode === 5
+                      ? r.change === "ambiguous"
+                      : true),
     );
     const raw =
         mode === 0 ? run.reports.filter((r) => unstructured(r) && (!tool || tool === r.tool)) : [];
@@ -422,7 +431,11 @@ export function Results({
                                             <Info />
                                         )}
                                         <div>
-                                            <b>{r.message}</b>
+                                            <b>
+                                                {r.change === "ambiguous" &&
+                                                    t("Ambiguous · ", "Неоднозначно · ")}
+                                                {r.message}
+                                            </b>
                                             <small>
                                                 {r.tool} · {r.code}
                                             </small>

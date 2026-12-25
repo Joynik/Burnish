@@ -9,6 +9,7 @@ pub mod diagnostics;
 mod discovery;
 pub mod doctor;
 pub mod engine;
+mod fingerprint;
 pub mod history;
 pub mod inventory;
 pub mod jobs;
