@@ -22,6 +22,11 @@ pub fn resolve(name: &str) -> Result<PathBuf> {
         return Ok(path.to_owned());
     }
     ensure!(path.components().count() == 1, "use an absolute path");
+    if name == "rustfmt"
+        && let Some(binary) = crate::native::rust_bin("rustfmt")
+    {
+        return Ok(binary);
+    }
     let paths = env::var_os("PATH").unwrap_or_default();
     env::split_paths(&paths)
         .chain(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from))

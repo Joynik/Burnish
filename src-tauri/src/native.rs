@@ -16,10 +16,11 @@ pub fn rust_bin(tool: &str) -> Option<PathBuf> {
         .join("toolchains")
         .join(settings.get("default_toolchain")?.as_str()?)
         .join("bin");
-    let exe = dir.join(if tool == "clippy" {
-        "cargo-clippy"
-    } else {
-        "cargo"
+    let exe = dir.join(match tool {
+        "cargo" => "cargo",
+        "clippy" => "cargo-clippy",
+        "rustfmt" => "rustfmt",
+        _ => return None,
     });
     exe.is_file().then_some(exe)
 }

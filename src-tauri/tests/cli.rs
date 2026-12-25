@@ -334,3 +334,32 @@ fn explicit_environment_launchers_keep_checks_offline() {
         assert_eq!(fs::read_dir(&p).unwrap().count(), 1);
     }
 }
+
+#[test]
+fn rustfmt_template_uses_installed_toolchain_with_private_home() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("project");
+    let state = tmp.path().join("state");
+    fs::create_dir(&root).unwrap();
+    let mut settings = my_project::settings::Settings::default();
+    settings.tools.insert("fmt".into(),serde_json::json!({"executable":"rustfmt","args":["--check","{target}"],"trusted":true,"parser":{"format":"text"},"findings":[1]}));
+    settings
+        .presets
+        .insert("fmt-test".into(), Default::default());
+    settings
+        .profiles
+        .insert("format".into(), vec!["fmt-test".into()]);
+    settings.save(&state).unwrap();
+    for (source, status) in [("pub fn ok() {}\n", 0), ("pub fn ok(){}\n", 1)] {
+        fs::write(root.join("lib.rs"), source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", &state)
+            .arg("check")
+            .arg(&root)
+            .args(["--profile", "format", "--path", "lib.rs"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(fs::read_to_string(root.join("lib.rs")).unwrap(), source);
+    }
+}

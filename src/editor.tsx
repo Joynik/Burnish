@@ -69,7 +69,12 @@ export function Editor({ s, save, t }: Props) {
                     executable: program,
                     args: parameters,
                     parser,
-                    findings: v === "pylint" ? [1, 2, 4, 8, 16, 20, 24, 28] : [1],
+                    findings:
+                        v === "pylint"
+                            ? Array.from({ length: 15 }, (_, i) => (i + 1) * 2)
+                            : v === "tsc"
+                              ? [1, 2]
+                              : [1],
                 },
                 null,
                 2,
