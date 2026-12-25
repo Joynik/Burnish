@@ -17,6 +17,7 @@ mod projects;
 mod report_bar;
 mod results;
 mod review;
+mod status;
 mod tools;
 mod view;
 
@@ -186,6 +187,7 @@ struct Workspace {
     pending: bool,
     generation: u64,
     job: Option<(i64, String)>,
+    progress: Option<status::Live>,
     error: Option<String>,
     detail: Option<Result<Value, String>>,
     inspection: Option<Task<()>>,
@@ -233,6 +235,7 @@ impl Workspace {
             pending: false,
             generation: 0,
             job: None,
+            progress: None,
             error: None,
             detail: None,
             inspection: None,
@@ -344,6 +347,7 @@ impl Workspace {
         self.detail = None;
         self.error = None;
         self.job = None;
+        self.progress = None;
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.table.update(cx, |table, cx| {
@@ -373,19 +377,25 @@ impl Workspace {
         self.go(Page::Check, window, cx);
         self.reset(window, cx);
         self.pending = true;
-        self.poll(project, cx);
+        let (send, receive) = std::sync::mpsc::channel();
+        self.poll(project, receive, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     let mut request: Request = serde_json::from_value(data.clone())?;
                     let policy: Policy = serde_json::from_value(data["policy"].clone())?;
                     policy.prepare(&mut request)?;
-                    review::collect(engine::execute_from(&request, Source::Desktop)?, policy)
+                    let run =
+                        engine::execute_with_progress(&request, Source::Desktop, &|snapshot| {
+                            let _ = send.send(status::Live::from(snapshot));
+                        })?;
+                    review::collect(run, policy)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
                 this.pending = false;
                 this.job = None;
+                this.progress = None;
                 this.error = None;
                 match result {
                     Ok((results, meta)) => {
@@ -403,7 +413,12 @@ impl Workspace {
         cx.notify();
     }
 
-    fn poll(&self, project: PathBuf, cx: &mut Context<Self>) {
+    fn poll(
+        &self,
+        project: PathBuf,
+        progress: std::sync::mpsc::Receiver<status::Live>,
+        cx: &mut Context<Self>,
+    ) {
         let generation = self.generation;
         let path = project.to_string_lossy().into_owned();
         cx.spawn(async move |this, cx| {
@@ -426,6 +441,10 @@ impl Workspace {
                     .update(cx, |this, cx| {
                         if !this.pending || this.generation != generation {
                             return false;
+                        }
+                        if let Some(step) = progress.try_iter().last() {
+                            this.progress = Some(step);
+                            cx.notify();
                         }
                         if this.job != job {
                             this.job = job;

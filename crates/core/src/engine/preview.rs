@@ -115,6 +115,8 @@ pub fn preview_preset(draft: Draft) -> Result<Value> {
         };
         let cache = Workspace::create(&temp)?;
         let worker = Worker {
+            progress: &|_| {},
+            baseline: false,
             project: &project,
             root: &root,
             temp: &temp,

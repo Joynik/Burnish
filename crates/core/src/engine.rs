@@ -131,6 +131,23 @@ pub fn execute(req: &Request) -> Result<Run> {
     execute_from(req, crate::outcome::Source::Cli)
 }
 pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run> {
+    execute_with_progress(req, source, &|_| {})
+}
+
+/// A borrowed snapshot from the running worker. Do not block the worker in the callback.
+pub struct Progress<'a> {
+    pub baseline: bool,
+    pub tool: &'a str,
+    pub total: usize,
+    pub completed: &'a [Report],
+    pub timings: &'a [StepTime],
+}
+
+pub fn execute_with_progress(
+    req: &Request,
+    source: crate::outcome::Source,
+    progress: &dyn Fn(Progress<'_>),
+) -> Result<Run> {
     let started = Instant::now();
     req.comparison.validate()?;
     let project = req.project.canonicalize()?;
@@ -232,6 +249,8 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         warning.push_str(" Cargo scans the project and filters diagnostics by path.");
     }
     let worker = Worker {
+        progress,
+        baseline: false,
         project: &project,
         root: &root,
         temp: &temp,
@@ -262,7 +281,11 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         }
         let mut base_times = Timings::default();
         let start = Instant::now();
-        let reports = worker.run(&mut base_plan, Some(&before), &[], false, &mut base_times)?;
+        let reports = Worker {
+            baseline: true,
+            ..worker
+        }
+        .run(&mut base_plan, Some(&before), &[], false, &mut base_times)?;
         base_times.total_ms = elapsed(start);
         timings.reference_ms = base_times.total_ms;
         for step in &mut base_plan {
@@ -364,6 +387,8 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
 mod preview;
 pub use preview::preview_preset;
 struct Worker<'a> {
+    progress: &'a dyn Fn(Progress<'_>),
+    baseline: bool,
     project: &'a Path,
     root: &'a Path,
     temp: &'a Path,
@@ -382,6 +407,8 @@ impl Worker<'_> {
         timings: &mut Timings,
     ) -> Result<Vec<Report>> {
         let Self {
+            progress,
+            baseline,
             project,
             root,
             temp,
@@ -393,6 +420,7 @@ impl Worker<'_> {
         let check_root = selection.map_or(project, |s| s.root.as_path());
         crate::maintenance::log(root, "application", "check started");
         let mut reports = vec![];
+        let total = plan.len();
         for step in plan.iter_mut() {
             if let Err(e) = job.step(&step.tool) {
                 reports.push(Report {
@@ -404,6 +432,13 @@ impl Worker<'_> {
                 });
                 break;
             }
+            progress(Progress {
+                baseline,
+                tool: &step.tool,
+                total,
+                completed: &reports,
+                timings: &timings.steps,
+            });
             let step_start = Instant::now();
             let lease = crate::maintenance::Cache::for_tool(project, cache, &step.tool)?;
             let cache_nonempty = fs::read_dir(&lease.path)?.next().transpose()?.is_some();

@@ -437,53 +437,6 @@ impl Workspace {
                 .into_any_element()
         })
     }
-
-    fn footer(&self, cx: &Context<Self>) -> impl IntoElement {
-        let l = self.locale;
-        let d = self.table.read(cx).delegate();
-        let status = if let Some(r) = &d.run {
-            let state = if r.steps.is_empty() || r.steps.iter().any(|s| !s.status.complete()) {
-                l.t("Incomplete", "Проверка неполная")
-            } else {
-                l.t("Completed", "Завершено")
-            };
-            format!(
-                "{}  #{}    ·    {} {}",
-                state,
-                r.id,
-                r.elapsed,
-                l.t("ms", "мс")
-            )
-        } else if self.pending {
-            l.t("Checking…", "Проверка…").into()
-        } else {
-            l.t("Ready", "Готово").into()
-        };
-        h_flex()
-            .px_4()
-            .py_2()
-            .gap_4()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .flex_shrink_0()
-            .child(if self.desk.busy {
-                l.t("Working…", "Выполняется…").to_owned()
-            } else if self.desk.notice.is_empty() {
-                status
-            } else {
-                self.desk.notice.clone()
-            })
-            .child(div().flex_1())
-            .when(self.desk.page == Page::Check && d.run.is_some(), |v| {
-                v.child(l.t(
-                    "⌘F  Search     ⌘J  Results     ↑↓  Navigate",
-                    "⌘F  Поиск     ⌘J  Результаты     ↑↓  Выбор",
-                ))
-            })
-            .child(concat!("Burnish  ·  ", env!("CARGO_PKG_VERSION")))
-    }
 }
 
 impl Render for Workspace {

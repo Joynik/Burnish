@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Track the current check step and inspect individual timings from the status bar.
 - Edit rule selection and execution options in separate sections of the preset form.
 - Search saved projects by path, language or last tool and sort by the latest run.
 - Inspect the reported token, navigate filtered findings and expand rules or sources on demand.

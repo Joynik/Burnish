@@ -58,7 +58,12 @@ impl Workspace {
         let mut body = stack()
             .child(
                 line()
-                    .child(title(format!("#{}    {} ms", m["id"], t["total_ms"])))
+                    .child(title(format!(
+                        "#{}    {} {}",
+                        m["id"],
+                        display(&t["total_ms"]),
+                        l.t("ms", "мс")
+                    )))
                     .child(hint(
                         format!(
                             "{}  {}   ·   {}  {}",
@@ -133,11 +138,13 @@ impl Workspace {
             body = body.child(
                 card(c)
                     .child(line().child(title(string(&step["tool"]))).child(format!(
-                        "{} ms     ·   {}  {}    ·    {} B",
+                        "{} {}     ·   {}  {}    ·    {} {}",
                         step["elapsed_ms"],
+                        l.t("ms", "мс"),
                         l.t("Reused", "Повторно"),
                         step["reused"],
-                        step["cache_bytes"]
+                        step["cache_bytes"],
+                        l.t("B", "Б")
                     )))
                     .child(
                         div()
