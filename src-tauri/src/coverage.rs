@@ -34,6 +34,24 @@ pub fn inspect(
     rules: &[Value],
     version_matches: bool,
 ) -> RuleCoverage {
+    evaluate(tool, preset, rules, version_matches, |_| {})
+}
+pub fn selected(tool: &str, preset: &Preset, rules: &[Value]) -> BTreeSet<String> {
+    let mut codes = BTreeSet::new();
+    if !preset.disabled && !preset.project_mode {
+        evaluate(tool, preset, rules, true, |code| {
+            codes.insert(code.to_owned());
+        });
+    }
+    codes
+}
+fn evaluate(
+    tool: &str,
+    preset: &Preset,
+    rules: &[Value],
+    version_matches: bool,
+    mut record: impl FnMut(&str),
+) -> RuleCoverage {
     let mut missing = preset
         .rules
         .iter()
@@ -73,6 +91,7 @@ pub fn inspect(
                 continue;
             }
         }
+        record(code);
         result.catalog_matches += 1;
     }
     result.missing = missing.into_iter().collect();

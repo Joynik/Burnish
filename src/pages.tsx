@@ -29,6 +29,7 @@ import { ConfirmAction, Help, Pick, Row, Seg, Selection } from "./fields";
 import { label } from "./labels";
 import { FolderSetting, ToolLocations, useLocations } from "./locations";
 import { api, pick, type Run, type Save, type Settings, type Translate } from "./model";
+import { PresetPreview } from "./preset-preview";
 import { Repository } from "./repository";
 import { Variables } from "./variables";
 type Props = { s: Settings; save: Save; t: Translate };
@@ -75,10 +76,39 @@ function Panel({
     );
 }
 export function Tools({ s, t, save }: Props) {
-    const [name, select] = useState("ruff-standard"),
-        p = s.presets[name];
-    const change = (patch: Partial<typeof p>) =>
-        save({ presets: { ...s.presets, [name]: { ...p, ...patch } } });
+    const [name, select] = useState("ruff-standard");
+    const [drafts, draft] = useState<Settings["presets"]>({});
+    const [revision, reset] = useState(0);
+    const p = drafts[name] ?? s.presets[name];
+    const projects = React.useMemo(() => Object.keys(s.projects), [s.projects]);
+    const editing = React.useMemo(
+        () => ({ ...s, presets: { ...s.presets, [name]: p } }),
+        [s, name, p],
+    );
+    const change = useEvent((patch: Partial<typeof p>) => {
+        const next = { ...p, ...patch };
+        if (JSON.stringify(next) !== JSON.stringify(p)) {
+            draft({ ...drafts, [name]: next });
+        }
+    });
+    const stage: Save = useEvent((patch: Partial<Settings>) => {
+        const copy = Object.keys(patch.presets ?? {}).find((k) => !s.presets[k]);
+        if (copy && patch.presets) {
+            save({ presets: { ...s.presets, [copy]: patch.presets[copy] } });
+        } else if (patch.presets) {
+            change(patch.presets[name]);
+        }
+    });
+    const discard = useEvent(() => {
+        const rest = { ...drafts };
+        delete rest[name];
+        draft(rest);
+        reset(revision + 1);
+    });
+    const apply = useEvent(() => {
+        save({ presets: editing.presets });
+        discard();
+    });
     const toolPages = React.useMemo(
         () => [
             t("Tools", "Инструменты"),
@@ -132,7 +162,25 @@ export function Tools({ s, t, save }: Props) {
                                 set={select}
                             />
                         </Selection>
-                        <StepEditor key={name} {...{ s, t, save, name, select }} />
+                        {drafts[name] && (
+                            <PresetPreview
+                                key={name}
+                                projects={projects}
+                                name={name}
+                                candidate={p}
+                                t={t}
+                                apply={apply}
+                                discard={discard}
+                            />
+                        )}
+                        <StepEditor
+                            key={name + revision}
+                            s={editing}
+                            t={t}
+                            save={stage}
+                            name={name}
+                            select={select}
+                        />
                         <Row
                             title={
                                 <>

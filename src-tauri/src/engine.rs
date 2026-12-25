@@ -361,6 +361,8 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     Ok(run)
 }
 
+mod preview;
+pub use preview::preview_preset;
 struct Worker<'a> {
     project: &'a Path,
     root: &'a Path,

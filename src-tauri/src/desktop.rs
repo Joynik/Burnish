@@ -107,6 +107,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             data["tool"].as_str().unwrap_or_default(),
             data["text"].as_str(),
         ),
+        "preview_preset" => engine::preview_preset(serde_json::from_value(data)?),
         "preview_tool" => Ok(json!(my_project::custom::preview(
             &settings,
             Path::new(data["project"].as_str().unwrap_or_default()),
@@ -410,6 +411,25 @@ mod tests {
         blocked["definition"]["trusted"] = false.into();
         assert!(dispatch("preview_tool", blocked).is_err());
         assert_eq!(dispatch("history", Value::Null).unwrap(), json!([]));
+        let settings = dispatch("load", Value::Null).unwrap();
+        let mut candidate = settings["presets"]["ruff-light"].clone();
+        candidate["ignore"] = json!(["F821"]);
+        let config = fs::read(engine::home().unwrap().join("settings.toml")).unwrap();
+        let impact = dispatch(
+            "preview_preset",
+            json!({"project":project,"name":"ruff-light","candidate":candidate,"execute":true}),
+        )
+        .unwrap();
+        assert_eq!(impact["removed"], json!(["F821"]));
+        assert_eq!(impact["quality"]["resolved"], 1);
+        assert_eq!(impact["before"], 1);
+        assert_eq!(impact["after"], 0);
+        assert_eq!(dispatch("history", Value::Null).unwrap(), json!([]));
+        assert_eq!(dispatch("jobs", Value::Null).unwrap(), json!([]));
+        assert_eq!(
+            fs::read(engine::home().unwrap().join("settings.toml")).unwrap(),
+            config
+        );
         let result = dispatch("check", req).unwrap();
         let id = result["id"].clone();
         assert_eq!(result["reports"][0]["original"], "");

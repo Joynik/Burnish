@@ -8,6 +8,7 @@
   diagnostics with `--format agent` and `burnish finding`.
 - Choose Git scope, preview files, inspect results, open a local editor, and compare timings on
   desktop.
+- Preview a preset draft, compare its diagnostics on a selected project, then save or discard it.
 - Opt in to incremental clean-file reuse for isolated Ruff checks with `--incremental`.
 
 ### Changed
