@@ -1,23 +1,20 @@
-# Native macOS isolation experiment
+# macOS isolation
 
-Burnish has a Rust probe for synthetic projects. It uses the system sandbox-exec utility. It
-requires no container engine, downloaded image, background service or third-party Rust crate. Apple
-marks this utility as deprecated in its local manual. Treat it as a replaceable experiment. The CLI
-and desktop do not yet launch checks.
+The desktop and CLI use the same Rust launcher. It requires the deprecated macOS sandbox-exec
+utility. No Docker image or background service is required.
 
-## What the probe does
+1. Resolve the project, temporary workspace and cache. Reject overlapping project storage.
+2. Clear the inherited environment and use a private home and temporary directory.
+3. Allow reads, subprocesses and writes to the workspace, leased tool cache and /dev/null.
+4. Capture stdout and stderr. Enforce a timeout and output limit. Stop the process group on
+   cancellation. Never retry without isolation.
 
-1. Resolve project and work directories and reject overlapping roots.
-2. Start a trusted absolute executable with a clean environment and a private work directory.
-3. Apply a default-deny profile. Permit file reads, process creation, sysctl reads and writes to the
-   work directory and /dev/null. Direct scratch data and tool caches outside the project.
-4. Return the child status and captured streams. Never retry without the profile.
-
-The caller owns the fresh work directory and cleanup. Do not pass a shared or populated directory.
-The profile permits broad reads. It does not protect user secrets against untrusted code. An actual
-runner still needs a read policy, descriptor control, bounded output, timeouts, descendant cleanup
-and crash recovery. Network tests cover a direct TCP connection to a local listener. They do not
-establish that every indirect communication channel is blocked.
+Only check trusted projects and executables. The profile allows broad reads. A tool can include
+private file contents in diagnostics. Direct network access is denied. Tests cover a loopback TCP
+connection and child processes. They cannot establish that all indirect channels are blocked. A
+crash or a detached process can leave temporary data. Remove unused caches from Settings. Cargo uses
+a temporary home with links to existing local dependency trees. The sandbox restricts writes to
+these trees. Repository build scripts may execute inside the sandbox.
 
 ## Reproduce
 
@@ -47,8 +44,8 @@ storage. Never prune unrelated images, volumes or build caches.
 
 ## Platform boundary
 
-All callers use `sandbox::run`. The shared module validates roots, clears the inherited environment,
-sets external cache paths and captures output. A private backend constructs the protected launch.
-Only the macOS adapter depends on sandbox-exec and the embedded profile. Unsupported platforms
-return an error before workspace setup. A failed launcher can also return a nonzero status. Callers
-must not retry the command directly.
+Callers use `sandbox::run` or `sandbox::cached`. The shared module validates roots, clears the
+inherited environment, sets external cache paths and captures output. A private backend constructs
+the protected launch. Only the macOS adapter depends on sandbox-exec and the embedded profile.
+Unsupported platforms return an error before workspace setup. A failed launcher can also return a
+nonzero status. Callers must not retry the command directly.

@@ -1,69 +1,45 @@
 # Diagnostic parser templates
 
-Design preview. These are illustrative fixtures for the proposed editor.
+Use the parser sample field to check a mapping before running the tool. Select stdout by default or
+set the tool field `stream` to `stderr`. Original output remains available in both cases.
 
-A parser converts tool output into diagnostics for Human, Compact and JSON views. Original output
-remains available. Choose stdout, stderr or a designated temporary report file.
+## JSON
 
-## Select a template
-
-| Template | Record source |
-| --- | --- |
-| JSON array | Each element of the root array |
-| JSON object | An array under a selected field |
-| JSON Lines | One JSON object per line |
-| Regex | Named captures from bounded text matches |
-| SARIF | Results grouped by run |
-| Plain text | Raw text without guaranteed diagnostic fields |
-
-## Map a sample
-
-Paste a synthetic sample into the editor.
+For this sample
 
 ```json
-{"diagnostics":[{"filename":"src/main.py","location":{"row":42,"column":5},"code":"E102","message":"Unknown variable","severity":"notice"}]}
+{"issues":[{"location":{"path":"app.py","row":7},"id":"E01","text":"Missing name","level":"high"}]}
 ```
 
-Select the record array, map nested fields and normalize severity.
+put this object in the tool's `parser` field.
 
-```toml
-[parser]
-format = "json"
-records = "diagnostics"
-
-[parser.fields]
-file = "filename"
-line = "location.row"
-column = "location.column"
-message = "message"
-rule = "code"
-severity = "severity"
-
-[parser.severity]
-notice = "info"
-warning = "warning"
-error = "error"
+```json
+{
+    "format": "json",
+    "records": "issues",
+    "fields": {
+        "file": "location.path",
+        "line": "location.row",
+        "rule": "id",
+        "message": "text",
+        "severity": "level"
+    },
+    "severity": {"high": "error"}
+}
 ```
 
-The expected compact preview is shown below.
+Omit `records` for a top-level array. Dot-separated fields accept numeric array indexes. Each record
+needs a nonempty message. Default field names are file, line, column, rule, message and severity.
+Use `jsonl` for one object per line.
 
-```text
-src/main.py:42:5 info E102 Unknown variable
+## Regular expressions
+
+For `app.py:7: Missing name`, use named captures in a JSON string.
+
+```json
+{"format":"regex","pattern":"^(?P<file>.+):(?P<line>[0-9]+): (?P<message>.+)$"}
 ```
 
-Normalize paths relative to the project. Declare coordinate bases for each tool. Keep unknown values
-visible and retain the original severity. Never invent a file, location or rule. Only offer
-operations supported by the available fields.
-
-## Validate a parser
-
-1. Test a valid report, a valid empty report and multiple records.
-2. Include malformed input, mixed valid and invalid records, unknown severity and missing fields.
-3. Verify the distinction between findings, execution failure and an unsupported output version.
-4. Save sanitized samples and expected diagnostics with the definition.
-
-Report partial results when only some records decode. Report a parse failure when the expected
-structure is absent. Never convert an invalid report into zero findings. Use bounded input sizes and
-declarative mappings. Templates cannot execute scripts.
-
-See [tool definitions](TOOLS.md) and [result commands](CLI.md).
+Each nonempty line must match. Mixed valid and invalid records produce a partial report. A
+completely unreadable report fails parsing. Use `sarif` for SARIF results with physical locations.
+Use `text` for unstructured output. Text has no per-finding filters or comparison data.

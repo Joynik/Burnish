@@ -1,7 +1,7 @@
-# Burnish CLI design preview
+# Burnish CLI
 
-These examples describe the proposed CLI. The current scaffold has no runnable Burnish commands. The
-desktop bundle will include the CLI. Installing its command link will be optional.
+Use the bundled executable or install its optional link in `~/.local/bin` from Settings. The desktop
+can remain closed.
 
 ## Check a project
 
@@ -29,16 +29,12 @@ burnish doctor
 burnish doctor --project .
 burnish doctor --tool ruff
 burnish explain --project . --level strict
-burnish explain --project . --tool ruff --rule F401
+burnish explain --project . --tool ruff
 ```
 
-Doctor checks tool availability, compatibility and storage. Each check runs Doctor unless
-`--no-doctor` applies to that invocation. Protection checks always run. Explain shows the effective
-settings, inherited values and override sources.
-
-If filesystem protection fails, the default is to stop. The proposed `--allow-unsandboxed` option
-requests a one-run exception. It cannot guarantee read-only access. An agent must obtain explicit
-user permission first. Offline restrictions still apply.
+Doctor checks the planned tool paths, trust, timeouts and Cargo manifest. Use `--no-doctor` to skip
+preflight for one invocation. Isolation remains mandatory. Explain prints the resolved steps as
+JSON. Use `burnish jobs` to inspect the queue and `burnish cancel 12` to cancel job 12.
 
 ## Read saved results
 
@@ -56,5 +52,14 @@ counts. Requesting a different page does not rerun the check.
 
 Compare with a pinned baseline or the previous comparable run. Check comparison warnings before
 interpreting changes. Excluded findings remain available. Agent exclusions require a reason. A
-missing tool, incomplete parse or cancelled step must never be interpreted as a clean run. Numeric
-CLI exit codes and the final JSON schema remain subject to integration tests.
+missing tool, incomplete parse or cancelled step must never be interpreted as a clean run.
+
+## Exit codes
+
+- 0 means no matching findings.
+- 1 means matching findings or a text tool with a findings exit code.
+- 2 means a failed or incomplete check, invalid request or unavailable comparison.
+
+Use `burnish exclude 142 --tool ruff --rule F401 --path app.py --reason "Public re-export"` for a
+matching finding in run 142. Add `--directory` for a directory. CLI exclusions are marked Agent. Use
+`--include-excluded` to inspect them. Original streams always retain excluded records.
