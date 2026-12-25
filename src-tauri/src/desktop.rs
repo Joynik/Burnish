@@ -46,6 +46,12 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             data["tool"].as_str().unwrap_or_default(),
             data["text"].as_str(),
         ),
+        "preview_tool" => Ok(json!(my_project::custom::preview(
+            &settings,
+            Path::new(data["project"].as_str().unwrap_or_default()),
+            serde_json::from_value(data["definition"].clone())?,
+            data["target"].as_str().unwrap_or_default()
+        )?)),
         "parse" => {
             let parser: my_project::parser::Parser =
                 serde_json::from_value(data["parser"].clone())?;
@@ -213,6 +219,14 @@ mod tests {
         let req = json!({"project":project,"level":"light","path":[],"no_doctor":false,"profile":null,"lang":null});
         let plan = dispatch("explain", req.clone()).unwrap();
         assert_eq!(plan[0]["preset"], "ruff-light");
+        let draft = json!({"project":project,"target":"a.py","definition":{"executable":"/bin/echo","args":["{target}"],"parser":{"format":"text"},"trusted":true}});
+        let preview = dispatch("preview_tool", draft.clone()).unwrap();
+        assert_eq!(preview["status"], "passed");
+        assert!(preview["original"].as_str().unwrap().contains("a.py"));
+        let mut blocked = draft;
+        blocked["definition"]["trusted"] = false.into();
+        assert!(dispatch("preview_tool", blocked).is_err());
+        assert_eq!(dispatch("history", Value::Null).unwrap(), json!([]));
         let result = dispatch("check", req).unwrap();
         let id = result["id"].clone();
         let mut finding = result["reports"][0]["findings"][0].clone();

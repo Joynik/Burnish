@@ -35,6 +35,10 @@ const empty: Preset = {
 };
 const languages = ["python", "rust", "javascript", "shell", "markdown", "toml"];
 export function Editor({ s, save, t }: Props) {
+    const [project, choose] = useState(""),
+        [target, scope] = useState(""),
+        [running, run] = useState(false);
+    const editTarget = useEvent((e: React.ChangeEvent<HTMLInputElement>) => scope(e.target.value));
     const [keysForArgs, setKeys] = useState<string[]>(["target"]);
     const [name, id] = useState(""),
         [args, set] = useState(base.args),
@@ -119,6 +123,22 @@ export function Editor({ s, save, t }: Props) {
             result(String(e));
         }
     });
+    const preview = useEvent(async () => {
+        try {
+            run(true);
+            result(
+                JSON.stringify(
+                    await api("preview_tool", { project, target, definition: definition() }),
+                    null,
+                    2,
+                ),
+            );
+        } catch (e) {
+            result(String(e));
+        } finally {
+            run(false);
+        }
+    });
     const apply = useEvent(() => {
         try {
             if (
@@ -148,6 +168,7 @@ export function Editor({ s, save, t }: Props) {
         }
     });
     const append = useEvent(() => {
+        trust(false);
         set([...args, ""]);
         setKeys([...keysForArgs, crypto.randomUUID()]);
     });
@@ -159,11 +180,14 @@ export function Editor({ s, save, t }: Props) {
         }
     });
     function edit(i: number) {
-        return (e: React.ChangeEvent<HTMLInputElement>) =>
+        return (e: React.ChangeEvent<HTMLInputElement>) => {
+            trust(false);
             set(args.map((a, j) => (i === j ? e.target.value : a)));
+        };
     }
     function move(i: number) {
         return () => {
+            trust(false);
             const ids = [...keysForArgs];
             ids.splice(i - 1, 0, ...ids.splice(i, 1));
             setKeys(ids);
@@ -174,13 +198,20 @@ export function Editor({ s, save, t }: Props) {
     }
     function remove(i: number) {
         return () => {
+            trust(false);
             setKeys(keysForArgs.filter((_, j) => i !== j));
             set(args.filter((_, j) => i !== j));
         };
     }
     const identify = useEvent((e: React.ChangeEvent<HTMLInputElement>) => id(e.target.value));
-    const command = useEvent((e: React.ChangeEvent<HTMLInputElement>) => path(e.target.value));
-    const settings = useEvent((e: React.ChangeEvent<HTMLTextAreaElement>) => json(e.target.value));
+    const command = useEvent((e: React.ChangeEvent<HTMLInputElement>) => {
+        trust(false);
+        path(e.target.value);
+    });
+    const settings = useEvent((e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        trust(false);
+        json(e.target.value);
+    });
     const example = useEvent((e: React.ChangeEvent<HTMLTextAreaElement>) => input(e.target.value));
     const consent = useEvent(() => trust(!trusted));
     const keys = Object.keys(s.tools);
@@ -270,6 +301,35 @@ export function Editor({ s, save, t }: Props) {
                 </label>
                 <Button onClick={apply}>{t("Save to Standard", "Сохранить в Standard")}</Button>
             </div>
+            <details>
+                <summary>{t("Test command in isolation", "Пробный запуск в песочнице")}</summary>
+                <div className="line">
+                    <Pick
+                        label={t("Project", "Проект")}
+                        items={Object.keys(s.projects)}
+                        value={project}
+                        set={choose}
+                    />
+                    <Input
+                        value={target}
+                        onChange={editTarget}
+                        placeholder={t("Optional relative path", "Относительный путь, если нужен")}
+                    />
+                    <Button
+                        variant="outline"
+                        disabled={!trusted || !project || !exe || running}
+                        onClick={preview}
+                    >
+                        {t("Test command", "Проверить команду")}
+                    </Button>
+                </div>
+                <small>
+                    {t(
+                        "30 second limit. The test skips history and discards its cache.",
+                        "Лимит 30 секунд. Пробный запуск не попадает в историю. Кеш удаляется.",
+                    )}
+                </small>
+            </details>
             {out && <pre>{out}</pre>}
         </>
     );

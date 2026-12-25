@@ -122,3 +122,56 @@ fn template_round_trip() {
     assert_eq!(parsed.args, tool.args);
     assert!(!parsed.trusted)
 }
+
+/// Execute a reviewed draft without persisting the command, its cache or its report.
+pub fn preview(s: &Settings, project: &Path, draft: Tool, target: &str) -> Result<Report> {
+    use crate::{engine, plan, workspace::Workspace};
+    ensure!(draft.trusted, "review and trust the command first");
+    let project = project.canonicalize()?;
+    let local = s
+        .projects
+        .get(project.to_string_lossy().as_ref())
+        .context("select a registered project")?;
+    let mut targets = vec![];
+    if !target.trim().is_empty() {
+        let path = project.join(target).canonicalize()?;
+        ensure!(path.starts_with(&project), "target outside project");
+        targets.push(path.display().to_string());
+    }
+    let mut preview = Settings::default();
+    preview
+        .tools
+        .insert("draft".into(), serde_json::to_value(&draft)?);
+    preview.presets.insert(
+        "draft-test".into(),
+        crate::settings::Preset {
+            timeout: 30,
+            ..Default::default()
+        },
+    );
+    preview
+        .profiles
+        .insert("preview".into(), vec!["draft-test".into()]);
+    let request = plan::Request {
+        project: project.clone(),
+        profile: Some("preview".into()),
+        ..Default::default()
+    };
+    let steps = plan::build(&request, &preview)?;
+    plan::doctor(&steps, &preview)?;
+    let root = engine::home()?;
+    engine::storage(&project, &root)?;
+    let temp = s.directory(&root, "temporary")?;
+    engine::storage(&project, &temp)?;
+    let db = crate::store::open(&root, &project, s)?;
+    let job = crate::jobs::Job::start(&db, &root, &project, "Desktop")?;
+    job.step("preview")?;
+    let work = Workspace::create(&temp)?;
+    let cache = work.path().join("preview-cache");
+    fs::create_dir(&cache)?;
+    preview.variables.clone_from(&s.variables);
+    preview
+        .projects
+        .insert(project.display().to_string(), local.clone());
+    draft.run(&steps[0], &project, work.path(), &targets, &preview, &cache)
+}

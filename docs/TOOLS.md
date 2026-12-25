@@ -43,3 +43,10 @@ trusted path before selecting it. Set global launcher paths in Tools if necessar
 Burnish requests offline mode and disables environment synchronization for uv and automatic
 installation for mise. The sandbox still enforces the write and network restrictions. Shell profiles
 and user-level mise state may be unavailable. Use a direct path if a runner needs that state.
+
+## Test a draft
+
+Use Test command in isolation to select a registered project and optional relative path. Review the
+command and confirm trust. The test runs directly with a disposable cache and a 30-second timeout.
+It does not save the command or add a run to history. Editing the executable, arguments or advanced
+configuration clears trust.

@@ -23,3 +23,4 @@
 - Read 498 Russian rule explanations offline and inspect the corresponding upstream text.
 - Preview project cache usage, reset local results and revoke agent exclusions separately.
 - Recover abandoned temporary workspaces on the next check without removing active directories.
+- Test reviewed tool drafts in an isolated workspace before saving them.
