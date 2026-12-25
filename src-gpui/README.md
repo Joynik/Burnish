@@ -1,7 +1,7 @@
-# Burnish GPUI prototype
+# Burnish GPUI for macOS
 
-Compare the Checks screen with the Tauri desktop on macOS. Both clients call the same Rust engine.
-The GPUI prototype uses a separate Cargo workspace and a separate local history.
+Run the native desktop alongside Tauri on macOS. Both clients call the same Rust engine. The GPUI
+client uses a separate Cargo workspace and a separate local history.
 
 ## Run both applications
 
@@ -18,24 +18,41 @@ Choose a project → Run check → Filter diagnostics → Inspect the source
 ```
 
 For development, run `mise run start` and `mise run start:gpui` in separate terminals. Use
-`mise run test:gpui` for the prototype tests. The release build omits the GPUI driver.
+`mise run test:gpui` for the native desktop tests. The release build omits the GPUI driver.
 
 | Shortcut | Action |
 | --- | --- |
 | ⌘O | Choose a trusted folder |
 | ⌘Return | Run the selected level |
 | ⌘F | Search the report |
-| ⌘J, then ↑ or ↓ | Focus the table and inspect rows |
+| ⌘J, then ↑ or ↓ | Focus results and inspect rows |
 | ⇧⌘L | Switch between English and Russian |
 | ⇧⌘D | Switch between light and dark themes |
 
-The GPUI app starts with its own defaults under `~/.config/.burnish-gpui/`. Set `BURNISH_GPUI_HOME`
+GPUI and its bundled CLI store their data under `~/.config/.burnish-gpui/`. Set `BURNISH_GPUI_HOME`
 to a separate absolute directory to override this location. Only one GPUI instance can use each
 directory. The Tauri app keeps its usual settings and history.
 
-Only check projects you trust. The prototype uses installed tools and the existing
+Only check projects you trust. GPUI uses installed tools and the existing
 [isolation policy](../docs/ISOLATION.md). Selecting a different level clears the current report.
 Opening a finding in an editor requires that editor's command-line launcher.
 
-Use Tauri for profiles, configuration, Git scopes, saved runs, baselines and exclusions. The
-prototype stores checks in its own database and shows the current report only.
+The two apps offer the same system link names. An existing link owned by another installation stays
+in place. For comparison, invoke either CLI directly from its app's `Contents/MacOS/burnish`. Only
+the packaged app manages CLI and Skill links. GPUI does not import Tauri data automatically.
+
+## Desktop features
+
+Each row groups ten actions for comparing the clients. Some controls have different locations.
+
+| Area | Actions |
+| --- | --- |
+| Checks | Open and detect a project, set a level, choose languages, set paths, choose a profile, set Git scope and changed lines, preview files, set quality gates, review the plan and Doctor, run or cancel a check |
+| Results | Filter and sort, compare changes, switch layouts, inspect source, open an editor, review timings, read raw output, copy agent or JSON pages, pin a baseline, manage exclusions |
+| Projects | Switch or remove a project, manage project data, map levels, select runners, set trusted paths, define variables, edit local or global profiles, duplicate defaults, edit or inherit presets, compare a draft |
+| Tools | Edit a tool, order arguments, test a parser, preview a command, search the catalog, filter by topic and group, select rules in batches, update or restore a catalog, load templates, manage signed packages |
+| Settings | Open or clear history, manage storage and limits, set global executables, change appearance and language, cancel jobs, link the CLI, link Skills, compare Git settings, review and send exports, pull and import profiles |
+
+Select **Table** for sortable columns. The list and table render visible rows on demand. They keep
+the complete run in memory. Select the elapsed time for timings and baseline actions. Open **Scope**
+for Git, incremental checks, quality gates and Doctor.

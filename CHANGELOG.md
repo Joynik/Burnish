@@ -4,8 +4,9 @@
 
 ### Added
 
-- Compare the experimental GPUI Checks window with Tauri on macOS using
-  [the local prototype](src-gpui/README.md). Each app keeps separate history.
+- Compare the [native GPUI desktop](src-gpui/README.md) with Tauri on macOS. Review findings in a
+  list or a sortable table, edit project and tool settings, manage history and preview Git changes.
+  Each app has its own settings, history and bundled CLI.
 
 ## 0.2.0 — 2026-12-25
 
