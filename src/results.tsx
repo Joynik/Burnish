@@ -45,6 +45,10 @@ export function Results({
                 path: string;
                 author: string;
                 reason: string;
+                hits: number;
+                state: string;
+                last_used: number | null;
+                expires: number | null;
             }[]
         >([]);
     const mode = tab === 0 ? humanMode : 0;
@@ -316,11 +320,50 @@ export function Results({
             )}
             {mode === 4 &&
                 exclusions.map((x) => (
-                    <div className="line" key={x.id}>
-                        {label(x.author, t)} · {x.tool} · {x.rule} · {x.path} ·{" "}
-                        {x.author === "User" && x.reason === "Desktop"
-                            ? label(x.reason, t)
-                            : x.reason}
+                    <div className="exclusion-row" key={x.id}>
+                        <div>
+                            <strong>
+                                {x.tool} · {x.rule}
+                            </strong>{" "}
+                            <code>{x.path}</code>
+                            <small>
+                                {label(x.author, t)} ·{" "}
+                                {x.author === "User" && x.reason === "Desktop"
+                                    ? label(x.reason, t)
+                                    : x.reason}
+                            </small>
+                            <small>
+                                {label(x.state, t)} · {t("Matches", "Срабатываний")} {x.hits}
+                                {x.last_used &&
+                                    " · " +
+                                        t("Last used", "Последнее применение") +
+                                        " " +
+                                        new Date(x.last_used * 1000).toLocaleDateString(
+                                            document.documentElement.lang,
+                                        )}
+                                {x.expires &&
+                                    " · " +
+                                        t("Expires", "Действует до") +
+                                        " " +
+                                        new Date(x.expires * 1000).toLocaleDateString(
+                                            document.documentElement.lang,
+                                        )}
+                            </small>
+                        </div>
+                        {x.state !== "expired" && (
+                            <Button
+                                variant="outline"
+                                onClick={action("set_exclusion_disabled", {
+                                    id: x.id,
+                                    project: run.project,
+                                    disabled: x.state !== "disabled",
+                                })}
+                            >
+                                {x.state === "disabled"
+                                    ? t("Enable", "Включить")
+                                    : t("Disable", "Отключить")}
+                            </Button>
+                        )}
                         <Button variant="outline" onClick={action("revoke", x.id)}>
                             {t("Undo", "Отменить")}
                         </Button>

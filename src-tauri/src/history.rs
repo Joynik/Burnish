@@ -1,6 +1,5 @@
 use crate::outcome::Author;
 use crate::{
-    diagnostics::Finding,
     engine::{self, Run},
     settings::Settings,
     store,
@@ -58,7 +57,7 @@ pub fn read(db: &Connection, id: i64) -> Result<Run> {
     let text: String = db.query_row("SELECT body FROM runs WHERE id=?1", [id], |r| r.get(0))?;
     let mut run: Run = serde_json::from_str(&text)?;
     run.id = id;
-    apply(db, &mut run)?;
+    crate::exclusions::apply(db, &mut run, false)?;
     Ok(run)
 }
 pub(crate) fn complete(r: &Run) -> bool {
@@ -80,7 +79,7 @@ pub fn pin_blocker(run: &Run) -> Option<&'static str> {
         None
     }
 }
-fn coverage(run: &Run) -> Result<Value> {
+pub(crate) fn coverage(run: &Run) -> Result<Value> {
     let mut plan = serde_json::to_value(&run.plan)?;
     for step in plan.as_array_mut().context("invalid plan")? {
         if let Some(map) = step.as_object_mut() {
@@ -135,7 +134,7 @@ pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
         params![run.id, s.history_days],
     )?;
     tx.execute("DELETE FROM runs WHERE id<>?1 AND id IN (SELECT id FROM (SELECT id,sum(length(CAST(body AS BLOB))) OVER (ORDER BY id DESC) AS bytes FROM runs WHERE pinned=0) WHERE bytes>?2*1048576)",params![run.id,s.history_mb])?;
-    apply(&tx, run)?;
+    crate::exclusions::apply(&tx, run, true)?;
     tx.commit()?;
     Ok(())
 }
@@ -167,10 +166,23 @@ pub fn pin(db: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 pub fn exclusions(db: &Connection, project: &str) -> Result<Value> {
-    let mut stmt=db.prepare("SELECT id,tool,rule,path,directory,author,reason,run,created FROM exclusions WHERE project=?1")?;
-    Ok(json!(stmt.query_map([project],|r|Ok(json!({
- "id":r.get::<_,i64>(0)?,"tool":r.get::<_,String>(1)?,"rule":r.get::<_,String>(2)?,"path":r.get::<_,String>(3)?,"directory":r.get::<_,bool>(4)?,"author":r.get::<_,String>(5)?,"reason":r.get::<_,String>(6)?,"run":r.get::<_,i64>(7)?,"created":r.get::<_,i64>(8)?
- })))?.collect::<rusqlite::Result<Vec<_>>>()?))
+    let mut stmt=db.prepare("SELECT id,tool,rule,path,directory,author,reason,run,created,hits,last_used,disabled,expires,misses,unixepoch() FROM exclusions WHERE project=?1")?;
+    let rows=stmt.query_map([project],|r|{
+        let path=r.get::<_,String>(3)?;
+        let disabled=r.get::<_,bool>(11)?;
+        let expires=r.get::<_,Option<i64>>(12)?;
+        let now=r.get::<_,i64>(14)?;
+        let state=if disabled {"disabled"} else if expires.is_some_and(|v|v<=now) {"expired"}
+            else if Path::new(project).is_dir() && matches!(Path::new(project).join(&path).try_exists(),Ok(false)) {"orphaned"}
+            else if r.get::<_,i64>(13)? >=3 {"unused"} else {"active"};
+        Ok(json!({
+            "id":r.get::<_,i64>(0)?,"tool":r.get::<_,String>(1)?,"rule":r.get::<_,String>(2)?,
+            "path":path,"directory":r.get::<_,bool>(4)?,"author":r.get::<_,String>(5)?,
+            "reason":r.get::<_,String>(6)?,"run":r.get::<_,i64>(7)?,"created":r.get::<_,i64>(8)?,
+            "hits":r.get::<_,i64>(9)?,"last_used":r.get::<_,Option<i64>>(10)?,"expires":expires,"state":state
+        }))
+    })?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(json!(rows))
 }
 pub fn exclude(
     db: &Connection,
@@ -179,9 +191,10 @@ pub fn exclude(
     rule: &str,
     path: &str,
     directory: bool,
-    origin: (Author, &str),
+    origin: (Author, &str, Option<u32>),
 ) -> Result<()> {
-    let (author, reason) = origin;
+    let (author, reason, days) = origin;
+    ensure!(days.is_none_or(|n| n > 0 && n <= 36500), "invalid expiry");
     let run = read(db, id)?;
     ensure!(
         !reason.trim().is_empty()
@@ -199,7 +212,7 @@ pub fn exclude(
             .any(|f| f.tool == tool && f.code == rule && matches_path(&f.file, path, directory)),
         "no matching finding"
     );
-    db.execute("INSERT INTO exclusions(project,tool,rule,path,directory,author,reason,run) VALUES(?,?,?,?,?,?,?,?)",params![run.project,tool,rule,path,directory,author.as_str(),reason,id])?;
+    db.execute("INSERT INTO exclusions(project,tool,rule,path,directory,author,reason,run,expires,coverage) VALUES(?,?,?,?,?,?,?,?,unixepoch()+?*86400,?)",params![run.project,tool,rule,path,directory,author.as_str(),reason,id,days,coverage(&run)?.to_string()])?;
     Ok(())
 }
 fn matches_path(file: &str, path: &str, dir: bool) -> bool {
@@ -209,30 +222,12 @@ fn matches_path(file: &str, path: &str, dir: bool) -> bool {
         file == path
     }
 }
-fn excluded(list: &Value, f: &Finding) -> bool {
-    list.as_array().unwrap().iter().any(|x| {
-        x["rule"] == f.code
-            && x["tool"] == f.tool
-            && matches_path(&f.file, x["path"].as_str().unwrap(), x["directory"] == true)
-    })
-}
-
-pub fn has_active(db: &Connection, project: &str, report: &engine::Report) -> Result<bool> {
-    let list = exclusions(db, project)?;
-    Ok(report.findings.is_empty() || report.findings.iter().any(|f| !excluded(&list, f)))
-}
-fn apply(db: &Connection, run: &mut Run) -> Result<()> {
-    let list = exclusions(db, &run.project)?;
-    for f in run.reports.iter_mut().flat_map(|r| &mut r.findings) {
-        f.excluded = excluded(&list, f)
-    }
-    Ok(())
-}
+pub use crate::exclusions::has_active;
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::outcome::StepStatus;
-    use crate::{engine::Report, plan::Step};
+    use crate::{diagnostics::Finding, engine::Report, plan::Step};
     fn fixture() -> Run {
         let step:Step=serde_json::from_value(json!({"tool":"ruff","executable":"ruff","source":"global","profile":"a","profile_source":"global","preset":"a","settings":{},"directory":"/project"})).unwrap();
         let finding:Finding=serde_json::from_value(json!({"tool":"ruff","file":"dir/a.py","code":"F821","line":1,"column":2,"message":"name","severity":"error"})).unwrap();
@@ -252,6 +247,55 @@ mod tests {
                 findings: vec![finding],
             }],
         }
+    }
+    #[test]
+    fn usage_tracks_only_real_checks_and_inactivity_requires_comparable_scope() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = store::open(tmp.path(), Path::new("/project"), &Settings::default()).unwrap();
+        let mut first = fixture();
+        let settings = Settings::default();
+        record(&db, &mut first, &settings).unwrap();
+        exclude(
+            &db,
+            first.id,
+            "ruff",
+            "F821",
+            "dir",
+            true,
+            (Author::Agent, "test", Some(7)),
+        )
+        .unwrap();
+        let state = || exclusions(&db, &first.project).unwrap()[0].clone();
+        let mut next = fixture();
+        record(&db, &mut next, &settings).unwrap();
+        assert!(next.reports[0].findings[0].excluded);
+        read(&db, next.id).unwrap();
+        assert_eq!(state()["hits"], 1);
+        assert!(state()["last_used"].is_number());
+        for i in 0..5 {
+            let mut empty = fixture();
+            empty.reports[0].findings.clear();
+            empty.reports[0].status = if i == 0 {
+                StepStatus::Failed
+            } else {
+                StepStatus::Passed
+            };
+            if i == 1 {
+                empty.targets.push("unrelated".into());
+            }
+            record(&db, &mut empty, &settings).unwrap();
+            assert_eq!(state()["state"], if i == 4 { "unused" } else { "active" });
+        }
+        db.execute("UPDATE exclusions SET disabled=1", []).unwrap();
+        assert_eq!(state()["state"], "disabled");
+        assert!(!read(&db, next.id).unwrap().reports[0].findings[0].excluded);
+        db.execute(
+            "UPDATE exclusions SET disabled=0, expires=unixepoch()-1",
+            [],
+        )
+        .unwrap();
+        assert_eq!(state()["state"], "expired");
+        assert!(!read(&db, next.id).unwrap().reports[0].findings[0].excluded);
     }
     #[test]
     fn pins_survive_other_profiles_scopes_and_rejected_replacements() {
@@ -315,7 +359,7 @@ mod tests {
             "F821",
             "dir",
             true,
-            (Author::Agent, "legacy"),
+            (Author::Agent, "legacy", None),
         )
         .unwrap();
         let mut b = fixture();
@@ -367,7 +411,7 @@ mod tests {
             "F821",
             "dir",
             true,
-            (Author::Agent, "legacy"),
+            (Author::Agent, "legacy", None),
         )
         .unwrap();
         let r = &mut a.reports[0];

@@ -185,6 +185,21 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         "exclusions" => {
             history::exclusions(&*history::connection()?, data.as_str().unwrap_or_default())
         }
+        "set_exclusion_disabled" => {
+            let id = serde_json::from_value::<i64>(data["id"].clone())?;
+            let disabled = serde_json::from_value::<bool>(data["disabled"].clone())?;
+            let project = data["project"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing project"))?;
+            anyhow::ensure!(
+                history::connection()?.execute(
+                    "UPDATE exclusions SET disabled=?1 WHERE project=?2 AND id=?3",
+                    rusqlite::params![disabled, project, id]
+                )? == 1,
+                "unknown exclusion"
+            );
+            Ok(Value::Null)
+        }
         "revoke" => {
             history::connection()?
                 .execute("DELETE FROM exclusions WHERE id=?1", [data.as_i64()])?;
@@ -218,7 +233,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 data["code"].as_str().unwrap_or_default(),
                 data["file"].as_str().unwrap_or_default(),
                 data["directory"] == true,
-                (my_project::outcome::Author::User, "Desktop"),
+                (my_project::outcome::Author::User, "Desktop", None),
             )?;
             tx.commit()?;
             Ok(Value::Null)

@@ -35,21 +35,33 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
         "configured database unavailable"
     );
     engine::storage(project, &dir)?;
-    let db = if s.database.is_empty() {
+    let mut db = if s.database.is_empty() {
         Connection::open(path)?
     } else {
         Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?
     };
     let version: u32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    ensure!(version <= 1, "unsupported history database");
-    if version == 0 {
-        db.execute_batch("BEGIN IMMEDIATE;
- CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, created INTEGER DEFAULT(unixepoch()), pinned INTEGER DEFAULT 0, body TEXT NOT NULL);
+    ensure!(version <= 2, "unsupported history database");
+    if version < 2 {
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        // A concurrent client may have finished migration while we waited.
+        let current: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        ensure!(current <= 2, "unsupported history database");
+        if current < 2 {
+            tx.execute_batch(" CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, created INTEGER DEFAULT(unixepoch()), pinned INTEGER DEFAULT 0, body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS by_project ON runs(project,id);
- PRAGMA user_version=1; COMMIT;")?;
+CREATE TABLE IF NOT EXISTS exclusions(id INTEGER PRIMARY KEY,project TEXT,tool TEXT,rule TEXT,path TEXT,directory INTEGER,author TEXT,reason TEXT,run INTEGER,created INTEGER DEFAULT(unixepoch()),UNIQUE(project,tool,rule,path,directory));
+ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,source TEXT,step TEXT,cancelled INTEGER DEFAULT 0);
+ ALTER TABLE exclusions ADD COLUMN hits INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE exclusions ADD COLUMN last_used INTEGER;
+ ALTER TABLE exclusions ADD COLUMN misses INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE exclusions ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE exclusions ADD COLUMN expires INTEGER;
+ ALTER TABLE exclusions ADD COLUMN coverage TEXT;
+ PRAGMA user_version=2;")?;
+        }
+        tx.commit()?;
     }
-    db.execute_batch("CREATE TABLE IF NOT EXISTS exclusions(id INTEGER PRIMARY KEY,project TEXT,tool TEXT,rule TEXT,path TEXT,directory INTEGER,author TEXT,reason TEXT,run INTEGER,created INTEGER DEFAULT(unixepoch()),UNIQUE(project,tool,rule,path,directory));")?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,source TEXT,step TEXT,cancelled INTEGER DEFAULT 0);")?;
     Ok(db)
 }
 
@@ -165,4 +177,22 @@ fn relocation_does_not_overwrite_a_newer_settings_save() {
     assert!(relocate(root, &old, &next).is_err());
     assert_eq!(Settings::load(root).unwrap().language, "ru");
     assert!(!root.join("new").exists());
+}
+
+#[test]
+fn v1_exclusions_survive_migration_and_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir(root.join("database")).unwrap();
+    let db = Connection::open(root.join("database/runs.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE exclusions(id INTEGER PRIMARY KEY,project TEXT,tool TEXT,rule TEXT,path TEXT,directory INTEGER,author TEXT,reason TEXT,run INTEGER,created INTEGER DEFAULT(unixepoch()),UNIQUE(project,tool,rule,path,directory));
+        INSERT INTO exclusions(project,tool,rule,path,directory,author,reason,run) VALUES('p','ruff','F401','test.py',0,'Agent','public',1); PRAGMA user_version=1;").unwrap();
+    drop(db);
+    for _ in 0..2 {
+        let db = open(root, Path::new("/project"), &Settings::default()).unwrap();
+        let list = crate::history::exclusions(&db, "p").unwrap();
+        assert_eq!(list[0]["reason"], "public");
+        assert_eq!(list[0]["hits"], 0);
+        assert_eq!(list[0]["state"], "active");
+    }
 }

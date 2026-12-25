@@ -109,3 +109,10 @@ Burnish uses normalized source lines and nearby declaration names to distinguish
 diagnostics. These hints are heuristic. For unavailable source or files larger than 4 MiB, Burnish
 falls back to matching tool, path, rule and message. Inspect uncertain duplicates with
 `--change ambiguous`. A new-only query returns exit code 2 if ambiguity prevents a reliable answer.
+
+## Exclusion review
+
+Use `exclude --expires-days 7` to limit an agent exclusion to one week. Omit the option to leave it
+open-ended. Inspect `exclusions` for state, match count and last use. Disabled and expired rules no
+longer hide diagnostics. Missing paths and three consecutive misses on comparable full checks flag
+an exclusion for review. Burnish keeps the record until you explicitly remove it.

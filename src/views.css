@@ -431,3 +431,25 @@ output {
     background: var(--primary);
     border-radius: 8px;
 }
+
+.exclusion-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+}
+.exclusion-row > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.exclusion-row strong {
+    font-size: 14px;
+    letter-spacing: normal;
+    margin-right: 6px;
+}
+.exclusion-row small {
+    display: block;
+    margin-top: 4px;
+}

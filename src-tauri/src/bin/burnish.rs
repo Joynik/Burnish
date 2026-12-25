@@ -56,6 +56,8 @@ enum Action {
         directory: bool,
         #[arg(long)]
         reason: String,
+        #[arg(long)]
+        expires_days: Option<u32>,
     },
     Check(Input),
     Doctor(Input),
@@ -152,6 +154,7 @@ fn run() -> anyhow::Result<u8> {
             path,
             directory,
             reason,
+            expires_days,
         } => {
             history::exclude(
                 &*history::connection()?,
@@ -160,7 +163,7 @@ fn run() -> anyhow::Result<u8> {
                 &rule,
                 &path,
                 directory,
-                (my_project::outcome::Author::Agent, &reason),
+                (my_project::outcome::Author::Agent, &reason, expires_days),
             )?;
             return Ok(0);
         }
