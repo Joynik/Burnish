@@ -47,6 +47,7 @@ function App({ initial }: { initial: Settings }) {
         document.documentElement.lang = s.language;
         document.documentElement.style.setProperty("--primary", accent(s.color, s.dark));
     }, [s]);
+    const generation = useRef(0);
     const dialog = useRef<HTMLDialogElement>(null);
     useEffect(() => {
         const element = dialog.current;
@@ -70,6 +71,9 @@ function App({ initial }: { initial: Settings }) {
             });
     };
     function select(path: string) {
+        generation.current++;
+        pending(false);
+        explain("");
         choose(path);
         scope("");
         chooseProfile("");
@@ -94,10 +98,14 @@ function App({ initial }: { initial: Settings }) {
         select(path);
     }
     async function check(preview = false, probe = false) {
+        const request = ++generation.current;
         pending(true);
         fail("");
         try {
             await queue.current;
+            if (request !== generation.current) {
+                return;
+            }
             if (saveError.current) {
                 throw Error(saveError.current);
             }
@@ -115,14 +123,24 @@ function App({ initial }: { initial: Settings }) {
                 profile: profile && profile !== "—" ? profile : null,
             };
             if (preview) {
-                explain(JSON.stringify(await api(probe ? "doctor" : "explain", req), null, 2));
+                const data = await api(probe ? "doctor" : "explain", req);
+                if (request === generation.current) {
+                    explain(JSON.stringify(data, null, 2));
+                }
             } else {
-                show(await api<Run>("check", req));
+                const result = await api<Run>("check", req);
+                if (request === generation.current) {
+                    show(result);
+                }
             }
         } catch (e) {
-            fail(String(e));
+            if (request === generation.current) {
+                fail(String(e));
+            }
         } finally {
-            pending(false);
+            if (request === generation.current) {
+                pending(false);
+            }
         }
     }
     const [target, scope] = useState(""),
@@ -175,6 +193,8 @@ function App({ initial }: { initial: Settings }) {
         explain("");
     });
     const closePlan = useEvent(() => {
+        generation.current++;
+        pending(false);
         return explain("");
     });
     function openSection(i: number) {
@@ -260,6 +280,7 @@ function App({ initial }: { initial: Settings }) {
                                                 "Effective configuration",
                                                 "Итоговые настройки",
                                             )}
+                                            disabled={busy}
                                             onClick={showPlan}
                                         >
                                             <Info />

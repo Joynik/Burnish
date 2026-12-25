@@ -101,14 +101,20 @@ export function ConfirmAction({
     t: import("./model").Translate;
     action: () => void;
 }) {
+    const [container, setContainer] = React.useState<HTMLDialogElement | null>(null);
+    const mount = React.useCallback((node: HTMLButtonElement | null) => {
+        if (node) {
+            setContainer(node.closest("dialog"));
+        }
+    }, []);
     return (
         <AlertDialog.Root>
             <AlertDialog.Trigger asChild>
-                <Button variant="outline" aria-label={label} title={label}>
+                <Button ref={mount} variant="outline" aria-label={label} title={label}>
                     {icon ?? label}
                 </Button>
             </AlertDialog.Trigger>
-            <AlertDialog.Portal>
+            <AlertDialog.Portal container={container}>
                 <AlertDialog.Overlay className="shade" />
                 <AlertDialog.Content className="confirm">
                     <AlertDialog.Title>{label}</AlertDialog.Title>

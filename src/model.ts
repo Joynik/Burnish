@@ -109,3 +109,12 @@ export function duplicateFactory(
         profiles: { ...s.profiles, [profile + suffix]: base.map((k) => k + suffix) },
     };
 }
+
+export function memberships(s: Settings, id: string) {
+    return Object.keys(s.profiles).filter((profile) =>
+        s.profiles[profile].some((step) => step.split("-")[0] === id),
+    );
+}
+export function unstructured(report: Report) {
+    return report.status === "findings" && !report.findings.length;
+}

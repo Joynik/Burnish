@@ -6,7 +6,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
 import { Pick, Row } from "./fields";
-import { api, type Preset, type Save, type Settings, type Translate } from "./model";
+import { api, memberships, type Preset, type Save, type Settings, type Translate } from "./model";
 import { PackageEditor } from "./package-editor";
 import { templates } from "./templates";
 type Props = { s: Settings; t: Translate; save: Save };
@@ -41,6 +41,7 @@ export function Editor({ s, save, t }: Props) {
         [running, run] = useState(false);
     const editTarget = useEvent((e: React.ChangeEvent<HTMLInputElement>) => scope(e.target.value));
     const [keysForArgs, setKeys] = useState<string[]>(["target"]);
+    const [editing, editTool] = useState("");
     const [name, id] = useState(""),
         [args, set] = useState(base.args),
         [exe, path] = useState(""),
@@ -51,6 +52,7 @@ export function Editor({ s, save, t }: Props) {
         [advanced, json] = useState(JSON.stringify(base, null, 2)),
         [trusted, trust] = useState(false);
     const fromTemplate = useEvent((v: string) => {
+        editTool("");
         const [selectedLanguage, program, parameters] = templates[v];
         id(v === "bunlint" || v === "bunfmt" ? v + "_custom" : v);
         path(program);
@@ -87,6 +89,7 @@ export function Editor({ s, save, t }: Props) {
         return { ...d, executable: exe, args, parser: { ...d.parser, format }, trusted };
     }
     const load = useEvent((v: string) => {
+        editTool(v);
         const d = s.tools[v] as typeof base;
         id(v);
         set(d.args);
@@ -159,6 +162,11 @@ export function Editor({ s, save, t }: Props) {
                     ),
                 );
             }
+            if (editing && editing === name) {
+                save({ tools: { ...s.tools, [name]: definition() } });
+                result(t("Tool updated", "Инструмент обновлён"));
+                return;
+            }
             const key = name + "-standard",
                 profile = language + "-standard",
                 steps = s.profiles[profile] ?? [];
@@ -168,6 +176,7 @@ export function Editor({ s, save, t }: Props) {
                 profiles: { ...s.profiles, [profile]: [...new Set([...steps, key])] },
                 levels: { ...s.levels, [profile]: s.levels[profile] ?? profile },
             });
+            editTool(name);
             result(t("Added to ", "Добавлено в ") + profile);
         } catch (e) {
             result(String(e));
@@ -223,6 +232,7 @@ export function Editor({ s, save, t }: Props) {
     const useDraft = useEvent((kind: string, key: string, data: unknown) => {
         const d = kind === "tool" ? (data as typeof base) : { ...definition(), parser: data };
         if (kind === "tool") {
+            editTool("");
             id(key);
             set(d.args);
             setKeys(d.args.map(() => crypto.randomUUID()));
@@ -254,7 +264,7 @@ export function Editor({ s, save, t }: Props) {
                 <Pick
                     label={t("Edit tool", "Изменить инструмент")}
                     items={keys}
-                    value={keys.includes(name) ? name : ""}
+                    value={editing}
                     set={load}
                 />
             )}
@@ -273,13 +283,22 @@ export function Editor({ s, save, t }: Props) {
                     />
                 </div>
                 <div className="field">
-                    <small>{t("Language", "Язык")}</small>
-                    <Pick
-                        label={t("Language", "Язык")}
-                        value={language}
-                        items={languages}
-                        set={lang}
-                    />
+                    {editing && editing === name ? (
+                        <>
+                            <small>{t("Profiles", "Профили")}</small>
+                            <span>{memberships(s, name).join(", ") || "—"}</span>
+                        </>
+                    ) : (
+                        <>
+                            <small>{t("Language", "Язык")}</small>
+                            <Pick
+                                label={t("Language", "Язык")}
+                                value={language}
+                                items={languages}
+                                set={lang}
+                            />
+                        </>
+                    )}
                 </div>
             </div>
             {args.map((a, i) => (
@@ -359,7 +378,11 @@ export function Editor({ s, save, t }: Props) {
                         "Доверяю этой команде. Она может читать файлы.",
                     )}
                 </label>
-                <Button onClick={apply}>{t("Save to Standard", "Сохранить в Standard")}</Button>
+                <Button onClick={apply}>
+                    {editing && editing === name
+                        ? t("Save changes", "Сохранить изменения")
+                        : t("Save to Standard", "Сохранить в Standard")}
+                </Button>
             </div>
             <details>
                 <summary>{t("Test command in isolation", "Пробный запуск в песочнице")}</summary>

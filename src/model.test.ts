@@ -107,3 +107,26 @@ test("runtime labels and combined warnings preserve technical identifiers", () =
         "F401 отсутствует в каталоге 1.2.3 Bun и Cargo могут учитывать настройки проекта.",
     );
 });
+
+import { memberships, unstructured } from "./model";
+test("editing tools uses actual profile membership without a Python default", () => {
+    const settings = {
+        profiles: {
+            "python-standard": ["ruff-standard"],
+            "shell-standard": ["shellcheck-standard"],
+            custom: ["shellcheck-alt"],
+        },
+    } as unknown as Settings;
+    expect(memberships(settings, "shellcheck")).toEqual(["shell-standard", "custom"]);
+});
+test("raw findings remain distinct from successful empty reports", () => {
+    const report = {
+        tool: "lint",
+        status: "findings",
+        original: "unparsed diagnostic",
+        stderr: "",
+        findings: [],
+    };
+    expect(unstructured(report)).toBe(true);
+    expect(unstructured({ ...report, status: "passed" })).toBe(false);
+});

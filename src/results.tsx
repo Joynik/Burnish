@@ -16,7 +16,7 @@ import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
 import { ConfirmAction, Help, Pick, Seg } from "./fields";
 import { label, warning } from "./labels";
-import { api, filterRows, type Finding, type Run, type Translate } from "./model";
+import { api, filterRows, type Finding, type Run, type Translate, unstructured } from "./model";
 export function Results({ run: initial, t }: { run: Run; t: Translate }) {
     const [tab, view] = useState(0),
         [split, layout] = useState(0),
@@ -84,6 +84,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             : !r.excluded &&
               (mode === 1 ? r.change === "new" : mode === 2 ? r.change === "existing" : true),
     );
+    const raw = run.reports.filter((r) => unstructured(r) && (!tool || tool === r.tool));
     const byTool = visible.filter((r) => !tool || r.tool === tool);
     const rows = byTool.filter((r) => !severity || r.severity === severity);
     if (sort) {
@@ -220,12 +221,13 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                             onClick={chooseTool(r)}
                         >
                             {r.tool} ·{" "}
-                            {
-                                visible.filter(
-                                    (f) =>
-                                        f.tool === r.tool && (!severity || severity === f.severity),
-                                ).length
-                            }
+                            {unstructured(r)
+                                ? label(r.status, t)
+                                : visible.filter(
+                                      (f) =>
+                                          f.tool === r.tool &&
+                                          (!severity || severity === f.severity),
+                                  ).length}
                         </Button>
                     );
                 })}
@@ -234,10 +236,22 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                 </small>
             </div>
             {run.reports
-                .filter((r) => r.stderr || !["passed", "findings"].includes(r.status))
+                .filter(
+                    (r) =>
+                        !unstructured(r) &&
+                        (r.stderr || !["passed", "findings"].includes(r.status)),
+                )
                 .map((r) => (
                     <pre key={r.tool}>
                         {r.tool} · {label(r.status, t)} {r.stderr}
+                    </pre>
+                ))}
+            {tab === 0 &&
+                raw.map((r) => (
+                    <pre key={r.tool}>
+                        {r.tool} · {t("Unstructured findings", "Замечания в текстовом виде")}
+                        {"\n"}
+                        {[r.original, r.stderr].filter(Boolean).join("\n")}
                     </pre>
                 ))}
             <div className="flexline views">
@@ -343,7 +357,11 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                 <pre>
                     {run.reports
                         .filter((r) => !tool || tool === r.tool)
-                        .map((r) => r.original)
+                        .map((r) =>
+                            [r.original, unstructured(r) ? r.stderr : ""]
+                                .filter(Boolean)
+                                .join("\n"),
+                        )
                         .join("\n")}
                 </pre>
             ) : tab === 2 ? (
@@ -370,7 +388,9 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             ) : tab === 3 ? (
                 <pre>{JSON.stringify(rows, null, 2)}</pre>
             ) : !rows.length ? (
-                <p>{t("No matching diagnostics", "Нет подходящих сообщений")}</p>
+                raw.length ? null : (
+                    <p>{t("No matching diagnostics", "Нет подходящих сообщений")}</p>
+                )
             ) : (
                 <div className={split ? "diagnostics split" : "diagnostics"}>
                     <div>
