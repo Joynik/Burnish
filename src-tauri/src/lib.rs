@@ -5,6 +5,7 @@ pub mod adapters;
 mod bun;
 pub mod coverage;
 pub mod custom;
+pub mod desktop_api;
 pub mod diagnostics;
 mod discovery;
 pub mod doctor;
