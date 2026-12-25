@@ -1,0 +1,256 @@
+import { Boxes, Folder, Info, Layers, Play, Plus, ScanLine, Settings2 } from "lucide-react";
+import * as React from "react";
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+import { Button } from "./components/ui/button";
+import { Switch } from "./components/ui/switch";
+import { useEvent } from "./event";
+import { Pick, Row } from "./fields";
+import { api, levels, pick, type Run, type Save, type Settings, translator } from "./model";
+import { Preferences, Tools } from "./pages";
+import { Results } from "./results";
+const colors = [
+    ["#285cc9", "#90b6ff"],
+    ["#bd3442", "#ff939d"],
+    ["#087354", "#62d9ad"],
+    ["#b4490d", "#ffad71"],
+];
+function App({ initial }: { initial: Settings }) {
+    const [s, update] = useState(initial),
+        [page, go] = useState(0),
+        [project, choose] = useState(Object.keys(s.projects)[0] ?? ""),
+        [level, setLevel] = useState("standard"),
+        [lang, language] = useState(""),
+        [doctor, toggle] = useState(true),
+        [busy, pending] = useState(false),
+        [error, fail] = useState(""),
+        [run, show] = useState<Run>(),
+        [plan, explain] = useState("");
+    const t = translator(s),
+        projects = Object.keys(s.projects),
+        queue = useRef(Promise.resolve());
+    useEffect(() => {
+        document.documentElement.className = s.dark ? "dark" : "";
+        document.documentElement.lang = s.language;
+        document.documentElement.style.setProperty("--primary", colors[s.color][Number(s.dark)]);
+    }, [s]);
+    const save: Save = (patch) => {
+        const next = { ...s, ...patch };
+        update(next);
+        queue.current = queue.current
+            .then(async () => {
+                await api("save", next);
+                return fail("");
+            })
+            .catch((e) => fail(String(e)));
+    };
+    function select(path: string) {
+        choose(path);
+        language("");
+        show(undefined);
+        go(0);
+    }
+    async function add() {
+        const path = await pick();
+        if (!path) {
+            return;
+        }
+        if (!projects.includes(path)) {
+            const languages = await api<string[]>("languages", path);
+            save({
+                projects: {
+                    ...s.projects,
+                    [path]: { languages, paths: {}, profiles: {}, levels: {}, variables: {} },
+                },
+            });
+        }
+        select(path);
+    }
+    async function check(preview = false) {
+        pending(true);
+        fail("");
+        try {
+            await queue.current;
+            const req = { level, project, lang: lang || null, no_doctor: !doctor };
+            if (preview) {
+                explain(JSON.stringify(await api("explain", req), null, 2));
+            } else {
+                show(await api<Run>("check", req));
+            }
+        } catch (e) {
+            fail(String(e));
+        } finally {
+            pending(false);
+        }
+    }
+    const names = [
+        t("Checks", "Проверки"),
+        t("Projects", "Проекты"),
+        t("Tools", "Инструменты"),
+        t("Settings", "Настройки"),
+    ];
+    const addProject = useEvent(() => {
+        return add().catch((e) => fail(String(e)));
+    });
+    const addButton = (
+        <Button onClick={addProject}>
+            <Plus />
+            {t("Add project", "Добавить проект")}
+        </Button>
+    );
+    const all = t("All languages", "Все языки");
+    const scopeOptions = scopeLabels(all, s.projects[project]?.languages);
+    const changeScope = useEvent((v: string) => {
+        return language(v === all ? "" : v);
+    });
+    const showPlan = useEvent(() => {
+        return check(true);
+    });
+    const startCheck = useEvent(() => {
+        return check();
+    });
+    const openSavedRun = useEvent((r: Run) => {
+        select(r.project);
+        show(r);
+    });
+    const closePlan = useEvent(() => {
+        return explain("");
+    });
+    function openSection(i: number) {
+        return () => {
+            return go(i);
+        };
+    }
+    function openProject(p: string) {
+        return () => {
+            return select(p);
+        };
+    }
+    return (
+        <>
+            <header>
+                <strong>
+                    <Layers />
+                    Burnish
+                </strong>
+                <nav>
+                    {names.map((name, i) => {
+                        const Icon = [ScanLine, Folder, Boxes, Settings2][i];
+
+                        return (
+                            <Button
+                                variant="ghost"
+                                aria-pressed={page === i}
+                                key={name}
+                                onClick={openSection(i)}
+                            >
+                                <Icon />
+                                {name}
+                            </Button>
+                        );
+                    })}
+                </nav>
+            </header>
+            <main key={page}>
+                {error && <pre role="alert">{error}</pre>}
+                {page === 0 ? (
+                    project ? (
+                        <>
+                            <div className="flexline">
+                                <div>
+                                    <small>{project}</small>
+                                    <h1>{project.split("/").pop()}</h1>
+                                </div>
+                                <div className="line">
+                                    <Pick
+                                        label={all}
+                                        items={scopeOptions}
+                                        value={lang || all}
+                                        set={changeScope}
+                                    />
+                                    <Pick
+                                        label={t("Level", "Уровень")}
+                                        items={levels}
+                                        value={level}
+                                        set={setLevel}
+                                    />
+                                    <Button
+                                        variant="outline"
+                                        title={t("Effective configuration", "Итоговые настройки")}
+                                        onClick={showPlan}
+                                    >
+                                        <Info />
+                                    </Button>
+                                    <Button disabled={busy} onClick={startCheck}>
+                                        <Play />
+                                        {busy
+                                            ? t("Checking…", "Проверка…")
+                                            : t("Run checks", "Запустить")}
+                                    </Button>
+                                </div>
+                            </div>
+                            <div className="line">
+                                <Switch id="doctor" checked={doctor} onCheckedChange={toggle} />
+                                <label htmlFor="doctor">
+                                    {t("Doctor before checks", "Диагностика перед запуском")}
+                                </label>
+                            </div>
+                            {busy && <div className="progress" />}
+                            {run && <Results key={run.id} run={run} t={t} />}
+                        </>
+                    ) : (
+                        <Row
+                            title={t("Choose a project", "Выберите проект")}
+                            hint={t(
+                                "Select a trusted local folder to run offline checks.",
+                                "Выберите доверенную папку для локальной проверки.",
+                            )}
+                        >
+                            {addButton}
+                        </Row>
+                    )
+                ) : page === 1 ? (
+                    <>
+                        <div className="flexline">
+                            <h1>{names[1]}</h1>
+                            {addButton}
+                        </div>
+                        {projects.map((p) => {
+                            return (
+                                <Row key={p} title={p} hint={s.projects[p].languages.join(", ")}>
+                                    <Button variant="outline" onClick={openProject(p)}>
+                                        {t("Open", "Открыть")}
+                                    </Button>
+                                </Row>
+                            );
+                        })}
+                    </>
+                ) : page === 2 ? (
+                    <Tools {...{ s, t, save }} />
+                ) : (
+                    <Preferences {...{ s, t, save, colors }} open={openSavedRun} />
+                )}
+                {plan && (
+                    <div className="overlay">
+                        <article>
+                            <div className="flexline">
+                                <h3>{t("Effective configuration", "Итоговые настройки")}</h3>
+                                <Button onClick={closePlan}>{t("Close", "Закрыть")}</Button>
+                            </div>
+                            <pre>{plan}</pre>
+                        </article>
+                    </div>
+                )}
+            </main>
+        </>
+    );
+}
+const root = createRoot(document.getElementById("root")!);
+api<Settings>("load")
+    .then((initial) => root.render(<App initial={initial} />))
+    .catch((e) => root.render(<pre>{String(e)}</pre>));
+
+function scopeLabels(all: string, labels: string[] = []) {
+    return [all, ...labels];
+}

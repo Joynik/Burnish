@@ -1,0 +1,76 @@
+import { invoke } from "@tauri-apps/api/core";
+export const api = <T>(op: string, data: unknown = null) => invoke<T>("api", { op, data });
+export const pick = () => invoke<string | null>("pick");
+export type Strings = Record<string, string>;
+export interface Project {
+    languages: string[];
+    paths: Strings;
+    levels: Strings;
+    profiles: Record<string, string[]>;
+    variables: Strings;
+}
+export interface Preset {
+    parent: string;
+    rules: string[];
+    ignore: string[];
+    preview: boolean;
+    project_mode: boolean;
+    timeout: number;
+    directory: string;
+    disabled: boolean;
+    stop_on_error: boolean;
+    stop_on_findings: boolean;
+}
+export interface Settings {
+    language: string;
+    dark: boolean;
+    color: number;
+    projects: Record<string, Project>;
+    paths: Strings;
+    levels: Strings;
+    presets: Record<string, Preset>;
+    profiles: Record<string, string[]>;
+    cache: string;
+    temporary: string;
+    database: string;
+    history_days: number;
+    history_mb: number;
+    cache_mb: number;
+    tools: Record<string, unknown>;
+}
+export interface Finding {
+    file: string;
+    line: number;
+    column: number;
+    code: string;
+    message: string;
+    severity: string;
+    tool: string;
+}
+export interface Report {
+    tool: string;
+    findings: Finding[];
+    original: string;
+    stderr: string;
+    status: string;
+}
+export interface Run {
+    id: number;
+    project: string;
+    reports: Report[];
+}
+export const translator = (s: Settings) => (en: string, ru: string) =>
+    s.language === "ru" ? ru : en;
+export type Translate = ReturnType<typeof translator>;
+export type Save = (patch: Partial<Settings>) => void;
+export const levels = ["light", "standard", "strict"];
+export function filterRows(run: Run, tool: string, severity: string, term: string) {
+    return run.reports
+        .flatMap((r) => r.findings)
+        .filter(
+            (r) =>
+                (!tool || tool === r.tool) &&
+                (!severity || r.severity === severity) &&
+                [r.code, r.message, r.file].join(" ").toLowerCase().includes(term.toLowerCase()),
+        );
+}

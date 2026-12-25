@@ -1,0 +1,279 @@
+import * as React from "react";
+import { type ReactNode, useEffect, useState } from "react";
+
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Switch } from "./components/ui/switch";
+import { useEvent } from "./event";
+import { Pick, Row, Seg } from "./fields";
+import { api, type Run, type Save, type Settings, type Translate } from "./model";
+type Props = { s: Settings; save: Save; t: Translate };
+function Panel({ items, children }: { items: string[]; children: (n: number) => ReactNode }) {
+    const [page, set] = useState(0);
+    function openSection(j: number) {
+        return () => {
+            return set(j);
+        };
+    }
+    return (
+        <div className="panel">
+            <aside>
+                {items.map((item, j) => {
+                    return (
+                        <Button
+                            key={item}
+                            variant="ghost"
+                            aria-pressed={page === j}
+                            onClick={openSection(j)}
+                        >
+                            {item}
+                        </Button>
+                    );
+                })}
+            </aside>
+            <div>
+                <h1>{items[page]}</h1>
+                {children(page)}
+            </div>
+        </div>
+    );
+}
+export function Tools({ s, t, save }: Props) {
+    const [name, select] = useState("ruff-standard"),
+        p = s.presets[name];
+    const change = (patch: Partial<typeof p>) =>
+        save({ presets: { ...s.presets, [name]: { ...p, ...patch } } });
+    const toolPages = React.useMemo(
+        () => [
+            t("Tools", "Инструменты"),
+            t("Presets", "Пресеты"),
+            t("Profiles", "Профили"),
+            t("Levels", "Уровни"),
+        ],
+        [t],
+    );
+    const toggleProject = useEvent((project_mode: boolean) => {
+        return change({ project_mode });
+    });
+    const enablePreview = useEvent((preview: boolean) => {
+        return change({ preview });
+    });
+    const changePath = useEvent((e: React.ChangeEvent<HTMLInputElement>) => {
+        return save({ paths: { ...s.paths, ruff: e.target.value } });
+    });
+    function assignProfile(k: string) {
+        return (x: string) => {
+            return save({ levels: { ...s.levels, [k]: x } });
+        };
+    }
+    function changeRules(k: "rules" | "ignore") {
+        return (e: React.FocusEvent<HTMLInputElement>) => {
+            return change({
+                [k]: e.target.value
+                    .split(",")
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+            });
+        };
+    }
+    return (
+        <Panel items={toolPages}>
+            {(j) => {
+                return j === 0 ? (
+                    <Row title="Ruff">
+                        <Input
+                            aria-label="Ruff"
+                            placeholder={t("Auto", "Автоматически")}
+                            value={s.paths.ruff ?? ""}
+                            onChange={changePath}
+                        />
+                    </Row>
+                ) : j === 1 ? (
+                    <>
+                        <Pick
+                            label={t("Preset", "Пресет")}
+                            items={Object.keys(s.presets)}
+                            value={name}
+                            set={select}
+                        />
+                        <Row title={t("Use project settings", "Использовать настройки проекта")}>
+                            <Switch checked={p.project_mode} onCheckedChange={toggleProject} />
+                        </Row>
+                        <Row title={t("Preview rules", "Экспериментальные правила")}>
+                            <Switch checked={p.preview} onCheckedChange={enablePreview} />
+                        </Row>
+                        {(["rules", "ignore"] as const).map((k, i) => {
+                            return (
+                                <Row
+                                    key={k}
+                                    title={i ? t("Ignore", "Исключить") : t("Rules", "Правила")}
+                                >
+                                    <Input
+                                        key={name + k}
+                                        defaultValue={p[k].join(", ")}
+                                        onBlur={changeRules(k)}
+                                    />
+                                </Row>
+                            );
+                        })}
+                    </>
+                ) : j === 2 ? (
+                    Object.entries(s.profiles).map(([k, v]) => (
+                        <Row title={k} key={k}>
+                            {v.join(" → ")}
+                        </Row>
+                    ))
+                ) : (
+                    Object.entries(s.levels).map(([k, v]) => {
+                        return (
+                            <Row key={k} title={k}>
+                                <Pick
+                                    label={k}
+                                    items={Object.keys(s.profiles)}
+                                    value={v}
+                                    set={assignProfile(k)}
+                                />
+                            </Row>
+                        );
+                    })
+                );
+            }}
+        </Panel>
+    );
+}
+function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; t: Translate }) {
+    const [rows, set] = useState<[number | string, string, number][]>([]),
+        [error, fail] = useState("");
+    useEffect(() => {
+        api<typeof rows>(history ? "history" : "storage")
+            .then(set)
+            .catch((e) => fail(String(e)));
+    }, [history]);
+    function loadRun(id: string | number) {
+        return () => {
+            return api<Run>("results", id)
+                .then(open)
+                .catch((e) => fail(String(e)));
+        };
+    }
+    return (
+        <>
+            {error || (!rows.length && t("No records", "Нет записей"))}
+            {rows.map(([id, path, n]) => {
+                return (
+                    <Row key={id} title={history ? "#" + id : id} hint={path}>
+                        {history ? (
+                            <Button variant="outline" onClick={loadRun(id)}>
+                                {new Date(n * 1000).toLocaleString()}
+                            </Button>
+                        ) : (
+                            (n / 1048576).toFixed(2) + " MB"
+                        )}
+                    </Row>
+                );
+            })}
+        </>
+    );
+}
+export function Preferences({
+    s,
+    t,
+    save,
+    open,
+    colors,
+}: Props & { open: (r: Run) => void; colors: string[][] }) {
+    const themeNames = React.useMemo(() => [t("Light", "Светлая"), t("Dark", "Тёмная")], [t]);
+    const localeNames = React.useMemo(() => ["English", "Русский"], []);
+    const settingsPages = React.useMemo(
+        () => [
+            t("Appearance", "Оформление"),
+            t("History", "История"),
+            t("Storage", "Хранилище"),
+            t("Paths", "Пути"),
+        ],
+        [t],
+    );
+    const switchLanguage = useEvent((v: string) => {
+        return save({ language: v === "English" ? "en" : "ru" });
+    });
+    const switchTheme = useEvent((i: number) => {
+        return save({ dark: !!i });
+    });
+    function changeDirectory(k: "cache" | "database" | "temporary") {
+        return (e: React.FocusEvent<HTMLInputElement>) => {
+            return save({ [k]: e.target.value });
+        };
+    }
+    function changeAccent(color: number) {
+        return () => {
+            return save({ color });
+        };
+    }
+    return (
+        <Panel items={settingsPages}>
+            {(j) => {
+                return j === 0 ? (
+                    <>
+                        <Row title={t("Interface language", "Язык интерфейса")}>
+                            <Pick
+                                label={t("Language", "Язык")}
+                                value={s.language === "en" ? "English" : "Русский"}
+                                items={localeNames}
+                                set={switchLanguage}
+                            />
+                        </Row>
+                        <Row title={t("Theme", "Тема")}>
+                            <Seg value={Number(s.dark)} items={themeNames} set={switchTheme} />
+                        </Row>
+                        <Row title={t("Accent", "Акцент")}>
+                            <span>
+                                {colors.map((pair, color) => {
+                                    const swatch = colorStyle(pair[Number(s.dark)]);
+
+                                    return (
+                                        <button
+                                            key={pair[0]}
+                                            className="dot"
+                                            aria-label={t("Color", "Цвет") + " " + (color + 1)}
+                                            style={swatch}
+                                            onClick={changeAccent(color)}
+                                        >
+                                            {s.color === color ? "✓" : ""}
+                                        </button>
+                                    );
+                                })}
+                            </span>
+                        </Row>
+                    </>
+                ) : j === 3 ? (
+                    (["cache", "database", "temporary"] as const).map((k, i) => {
+                        return (
+                            <Row
+                                key={k}
+                                title={
+                                    [
+                                        t("Cache", "Кеш"),
+                                        t("Database", "База данных"),
+                                        t("Temporary files", "Временные файлы"),
+                                    ][i]
+                                }
+                            >
+                                <Input
+                                    defaultValue={s[k]}
+                                    placeholder={t("Default", "По умолчанию")}
+                                    onBlur={changeDirectory(k)}
+                                />
+                            </Row>
+                        );
+                    })
+                ) : (
+                    <Data key={j} history={j === 1} open={open} t={t} />
+                );
+            }}
+        </Panel>
+    );
+}
+
+function colorStyle(background: string) {
+    return { background };
+}

@@ -1,0 +1,19 @@
+{
+    "productName": "Burnish",
+    "version": "0.1.0",
+    "identifier": "dev.burnish.desktop",
+    "build": {
+        "frontendDist": "../dist",
+        "beforeBuildCommand": "bun run build",
+        "features": ["desktop"]
+    },
+    "app": {
+        "windows": [
+            { "title": "Burnish", "width": 1180, "height": 810, "minWidth": 840, "minHeight": 600 }
+        ],
+        "security": {
+            "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; img-src 'self' data:"
+        }
+    },
+    "bundle": { "active": true, "targets": ["app"] }
+}
