@@ -4,7 +4,7 @@ use crate::{
     settings::Settings,
     store,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::Path};
@@ -67,6 +67,16 @@ fn compare(run: &mut Run, previous: Run) {
     run.resolved = old.into_values().flatten().collect();
     run.resolved.sort_by_cached_key(key);
 }
+fn coverage(run: &Run) -> Result<Value> {
+    let mut plan = serde_json::to_value(&run.plan)?;
+    for step in plan.as_array_mut().context("invalid plan")? {
+        if let Some(map) = step.as_object_mut() {
+            map.remove("candidates");
+            map.remove("rule_sources");
+        }
+    }
+    Ok(plan)
+}
 pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
     let tx = db.unchecked_transaction()?;
     if complete(run) {
@@ -76,9 +86,7 @@ pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
         let mut rows = stmt.query([&run.project])?;
         while let Some(r) = rows.next()? {
             let mut prev: Run = serde_json::from_str(&r.get::<_, String>(1)?)?;
-            if complete(&prev)
-                && prev.targets == run.targets
-                && serde_json::to_value(&prev.plan)? == serde_json::to_value(&run.plan)?
+            if complete(&prev) && prev.targets == run.targets && coverage(&prev)? == coverage(run)?
             {
                 prev.id = r.get(0)?;
                 compare(run, prev);

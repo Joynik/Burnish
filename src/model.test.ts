@@ -62,3 +62,17 @@ test("every literal UI translation has English and Russian text", async () => {
     }
     expect(count).toBeGreaterThan(80);
 });
+
+import { duplicateFactory } from "./model";
+test("factory copies keep existing profiles and presets independent", () => {
+    const original = {
+        profiles: { python: ["ruff-light"] },
+        presets: { "ruff-light": { rules: ["F"] } },
+    } as unknown as Settings;
+    const first = { ...original, ...duplicateFactory(original, original, "python") };
+    first.presets["ruff-light-copy1"].rules.push("E");
+    const second = { ...first, ...duplicateFactory(first, original, "python") };
+    expect(original.presets["ruff-light"].rules).toEqual(["F"]);
+    expect(second.profiles["python-copy2"]).toEqual(["ruff-light-copy2"]);
+    expect(second.presets["ruff-light-copy1"].rules).toEqual(["F", "E"]);
+});

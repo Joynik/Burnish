@@ -21,6 +21,10 @@ pub struct Request {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Step {
     #[serde(default)]
+    pub candidates: Vec<PathBuf>,
+    #[serde(default)]
+    pub rule_sources: std::collections::BTreeMap<String, Vec<String>>,
+    #[serde(default)]
     pub revision: String,
     pub tool: String,
     pub executable: PathBuf,
@@ -38,7 +42,7 @@ pub fn languages(root: &Path) -> Vec<String> {
             "python",
             &["pyproject.toml", "setup.py", "requirements.txt"][..],
         ),
-        ("rust", &["Cargo.toml"][..]),
+        ("rust", &["Cargo.toml", "src-tauri/Cargo.toml"][..]),
         ("javascript", &["package.json"][..]),
     ] {
         if markers.iter().any(|m| root.join(m).is_file()) {
@@ -108,6 +112,13 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
             if let Some(t) = req.timeout {
                 settings.timeout = t
             }
+            if matches!(tool, "cargo" | "clippy")
+                && settings.directory == "."
+                && !root.join("Cargo.toml").exists()
+                && root.join("src-tauri/Cargo.toml").is_file()
+            {
+                settings.directory = "src-tauri".into();
+            }
             let directory = root.join(&settings.directory).canonicalize()?;
             ensure!(
                 directory.is_dir() && directory.starts_with(&root),
@@ -147,7 +158,36 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 s.variables.hash(&mut revision);
                 local.variables.hash(&mut revision);
             }
+            let program = s
+                .tools
+                .get(tool)
+                .and_then(|v| v["executable"].as_str())
+                .unwrap_or(match tool {
+                    "bunlint" | "bunfmt" => "bun",
+                    "clippy" => "cargo-clippy",
+                    _ => tool,
+                });
+            let candidates = crate::discovery::candidates(&directory, tool, program);
+            let mut rule_sources = std::collections::BTreeMap::<String, Vec<String>>::new();
+            for id in [&settings.parent, preset] {
+                if let Some(p) = s.presets.get(id) {
+                    for code in &p.rules {
+                        rule_sources
+                            .entry(code.clone())
+                            .or_default()
+                            .push(format!("+ {id}"))
+                    }
+                    for code in &p.ignore {
+                        rule_sources
+                            .entry(code.clone())
+                            .or_default()
+                            .push(format!("- {id}"))
+                    }
+                }
+            }
             out.push(Step {
+                candidates,
+                rule_sources,
                 revision: format!("{:016x}", revision.finish()),
                 tool: tool.to_owned(),
                 executable,
@@ -209,4 +249,22 @@ fn project_wins() {
     .unwrap();
     assert_eq!(steps[0].profile_source, "project");
     assert_eq!(steps[0].preset, "ruff-light");
+}
+
+#[test]
+fn mixed_tauri_project_uses_nested_manifest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("src-tauri");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+    std::fs::write(tmp.path().join("package.json"), "{}").unwrap();
+    let req = Request {
+        project: tmp.path().into(),
+        level: "standard".into(),
+        ..Default::default()
+    };
+    let steps = build(&req, &Settings::default()).unwrap();
+    assert_eq!(steps.len(), 3);
+    assert_eq!(steps[0].directory, dir.canonicalize().unwrap());
+    assert_eq!(steps[2].directory, tmp.path().canonicalize().unwrap());
 }

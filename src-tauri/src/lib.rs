@@ -4,6 +4,7 @@
 mod bun;
 pub mod custom;
 pub mod diagnostics;
+mod discovery;
 pub mod engine;
 pub mod history;
 pub mod jobs;

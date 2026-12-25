@@ -80,3 +80,30 @@ export function filterRows(run: Run, tool: string, severity: string, term: strin
                 [r.code, r.message, r.file].join(" ").toLowerCase().includes(term.toLowerCase()),
         );
 }
+
+export function duplicateFactory(
+    s: Settings,
+    factory: Settings,
+    profile: string,
+): Partial<Settings> {
+    const base = factory.profiles[profile];
+    if (!base?.length) {
+        throw Error("Unknown profile");
+    }
+    let revision = 1;
+    while (
+        s.profiles[profile + "-copy" + revision] ||
+        base.some((k) => s.presets[k + "-copy" + revision])
+    ) {
+        revision += 1;
+    }
+    const suffix = "-copy" + revision;
+    const presets = { ...s.presets };
+    for (const k of base) {
+        presets[k + suffix] = structuredClone(factory.presets[k]);
+    }
+    return {
+        presets,
+        profiles: { ...s.profiles, [profile + suffix]: base.map((k) => k + suffix) },
+    };
+}

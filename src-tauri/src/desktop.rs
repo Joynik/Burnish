@@ -55,6 +55,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 Path::new("/")
             )?))
         }
+        "factory" => Ok(json!(Settings::default())),
         "load" => Ok(json!(settings)),
         "save" => {
             let s: Settings = serde_json::from_value(data)?;

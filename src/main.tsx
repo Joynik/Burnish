@@ -146,6 +146,22 @@ function App({ initial }: { initial: Settings }) {
         select(r.project);
         show(r);
     });
+    const trust = useEvent((tool: string, path: string) => {
+        const current = s.projects[project] ?? {
+            languages: [],
+            paths: {},
+            profiles: {},
+            levels: {},
+            variables: {},
+        };
+        save({
+            projects: {
+                ...s.projects,
+                [project]: { ...current, paths: { ...current.paths, [tool]: path } },
+            },
+        });
+        explain("");
+    });
     const closePlan = useEvent(() => {
         return explain("");
     });
@@ -295,7 +311,7 @@ function App({ initial }: { initial: Settings }) {
                                 <h3>{t("Effective configuration", "Итоговые настройки")}</h3>
                                 <Button onClick={closePlan}>{t("Close", "Закрыть")}</Button>
                             </div>
-                            <Explanation text={plan} t={t} />
+                            <Explanation trust={trust} text={plan} t={t} />
                         </article>
                     </div>
                 )}

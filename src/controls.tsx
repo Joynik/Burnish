@@ -7,7 +7,15 @@ import { Switch } from "./components/ui/switch";
 import { Profiles } from "./editor";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row } from "./fields";
-import { api, type Preset, type Project, type Save, type Settings, type Translate } from "./model";
+import {
+    api,
+    duplicateFactory,
+    type Preset,
+    type Project,
+    type Save,
+    type Settings,
+    type Translate,
+} from "./model";
 type Props = { s: Settings; save: Save; t: Translate };
 export function Retention({ s, t, save }: Props) {
     const [message, show] = useState("");
@@ -212,16 +220,30 @@ export function StepEditor({
         </details>
     );
 }
-export function Explanation({ text, t }: { text: string; t: Translate }) {
+export function Explanation({
+    text,
+    t,
+    trust,
+}: {
+    text: string;
+    t: Translate;
+    trust: (tool: string, path: string) => void;
+}) {
     const steps = JSON.parse(text) as {
         tool: string;
         executable: string;
+        candidates: string[];
+        directory: string;
+        rule_sources: Record<string, string[]>;
         source: string;
         profile: string;
         profile_source: string;
         preset: string;
         settings: Preset;
     }[];
+    function accept(tool: string, path: string) {
+        return () => trust(tool, path);
+    }
     return (
         <>
             {steps.map((x) => (
@@ -230,9 +252,31 @@ export function Explanation({ text, t }: { text: string; t: Translate }) {
                         {x.tool} · {x.profile} → {x.preset}
                     </summary>
                     <Row title={x.executable} hint={x.source} />
+                    <Row title={t("Working directory", "Рабочая папка")} hint={x.directory} />
+                    {x.candidates
+                        .filter((v) => v !== x.executable)
+                        .map((v) => (
+                            <Row key={v} title={v}>
+                                <ConfirmAction
+                                    t={t}
+                                    action={accept(x.tool, v)}
+                                    label={t("Use for project", "Для проекта")}
+                                    message={t(
+                                        "Trust this executable?",
+                                        "Доверять этой программе?",
+                                    )}
+                                />
+                            </Row>
+                        ))}
                     <Row title={x.profile} hint={x.profile_source} />
                     <Row title={t("Rules", "Правила")}>{x.settings.rules.join(", ")}</Row>
                     <Row title={t("Ignored", "Исключены")}>{x.settings.ignore.join(", ")}</Row>
+                    <details>
+                        <summary>{t("Rule sources", "Источники правил")}</summary>
+                        {Object.entries(x.rule_sources).map(([k, v]) => (
+                            <Row key={k} title={k} hint={v.join(" → ")} />
+                        ))}
+                    </details>
                     {x.settings.parent && (
                         <Row title={t("Parent", "Родитель")}>{x.settings.parent}</Row>
                     )}
@@ -243,5 +287,34 @@ export function Explanation({ text, t }: { text: string; t: Translate }) {
                 <pre>{text}</pre>
             </details>
         </>
+    );
+}
+
+export function Factory({ s, t, save }: Props) {
+    const [factory, set] = useState<Settings>(),
+        [error, fail] = useState("");
+    const load = useEvent(async () => {
+        try {
+            set(await api<Settings>("factory"));
+        } catch (e) {
+            fail(String(e));
+        }
+    });
+    function copy(name: string) {
+        return () => save(duplicateFactory(s, factory!, name));
+    }
+    return (
+        <details onToggle={load}>
+            <summary>{t("Built-in profiles", "Встроенные профили")}</summary>
+            {error}
+            {factory &&
+                Object.entries(factory.profiles).map(([name, steps]) => (
+                    <Row key={name} title={name} hint={steps.join(" → ")}>
+                        <Button variant="outline" onClick={copy(name)}>
+                            {t("Create independent copy", "Создать независимую копию")}
+                        </Button>
+                    </Row>
+                ))}
+        </details>
     );
 }

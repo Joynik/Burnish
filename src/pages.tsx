@@ -6,7 +6,7 @@ import { Catalog } from "./catalog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
-import { Retention, StepEditor } from "./controls";
+import { Factory, Retention, StepEditor } from "./controls";
 import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row, Seg } from "./fields";
@@ -136,7 +136,10 @@ export function Tools({ s, t, save }: Props) {
                         )}
                     </>
                 ) : j === 2 ? (
-                    <Profiles {...{ s, t, save }} />
+                    <>
+                        <Factory {...{ s, t, save }} />
+                        <Profiles {...{ s, t, save }} />
+                    </>
                 ) : j === 4 ? (
                     <Editor {...{ s, t, save }} />
                 ) : (
