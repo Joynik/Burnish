@@ -12,7 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 
-fn example() -> PathBuf {
+pub(super) fn example() -> PathBuf {
     let bundled = env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources/Example")));
@@ -22,16 +22,80 @@ fn example() -> PathBuf {
 }
 
 impl Workspace {
-    fn theme(&mut self, _: &ToggleTheme, window: &mut Window, cx: &mut Context<Self>) {
-        let next = if cx.theme().is_dark() {
-            ThemeMode::Light
-        } else {
-            ThemeMode::Dark
-        };
-        Theme::change(next, Some(window), cx);
-        cx.notify();
+    pub(super) fn apply_theme(&self, w: &mut Window, c: &mut Cx) {
+        let dark = self.desk.settings["dark"] == true;
+        let i = self.desk.settings["color"].as_u64().unwrap_or(0).min(3) as usize;
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(w),
+            c,
+        );
+        Theme::update(c, |t| {
+            let palette = if dark {
+                [0x96baff, 0xff93ab, 0x70dcbb, 0xffaf77]
+            } else {
+                [0x334ed3, 0xbc264c, 0x057657, 0xbc480e]
+            };
+            let colors = &mut t.colors;
+            colors.primary = rgb(palette[i]).into();
+            colors.primary_foreground = rgb(if dark { 0x171720 } else { 0xffffff }).into();
+            colors.background = rgb(if dark { 0x191921 } else { 0xfffefd }).into();
+            colors.sidebar = rgb(if dark { 0x22222d } else { 0xf5f5f9 }).into();
+            colors.accent = colors.primary.opacity(0.12);
+            colors.ring = colors.primary;
+        });
     }
-
+    fn theme(&mut self, _: &ToggleTheme, w: &mut Window, c: &mut Cx) {
+        if self.desk.busy || self.pending || self.desk.confirm.is_some() {
+            return;
+        }
+        self.desk.settings["dark"] = json!(!c.theme().is_dark());
+        self.apply_theme(w, c);
+        if self.desk.persistent {
+            self.save(self.desk.settings.clone(), w, c)
+        }
+        c.notify();
+    }
+    fn rail(&self, c: &Cx) -> Div {
+        let l = self.locale;
+        v_flex()
+            .h_full()
+            .w_16()
+            .items_center()
+            .py_4()
+            .gap_3()
+            .bg(c.theme().sidebar)
+            .child(img(self.logo.clone()).size_9())
+            .child(div().h_3())
+            .child(self.destination(
+                "checks",
+                l.t("Checks", "Проверки"),
+                Page::Check,
+                IconName::Play,
+                c,
+            ))
+    }
+    fn destination(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        page: Page,
+        icon: IconName,
+        c: &Cx,
+    ) -> Button {
+        Button::new(id)
+            .ghost()
+            .icon(icon)
+            .tooltip(label)
+            .accessibility_label(label)
+            .selected(self.desk.page == page)
+            .disabled(self.pending || self.desk.busy || self.desk.confirm.is_some())
+            .on_click(c.listener(move |s, _, w, c| s.go(page, w, c)))
+    }
     fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
         let l = self.locale;
         let name = self
@@ -57,9 +121,6 @@ impl Workspace {
             .flex_shrink_0()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(img(self.logo.clone()).size_8())
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Burnish"))
-            .child(div().h_5().border_l_1().border_color(cx.theme().border))
             .child(
                 Button::new("open")
                     .outline()
@@ -71,7 +132,7 @@ impl Workspace {
                             .map(|p| format!("{}  ·  ⌘O", p.display()))
                             .unwrap_or_else(|| "⌘O".into()),
                     )
-                    .disabled(self.pending)
+                    .disabled(self.pending || self.desk.busy || self.desk.confirm.is_some())
                     .on_click(cx.listener(|this, _, w, cx| this.pick(&PickProject, w, cx))),
             )
             .child(
@@ -80,6 +141,7 @@ impl Workspace {
                     .flex_1()
                     .truncate()
                     .text_color(cx.theme().muted_foreground)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(name),
             )
             .child(
@@ -91,7 +153,7 @@ impl Workspace {
                             .small()
                             .label(l.level(level))
                             .selected(level == self.level)
-                            .disabled(self.pending)
+                            .disabled(self.pending || self.desk.busy || self.desk.confirm.is_some())
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 if !this.pending && this.level != level {
                                     this.level = level;
@@ -100,6 +162,10 @@ impl Workspace {
                                 }
                             }))
                     })),
+            )
+            .child(
+                nav("scope", l.t("Scope", "Область"), Page::Scope, cx)
+                    .disabled(self.project.is_none() || self.pending),
             )
             .child(if self.pending {
                 Button::new("stop")
@@ -113,7 +179,9 @@ impl Workspace {
                     .icon(IconName::Play)
                     .label(l.t("Run check", "Проверить"))
                     .tooltip("⌘↵")
-                    .disabled(self.project.is_none())
+                    .disabled(
+                        self.project.is_none() || self.desk.busy || self.desk.confirm.is_some(),
+                    )
                     .on_click(cx.listener(|this, _, w, cx| this.check(&RunCheck, w, cx)))
             })
             .child(
@@ -168,6 +236,9 @@ impl Workspace {
                     .child(heading),
             )
             .child(div().text_color(cx.theme().muted_foreground).child(hint))
+            .when(selected && !self.pending, |v| {
+                v.child(self.preview_buttons(cx))
+            })
             .when(self.pending, |v| {
                 v.child(gpui_kit::component::spinner::Spinner::new())
             })
@@ -580,32 +651,40 @@ impl Render for Workspace {
                     cx.quit()
                 }
             }))
-            .child(self.toolbar(cx))
-            .when_some(self.error.clone(), |v, e| {
-                v.child(div().px_4().py_2().text_color(cx.theme().danger).child(e))
-            })
-            .child(if self.table.read(cx).delegate().run.is_some() {
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        h_resizable("review")
-                            .child(
-                                resizable_panel()
-                                    .size_range(rem * 30.0..rem * 400.0)
-                                    .child(self.diagnostics(cx)),
-                            )
-                            .child(
-                                resizable_panel()
-                                    .size(rem * 25.0)
-                                    .size_range(rem * 17.0..rem * 55.0)
-                                    .child(self.inspector(cx)),
-                            ),
-                    )
-                    .into_any_element()
-            } else {
-                self.welcome(cx).into_any_element()
-            })
-            .child(self.footer(cx))
+            .child(
+                h_flex().size_full().child(self.rail(cx)).child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(self.toolbar(cx))
+                        .child(self.messages(cx))
+                        .child(if self.desk.page != Page::Check {
+                            self.panel(cx)
+                        } else if self.table.read(cx).delegate().run.is_some() {
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .child(
+                                    h_resizable("review")
+                                        .child(
+                                            resizable_panel()
+                                                .size_range(rem * 30.0..rem * 400.0)
+                                                .child(self.diagnostics(cx)),
+                                        )
+                                        .child(
+                                            resizable_panel()
+                                                .size(rem * 25.0)
+                                                .size_range(rem * 17.0..rem * 55.0)
+                                                .child(self.inspector(cx)),
+                                        ),
+                                )
+                                .into_any_element()
+                        } else {
+                            self.welcome(cx).into_any_element()
+                        })
+                        .child(self.footer(cx)),
+                ),
+            )
     }
 }

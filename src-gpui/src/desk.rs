@@ -1,0 +1,271 @@
+use super::*;
+use gpui_kit::component::input::{Input, Textarea, TextareaState};
+use std::collections::HashMap;
+
+pub type Cx<'a> = Context<'a, Workspace>;
+pub type Callback = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Cx)>;
+#[derive(Default, PartialEq, Eq, Clone, Copy, Debug)]
+pub enum Page {
+    #[default]
+    Check,
+    Scope,
+    Plan,
+}
+#[derive(Default)]
+pub struct Desk {
+    pub settings: Value,
+    pub persistent: bool,
+    pub busy: bool,
+    pub page: Page,
+    pub options: Value,
+    pub data: Value,
+    pub notice: String,
+    pub confirm: Option<(String, Callback)>,
+    inputs: HashMap<String, Entity<InputState>>,
+    areas: HashMap<String, Entity<TextareaState>>,
+}
+pub fn string(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_owned()
+}
+pub fn keys(v: &Value) -> Vec<String> {
+    v.as_object()
+        .into_iter()
+        .flat_map(|m| m.keys().cloned())
+        .collect()
+}
+pub fn rows(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+pub fn csv(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+pub fn line() -> Div {
+    h_flex().gap_2().flex_wrap()
+}
+pub fn stack() -> Div {
+    v_flex().gap_3().min_w_0()
+}
+pub fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+pub fn title(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_lg()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.into())
+}
+pub fn card(cx: &App) -> Div {
+    stack().p_4().rounded_xl().bg(cx.theme().sidebar)
+}
+pub fn code(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_xs()
+        .child(text.into())
+}
+pub fn act(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    cx: &Cx,
+    action: impl Fn(&mut Workspace, &mut Window, &mut Cx) + 'static,
+) -> Button {
+    Button::new(id.into())
+        .small()
+        .outline()
+        .label(label)
+        .on_click(cx.listener(move |s, _, w, c| {
+            if !s.desk.busy && !s.pending && s.desk.confirm.is_none() {
+                s.error = None;
+                s.desk.notice.clear();
+                action(s, w, c);
+                c.notify()
+            }
+        }))
+}
+pub fn nav(id: &'static str, label: &'static str, page: Page, cx: &Cx) -> Button {
+    act(id, label, cx, move |s, w, c| s.go(page, w, c))
+}
+impl Workspace {
+    pub fn path(&self) -> String {
+        self.project
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    }
+    pub fn put(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
+        self.desk.inputs.insert(
+            key.into(),
+            c.new(|c| InputState::new(w, c).default_value(value)),
+        );
+    }
+    pub fn area(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
+        self.desk.areas.insert(
+            key.into(),
+            c.new(|c| TextareaState::new(w, c).rows(5).default_value(value)),
+        );
+    }
+    pub fn read(&self, key: &str, c: &App) -> String {
+        if let Some(v) = self.desk.areas.get(key) {
+            return v.read(c).value().to_string();
+        }
+        self.desk
+            .inputs
+            .get(key)
+            .map(|v| v.read(c).value().to_string())
+            .unwrap_or_default()
+    }
+    pub fn field(&self, key: &str, label: impl Into<SharedString>, c: &App) -> Div {
+        let label = label.into();
+        let mut el = v_flex()
+            .gap_1()
+            .min_w_0()
+            .flex_1()
+            .child(hint(label.clone(), c));
+        if let Some(v) = self.desk.areas.get(key) {
+            el = el.child(Textarea::new(v).aria_label(label).disabled(self.desk.busy))
+        } else if let Some(v) = self.desk.inputs.get(key) {
+            el = el.child(Input::new(v).aria_label(label).disabled(self.desk.busy))
+        }
+        el
+    }
+    pub fn ask(
+        &mut self,
+        msg: impl Into<String>,
+        f: impl FnOnce(&mut Self, &mut Window, &mut Cx) + 'static,
+    ) {
+        self.desk.confirm = Some((msg.into(), Box::new(f)))
+    }
+    pub fn call(
+        &mut self,
+        op: &'static str,
+        data: Value,
+        w: &mut Window,
+        c: &mut Cx,
+        done: impl FnOnce(&mut Self, Value, &mut Window, &mut Cx) + 'static,
+    ) {
+        if self.desk.busy || self.pending {
+            return;
+        }
+        self.desk.busy = true;
+        self.error = None;
+        c.spawn_in(w, async move |this, c| {
+            let result = c.background_spawn(async move { dispatch(op, data) }).await;
+            this.update_in(c, |s, w, c| {
+                s.desk.busy = false;
+                match result {
+                    Ok(v) => done(s, v, w, c),
+                    Err(e) => s.error = Some(format!("{e:#}")),
+                }
+                c.notify()
+            })
+            .ok();
+        })
+        .detach();
+        c.notify();
+    }
+    pub fn save(&mut self, next: Value, w: &mut Window, c: &mut Cx) {
+        self.call("save", next, w, c, |s, v, _, _| {
+            s.desk.settings = v;
+            s.desk.notice = s.locale.t("Saved", "Сохранено").into();
+        })
+    }
+    pub fn go(&mut self, page: Page, w: &mut Window, c: &mut Cx) {
+        self.desk.page = page;
+        self.desk.data = Value::Null;
+        self.error = None;
+        self.focus.focus(w, c);
+        c.notify();
+    }
+    pub fn panel(&self, c: &Cx) -> AnyElement {
+        let l = self.locale;
+        let (heading, content) = match self.desk.page {
+            Page::Scope => (l.t("Check settings", "Параметры проверки"), self.scope(c)),
+            Page::Plan => (l.t("Execution plan", "План проверки"), self.plan(c)),
+            Page::Check => unreachable!(),
+        };
+        div()
+            .flex_1()
+            .min_h_0()
+            .child(
+                stack()
+                    .px_8()
+                    .py_5()
+                    .child(
+                        line()
+                            .child(title(heading))
+                            .child(div().flex_1())
+                            .child(nav(
+                                "back",
+                                l.t("Back to checks", "К проверкам"),
+                                Page::Check,
+                                c,
+                            )),
+                    )
+                    .child(content),
+            )
+            .overflow_y_scrollbar()
+            .id(SharedString::from(format!("page-{:?}", self.desk.page)))
+            .into_any_element()
+    }
+    pub fn messages(&self, c: &Cx) -> Div {
+        let l = self.locale;
+        let mut bar = v_flex().flex_shrink_0();
+        if let Some((msg, _)) = &self.desk.confirm {
+            bar = bar.child(
+                line()
+                    .px_4()
+                    .py_3()
+                    .bg(c.theme().muted)
+                    .child(div().flex_1().child(msg.clone()))
+                    .child(
+                        Button::new("abort")
+                            .label(l.t("Cancel", "Отмена"))
+                            .on_click(c.listener(|s, _, _, c| {
+                                s.desk.confirm = None;
+                                c.notify()
+                            })),
+                    )
+                    .child(
+                        Button::new("confirm")
+                            .primary()
+                            .label(l.t("Confirm", "Подтвердить"))
+                            .on_click(c.listener(|s, _, w, c| {
+                                if let Some((_, f)) = s.desk.confirm.take() {
+                                    f(s, w, c)
+                                }
+                                c.notify()
+                            })),
+                    ),
+            )
+        } else if let Some(e) = &self.error {
+            bar = bar.child(
+                line()
+                    .px_4()
+                    .py_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .max_h_24()
+                            .text_color(c.theme().danger)
+                            .child(e.clone())
+                            .overflow_y_scrollbar()
+                            .id("error"),
+                    )
+                    .child(act("dismiss", "×", c, |s, _, _| s.error = None)),
+            )
+        } else if self.desk.busy {
+            bar = bar.child(hint(l.t("Working…", "Выполняется…"), c).px_4())
+        } else if !self.desk.notice.is_empty() {
+            bar = bar.child(hint(self.desk.notice.clone(), c).px_4())
+        }
+        bar
+    }
+}

@@ -1,3 +1,16 @@
+mod checks;
+mod desk;
+use burnish::{desktop_api::dispatch, quality::Policy};
+use desk::*;
+use gpui_kit::component::{
+    ActiveTheme, Disableable, Selectable, Sizable,
+    button::{Button, ButtonVariants},
+    h_flex,
+    scroll::ScrollableElement,
+    v_flex,
+};
+use gpui_kit::prelude::FluentBuilder;
+use serde_json::json;
 mod results;
 mod view;
 
@@ -58,6 +71,7 @@ fn main() -> Result<()> {
         .find(|p| p.is_dir())
         .map(fs::canonicalize)
         .transpose()?;
+    let settings = dispatch("load", Value::Null)?;
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
@@ -85,7 +99,23 @@ fn main() -> Result<()> {
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Burnish GPUI");
-                let workspace = cx.new(|cx| Workspace::new(project, window, cx));
+                let workspace = cx.new(|cx| {
+                    let mut s = Workspace::new(None, window, cx);
+                    s.desk.settings = settings;
+                    s.apply_theme(window, cx);
+                    if s.desk.settings["language"] == "ru" {
+                        s.language(&ToggleLocale, window, cx)
+                    }
+                    s.desk.persistent = true;
+                    if let Some(path) = project.or_else(|| {
+                        keys(&s.desk.settings["projects"])
+                            .first()
+                            .map(PathBuf::from)
+                    }) {
+                        s.choose(path, window, cx)
+                    }
+                    s
+                });
                 let owner = workspace.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
                     owner
@@ -114,6 +144,7 @@ fn menus(l: Locale, cx: &App) {
 }
 
 struct Workspace {
+    desk: Desk,
     focus: FocusHandle,
     logo: Arc<Image>,
     project: Option<PathBuf>,
@@ -153,7 +184,8 @@ impl Workspace {
                 this.inspect(cx);
             }
         });
-        Self {
+        let mut s = Self {
+            desk: Desk::default(),
             focus,
             project,
             logo: Arc::new(Image::from_bytes(
@@ -172,11 +204,13 @@ impl Workspace {
             detail: None,
             inspection: None,
             copied: false,
-        }
+        };
+        s.init_options(window, cx);
+        s
     }
 
     fn can_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.pending {
+        if self.pending || self.desk.busy || self.desk.confirm.is_some() {
             self.error = Some(
                 self.locale
                     .t(
@@ -187,11 +221,11 @@ impl Workspace {
             );
             cx.notify();
         }
-        !self.pending
+        !self.pending && !self.desk.busy
     }
 
     fn pick(&mut self, _: &PickProject, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending {
+        if self.pending || self.desk.busy || self.desk.confirm.is_some() {
             return;
         }
         let picker = cx.prompt_for_paths(PathPromptOptions {
@@ -225,13 +259,26 @@ impl Workspace {
     }
 
     fn choose(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending {
+        if self.pending || self.desk.busy || self.desk.confirm.is_some() {
             return;
         }
         match path.canonicalize() {
             Ok(path) if path.is_dir() => {
                 self.project = Some(path);
                 self.reset(window, cx);
+                self.init_options(window, cx);
+                self.go(Page::Check, window, cx);
+                let path = self.path();
+                if self.desk.settings["projects"][&path].is_null()
+                    && self.desk.persistent
+                    && self.project.as_ref() != Some(&view::example())
+                {
+                    self.call("languages",json!(path),window,cx,move|s,langs,w,c|{
+                        let mut next=s.desk.settings.clone();
+                        next["projects"][&path]=json!({"languages":langs,"paths":{},"runners":{},"variables":{},"levels":{},"profiles":{}});
+                        s.save(next,w,c);
+                    })
+                }
             }
             _ => {
                 self.error = Some(
@@ -265,20 +312,27 @@ impl Workspace {
         let Some(project) = self.project.clone() else {
             return;
         };
-        if self.pending {
+        if self.pending || self.desk.busy || self.desk.confirm.is_some() {
             return;
         }
+        let data = match self.request(cx) {
+            Ok(v) => v,
+            Err(e) => {
+                self.error = Some(e.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        self.go(Page::Check, window, cx);
         self.reset(window, cx);
         self.pending = true;
         self.poll(project.clone(), cx);
-        let request = Request {
-            project,
-            level: self.level.into(),
-            ..Default::default()
-        };
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
+                    let mut request: Request = serde_json::from_value(data.clone())?;
+                    let policy: Policy = serde_json::from_value(data["policy"].clone())?;
+                    policy.prepare(&mut request)?;
                     engine::execute_from(&request, Source::Desktop).map(Results::from)
                 })
                 .await;
@@ -440,6 +494,9 @@ impl Workspace {
     }
 
     fn language(&mut self, _: &ToggleLocale, window: &mut Window, cx: &mut Context<Self>) {
+        if self.desk.busy || self.pending || self.desk.confirm.is_some() {
+            return;
+        }
         self.locale.0 = !self.locale.0;
         let l = self.locale;
         gpui_kit::component::set_locale(l.language());
@@ -457,6 +514,11 @@ impl Workspace {
             cx.notify();
         });
         self.inspect(cx);
+        if self.desk.persistent {
+            let mut next = self.desk.settings.clone();
+            next["language"] = l.language().into();
+            self.save(next, window, cx)
+        }
     }
 }
 
@@ -498,6 +560,47 @@ mod ui_tests {
             assert!(window.find("open").bounds().right() <= window.find("light").bounds().left());
             window.click("language", cx);
             assert_eq!(window.find("example").label(), Some("Check example"));
+        })
+        .unwrap();
+    }
+}
+
+#[cfg(all(test, feature = "driver"))]
+mod request_tests {
+    use super::{Policy, Request, Value, Workspace, json};
+    use gpui_kit::{AppContext, TestAppContext, WindowOptions};
+    #[gpui_kit::test]
+    async fn check_request_matches_scope_and_policy(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, s) = cx
+            .update(|cx| {
+                gpui_kit::open_window(WindowOptions::default(), cx, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            s.update(c, |s, c| {
+                s.put("target", " a.rs, b.rs ,", w, c);
+                s.desk.options["lang"] = json!(["python", "rust"]);
+                let r = s.request(c).unwrap();
+                assert_eq!(r["lang"], "python,rust");
+                assert_eq!(r["path"], json!(["a.rs", "b.rs"]));
+                s.desk.options["scope"] = json!("since");
+                s.desk.options["profile"] = json!("rust-light");
+                s.desk.options["gate"] = json!("strict");
+                let r = s.request(c).unwrap();
+                assert_eq!(r["path"], json!([]));
+                assert_eq!(r["lang"], Value::Null);
+                assert_eq!(r["git"]["since"], "HEAD");
+                assert_eq!(r["git"]["review"], true);
+                let mut req: Request = serde_json::from_value(r.clone()).unwrap();
+                let policy: Policy = serde_json::from_value(r["policy"].clone()).unwrap();
+                policy.prepare(&mut req).unwrap();
+                s.put("errors", "-1", w, c);
+                assert!(s.request(c).is_err());
+            })
         })
         .unwrap();
     }
