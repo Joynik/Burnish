@@ -77,12 +77,38 @@ impl Cache {
     }
 }
 pub fn clean(base: &Path, limit: u64, days: u32) -> Result<u64> {
+    clean_with(base, limit, days, &[])
+}
+fn clean_with(
+    base: &Path,
+    limit: u64,
+    days: u32,
+    recent: &[crate::engine::StepTime],
+) -> Result<u64> {
     if !base.join("burnish-v1").exists() {
         return Ok(0);
     }
     let dir = folder(base)?;
     let guard = lock(&dir.join(".lock"))?;
     guard.lock()?;
+    let inventory = dir.join(".sizes.json");
+    let reuse = !recent.is_empty()
+        && !inventory.is_symlink()
+        && inventory
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() < 4 * 1024 * 1024);
+    let old: std::collections::BTreeMap<String, (u64, u64)> = if reuse {
+        fs::read(&inventory)
+            .ok()
+            .and_then(|v| serde_json::from_slice(&v).ok())
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
+    let mut sizes = std::collections::BTreeMap::new();
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_secs();
     let mut entries = vec![];
     let mut total = 0;
     for entry in fs::read_dir(&dir)? {
@@ -100,7 +126,17 @@ pub fn clean(base: &Path, limit: u64, days: u32) -> Result<u64> {
         if !lease.is_file() || lease.is_symlink() {
             continue;
         }
-        let size = bytes(&path);
+        let (size, measured) = recent
+            .iter()
+            .find(|s| s.cache_directory == path)
+            .map(|s| (s.cache_bytes, now))
+            .or_else(|| {
+                old.get(id.as_ref())
+                    .copied()
+                    .filter(|(_, when)| now.saturating_sub(*when) < 86400)
+            })
+            .unwrap_or_else(|| (bytes(&path), now));
+        sizes.insert(id.to_string(), (size, measured));
         total += size;
         entries.push((lease.metadata()?.modified()?, path, lease, size))
     }
@@ -115,9 +151,18 @@ pub fn clean(base: &Path, limit: u64, days: u32) -> Result<u64> {
         if file.try_lock().is_err() {
             continue;
         }
+        if let Some(id) = path.file_name().and_then(|s| s.to_str()) {
+            sizes.remove(id);
+        }
+        let _ = fs::remove_file(path.with_extension("clean"));
         fs::remove_dir_all(path)?;
         fs::remove_file(lease)?;
         total -= size;
+    }
+    if !inventory.is_symlink() {
+        let tmp = tempfile::NamedTempFile::new_in(&dir)?;
+        serde_json::to_writer(tmp.as_file(), &sizes)?;
+        tmp.persist(inventory)?;
     }
     Ok(before - total)
 }
@@ -142,11 +187,12 @@ fn write_log(root: &Path, channel: &str, event: &str) -> Result<()> {
     )?;
     Ok(())
 }
-pub fn prune(root: &Path, s: &Settings) -> Result<()> {
-    clean(
+pub fn prune(root: &Path, s: &Settings, recent: &[crate::engine::StepTime]) -> Result<()> {
+    clean_with(
         &s.directory(root, "cache")?,
         u64::from(s.cache_mb) * 1048576,
         30,
+        recent,
     )?;
     Ok(())
 }
@@ -214,6 +260,7 @@ pub fn project_data(
             if reset {
                 let handle = lock(&lease)?;
                 handle.try_lock()?;
+                let _ = fs::remove_file(path.with_extension("clean"));
                 fs::remove_dir_all(path)?;
                 fs::remove_file(lease)?;
             }

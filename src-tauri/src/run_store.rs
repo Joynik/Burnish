@@ -11,7 +11,7 @@ pub fn migrate(db: &Connection) -> Result<()> {
         ALTER TABLE runs ADD COLUMN bytes INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX compatible_run ON runs(project,coverage,pinned DESC,id DESC);
         CREATE TABLE run_pages(run INTEGER NOT NULL,step INTEGER NOT NULL,page INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,step,page));
-        CREATE TABLE run_streams(run INTEGER NOT NULL,step INTEGER NOT NULL,original TEXT NOT NULL,PRIMARY KEY(run,step));
+        CREATE TABLE run_streams(run INTEGER NOT NULL,step INTEGER NOT NULL,original TEXT NOT NULL,stderr TEXT NOT NULL,PRIMARY KEY(run,step));
         CREATE TABLE run_plans(run INTEGER PRIMARY KEY,body TEXT NOT NULL);
         CREATE TRIGGER clear_parts AFTER DELETE ON runs BEGIN
             DELETE FROM run_pages WHERE run=OLD.id;
@@ -29,10 +29,47 @@ pub fn migrate(db: &Connection) -> Result<()> {
         drop(rows);
         write(db, &run)?;
     }
-    db.execute_batch("PRAGMA user_version=3;")?;
+    db.execute_batch("PRAGMA user_version=4;")?;
     Ok(())
 }
 
+pub(crate) fn split_stderr(db: &Connection) -> Result<()> {
+    db.execute_batch("ALTER TABLE run_streams ADD COLUMN stderr TEXT NOT NULL DEFAULT ''")?;
+    let mut last = 0i64;
+    loop {
+        let mut stmt = db.prepare("SELECT id,body FROM runs WHERE id>? ORDER BY id LIMIT 1")?;
+        let mut rows = stmt.query([last])?;
+        let Some(row) = rows.next()? else { break };
+        last = row.get(0)?;
+        let mut summary: serde_json::Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        drop(rows);
+        let reports = summary["reports"]
+            .as_array_mut()
+            .ok_or_else(|| anyhow::anyhow!("invalid history summary"))?;
+        for (index, r) in reports.iter_mut().enumerate() {
+            let raw = r["stderr"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing stderr"))?;
+            ensure!(
+                db.execute(
+                    "UPDATE run_streams SET stderr=? WHERE run=? AND step=?",
+                    params![raw, last, index as i64]
+                )? == 1,
+                "missing tool stream"
+            );
+            r["stderr"] = excerpt(raw).into();
+        }
+        db.execute(
+            "UPDATE runs SET body=? WHERE id=?",
+            params![summary.to_string(), last],
+        )?;
+    }
+    db.execute_batch("PRAGMA user_version=4;")?;
+    Ok(())
+}
+fn excerpt(text: &str) -> &str {
+    &text[..text.floor_char_boundary(2048.min(text.len()))]
+}
 pub fn write(db: &Connection, run: &Run) -> Result<()> {
     let plan = serde_json::to_string(&run.plan)?;
     let mut bytes = plan.len();
@@ -51,12 +88,16 @@ pub fn write(db: &Connection, run: &Run) -> Result<()> {
     for (index, r) in run.reports.iter().enumerate() {
         save(index as i64, &r.findings)?;
         db.execute(
-            "INSERT INTO run_streams VALUES(?,?,?)",
-            params![run.id, index as i64, r.original],
+            "INSERT INTO run_streams(run,step,original,stderr) VALUES(?,?,?,?)",
+            params![run.id, index as i64, r.original, r.stderr],
         )?;
-        reports.push(json!({"tool":r.tool,"status":r.status,"stderr":r.stderr,"original":"","findings":[],"count":r.findings.len()}));
+        reports.push(json!({"tool":r.tool,"status":r.status,"stderr":excerpt(&r.stderr),"original":"","findings":[],"count":r.findings.len()}));
     }
-    bytes += run.reports.iter().map(|r| r.original.len()).sum::<usize>();
+    bytes += run
+        .reports
+        .iter()
+        .map(|r| r.original.len() + r.stderr.len())
+        .sum::<usize>();
     let body=json!({"id":run.id,"project":run.project,"targets":run.targets,"timings":run.timings,
         "git_scope":run.git_scope,"warning":run.warning,"compared_to":run.compared_to,"resolved_count":run.resolved.len(),
         "plan":[],"reports":reports}).to_string();
@@ -105,10 +146,10 @@ pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
         if original
             || (report.findings.is_empty() && report.status == crate::outcome::StepStatus::Findings)
         {
-            report.original = db.query_row(
-                "SELECT original FROM run_streams WHERE run=? AND step=?",
+            (report.original, report.stderr) = db.query_row(
+                "SELECT original,stderr FROM run_streams WHERE run=? AND step=?",
                 params![id, step as i64],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
         }
     }
@@ -122,14 +163,20 @@ pub struct Window {
 }
 
 /// Fast path for execution-order pages. User exclusions require the normal live projection.
-pub fn window(db: &Connection, id: i64, offset: usize, limit: usize) -> Result<Option<Window>> {
+pub fn window(
+    db: &Connection,
+    id: i64,
+    offset: usize,
+    limit: usize,
+    tool: Option<&str>,
+) -> Result<Option<Window>> {
     let (body, plan, excluded): (String, String, bool) = db.query_row(
         "SELECT r.body,p.body,EXISTS(SELECT 1 FROM exclusions WHERE project=r.project)
         FROM runs r JOIN run_plans p ON p.run=r.id WHERE r.id=?",
         [id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if excluded {
+    if excluded && db.query_row("SELECT EXISTS(SELECT 1 FROM exclusions WHERE project=(SELECT project FROM runs WHERE id=?) AND disabled=0 AND (expires IS NULL OR expires>unixepoch()))",[id],|r|r.get::<_,bool>(0))? {
         return Ok(None);
     }
     let mut run: Run = serde_json::from_str(&body)?;
@@ -138,6 +185,9 @@ pub fn window(db: &Connection, id: i64, offset: usize, limit: usize) -> Result<O
     let mut total = 0usize;
     let mut stmt = db.prepare("SELECT body FROM run_pages WHERE run=? AND step=? AND page=?")?;
     for (step, report) in run.reports.iter_mut().enumerate() {
+        if tool.is_some_and(|t| t != report.tool) {
+            continue;
+        }
         let count = summary["reports"][step]["count"]
             .as_u64()
             .ok_or_else(|| anyhow::anyhow!("missing count"))? as usize;

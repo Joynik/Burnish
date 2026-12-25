@@ -62,13 +62,17 @@ pub fn saved(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<R
     if !original
         && !o.new_only
         && o.change.is_none()
-        && o.tool.is_none()
         && o.severity.is_none()
         && o.search.as_deref().is_none_or(str::is_empty)
         && o.sort.is_none()
         && o.max_bytes.is_none()
-        && let Some(w) =
-            crate::run_store::window(&tx, id, o.offset, if o.summary { 0 } else { o.limit })?
+        && let Some(w) = crate::run_store::window(
+            &tx,
+            id,
+            o.offset,
+            if o.summary { 0 } else { o.limit },
+            o.tool.as_deref(),
+        )?
     {
         return render_inner(&w.run, o, Some((w.total, w.resolved)));
     }

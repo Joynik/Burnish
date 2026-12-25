@@ -277,3 +277,71 @@ fn history_waits_for_a_short_write_lock() {
     }
     assert!(c.wait().unwrap().success());
 }
+
+#[test]
+fn large_stderr_is_lazy_and_recoverable() {
+    let r = Repo::new();
+    r.write("errors", &"abc".repeat(100_000));
+    r.custom(serde_json::json!({"executable":"/bin/sh","trusted":true,"args":["-c","/bin/cat errors >&2"],"parser":{"format":"text"}}));
+    r.json(&["check", "--profile", "demo"], 0);
+    let db = rusqlite::Connection::open(r.home.join("database/runs.sqlite")).unwrap();
+    let size: i64 = db
+        .query_row("SELECT length(body) FROM runs", [], |row| row.get(0))
+        .unwrap();
+    assert!(size < 8192, "summary bytes {size}");
+    assert_eq!(
+        r.cli(&["results", "1", "--format", "original"])
+            .stderr
+            .len(),
+        300_000
+    );
+}
+#[test]
+fn incremental_ruff_rechecks_changed_content() {
+    let r = Repo::new();
+    r.write("a.py", "print(1)\n");
+    r.write("b.py", "print(2)\n");
+    let args = ["check", "--incremental", "--level", "light"];
+    r.json(&args, 0);
+    r.json(&args, 0);
+    r.write("b.py", "print(x)\n");
+    assert_eq!(r.json(&args, 1)["total"], 1);
+    let db = rusqlite::Connection::open(r.home.join("database/runs.sqlite")).unwrap();
+    let mut q = db
+        .prepare("SELECT json_extract(body,'$.timings.steps[0].reused') FROM runs ORDER BY id")
+        .unwrap();
+    assert_eq!(
+        q.query_map([], |r| r.get::<_, i64>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap(),
+        [0, 2, 1]
+    );
+}
+#[test]
+fn upgrades_v3_stderr_without_changing_the_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Settings::default();
+    let db = my_project::store::open(dir.path(), std::path::Path::new("/project"), &s).unwrap();
+    db.execute_batch("ALTER TABLE run_streams DROP COLUMN stderr; PRAGMA user_version=3;")
+        .unwrap();
+    let stderr = "я".repeat(5000);
+    db.execute(
+        "INSERT INTO runs(project,body) VALUES('test',?)",
+        [serde_json::json!({"reports":[{"stderr":stderr}]}).to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO run_streams(run,step,original) VALUES(1,0,'out')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let db = my_project::store::open(dir.path(), std::path::Path::new("/project"), &s).unwrap();
+    assert_eq!(
+        db.query_row("SELECT stderr FROM run_streams", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        stderr
+    );
+}

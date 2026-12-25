@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- Opt in to incremental clean-file reuse for isolated Ruff checks with `--incremental`.
+
+### Changed
+
+- Load large tool streams on demand, reuse the cancellation reader, and refresh cache inventory
+  incrementally. History upgrades atomically to schema 4.
+
 ### Fixed
 
 - Check Git line ranges without color interference and reject unreadable patches. Use the index for

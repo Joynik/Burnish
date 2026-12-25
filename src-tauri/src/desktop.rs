@@ -179,7 +179,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             let db = history::connection()?;
             let id = data["id"].as_i64().unwrap_or_default();
             let tool = data["tool"].as_str().unwrap_or_default();
-            let mut stmt=db.prepare("SELECT s.original FROM run_streams s JOIN runs r ON r.id=s.run WHERE s.run=?1 AND (?2='' OR json_extract(r.body, '$.reports['||s.step||'].tool')=?2) ORDER BY s.step")?;
+            let mut stmt=db.prepare("SELECT s.original||s.stderr FROM run_streams s JOIN runs r ON r.id=s.run WHERE s.run=?1 AND (?2='' OR json_extract(r.body, '$.reports['||s.step||'].tool')=?2) ORDER BY s.step")?;
             let streams = stmt
                 .query_map(rusqlite::params![id, tool], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;

@@ -162,6 +162,18 @@ fn run_with(
     supervise(command, seconds, &work)
 }
 
+struct ChildGuard(std::process::Child);
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        let _ = nix::sys::signal::killpg(
+            nix::unistd::Pid::from_raw(self.0.id() as i32),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
 fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Output> {
     use std::{
         io::{Read, Seek},
@@ -175,22 +187,18 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
     }
     let mut stdout = tempfile::tempfile_in(work)?;
     let mut stderr = tempfile::tempfile_in(work)?;
-    let mut child = command
-        .stdout(stdout.try_clone()?)
-        .stderr(stderr.try_clone()?)
-        .spawn()?;
+    let mut child = ChildGuard(
+        command
+            .stdout(stdout.try_clone()?)
+            .stderr(stderr.try_clone()?)
+            .spawn()?,
+    );
     let start = Instant::now();
     let limit = 16 * 1024 * 1024;
     let mut poll = start;
     let mut state = crate::jobs::PollState::default();
     let status = loop {
-        if let Some(status) = child.try_wait()? {
-            // A successful launcher may still have children holding cache files.
-            #[cfg(unix)]
-            let _ = nix::sys::signal::killpg(
-                nix::unistd::Pid::from_raw(child.id() as i32),
-                nix::sys::signal::Signal::SIGKILL,
-            );
+        if let Some(status) = child.0.try_wait()? {
             break status;
         }
         let cancelled = if poll.elapsed() >= Duration::from_millis(200) {
@@ -204,15 +212,6 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
             || timed_out
             || stdout.metadata()?.len() + stderr.metadata()?.len() > limit
         {
-            #[cfg(unix)]
-            {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(child.id() as i32),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
-            }
-            let _ = child.kill();
-            child.wait()?;
             if cancelled.map_err(io::Error::other)? {
                 return Err(io::Error::other("cancelled"));
             }
@@ -223,7 +222,8 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
         }
         thread::sleep(Duration::from_millis(15));
     };
-    let read = |file: &mut fs::File| -> io::Result<Vec<u8>> {
+    drop(child);
+    let read = |file: &mut fs::File, limit: u64| -> io::Result<Vec<u8>> {
         file.rewind()?;
         let mut bytes = Vec::new();
         file.take(limit + 1).read_to_end(&mut bytes)?;
@@ -232,10 +232,12 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
         }
         Ok(bytes)
     };
+    let stdout = read(&mut stdout, limit)?;
+    let stderr = read(&mut stderr, limit - stdout.len() as u64)?;
     Ok(Output {
         status,
-        stdout: read(&mut stdout)?,
-        stderr: read(&mut stderr)?,
+        stdout,
+        stderr,
     })
 }
 #[cfg(test)]

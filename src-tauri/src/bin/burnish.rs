@@ -80,6 +80,9 @@ struct Input {
     profile: Option<String>,
     #[arg(long)]
     no_doctor: bool,
+    /// Reuse clean files for isolated Ruff checks.
+    #[arg(long)]
+    incremental: bool,
     #[command(flatten)]
     output: Options,
     #[arg(long)]
@@ -188,6 +191,7 @@ fn run() -> anyhow::Result<u8> {
         tool: a.output.tool.clone(),
         profile: a.profile,
         no_doctor: a.no_doctor,
+        incremental: a.incremental,
         comparison: a.comparison,
         git: a.git,
     };

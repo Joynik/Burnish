@@ -13,6 +13,7 @@ mod exclusions;
 mod fingerprint;
 pub mod git_scope;
 pub mod history;
+mod incremental;
 pub mod inventory;
 pub mod jobs;
 pub mod links;

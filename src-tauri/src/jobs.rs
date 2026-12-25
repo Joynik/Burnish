@@ -3,13 +3,13 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{
-    cell::Cell,
+    cell::RefCell,
     fs::{self, File},
     path::Path,
     time::Duration,
 };
 
-thread_local! {static ACTIVE:Cell<Option<i64>>=const{Cell::new(None)};}
+thread_local! {static ACTIVE:RefCell<Option<(i64,Connection)>>=const{RefCell::new(None)};}
 pub struct Job<'a> {
     db: &'a Connection,
     id: i64,
@@ -70,7 +70,13 @@ impl<'a> Job<'a> {
             std::thread::sleep(Duration::from_millis(200));
             reap(db, root)?
         }
-        ACTIVE.set(Some(id));
+        let reader = Connection::open_with_flags(
+            db.path()
+                .ok_or_else(|| anyhow::anyhow!("missing job database"))?,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        reader.busy_timeout(Duration::from_millis(100))?;
+        ACTIVE.replace(Some((id, reader)));
         Ok(job)
     }
     pub fn step(&self, name: &str) -> Result<()> {
@@ -86,7 +92,7 @@ impl<'a> Job<'a> {
 }
 impl Drop for Job<'_> {
     fn drop(&mut self) {
-        ACTIVE.set(None);
+        ACTIVE.replace(None);
         let _ = self.db.execute("DELETE FROM jobs WHERE id=?", [self.id]);
         if let Ok(home) = crate::engine::home() {
             let _ = fs::remove_file(home.join("jobs").join(self.id.to_string()));
@@ -94,11 +100,13 @@ impl Drop for Job<'_> {
     }
 }
 pub fn cancelled() -> Result<bool> {
-    let Some(id) = ACTIVE.get() else {
-        return Ok(false);
-    };
-    crate::history::connection().and_then(|db| {
-        Ok(db.query_row("SELECT cancelled FROM jobs WHERE id=?", [id], |r| r.get(0))?)
+    ACTIVE.with_borrow(|active| {
+        let Some((id, db)) = active else {
+            return Ok(false);
+        };
+        Ok(db
+            .prepare_cached("SELECT cancelled FROM jobs WHERE id=?")?
+            .query_row([id], |r| r.get(0))?)
     })
 }
 pub fn cancel(id: i64) -> Result<()> {

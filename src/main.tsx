@@ -41,6 +41,7 @@ function App({ initial }: { initial: Settings }) {
     const t = translator(s),
         projects = Object.keys(s.projects),
         queue = useRef(Promise.resolve()),
+        latestSave = useRef(0),
         saveError = useRef("");
     useEffect(() => {
         document.documentElement.className = s.dark ? "dark" : "";
@@ -59,11 +60,15 @@ function App({ initial }: { initial: Settings }) {
     const save: Save = (patch) => {
         const next = { ...s, ...patch };
         update(next);
+        const ticket = ++latestSave.current;
         queue.current = queue.current
             .then(async () => {
-                await api("save", next);
-                saveError.current = "";
-                return fail("");
+                if (ticket === latestSave.current) {
+                    await api("save", next);
+                    saveError.current = "";
+                    fail("");
+                }
+                return undefined;
             })
             .catch((e) => {
                 saveError.current = String(e);

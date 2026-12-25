@@ -81,13 +81,22 @@ use crate::{
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StepTime {
+    #[serde(default)]
+    pub reused: usize,
     pub tool: String,
     pub elapsed_ms: u64,
     pub cache_directory: PathBuf,
     pub cache_nonempty: bool,
+    #[serde(default)]
+    pub cache_bytes: u64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct Timings {
+    pub git_ms: u64,
+    pub history_ms: u64,
+    pub cleanup_ms: u64,
+    pub process_peak_bytes: Option<u64>,
     pub setup_ms: u64,
     pub queue_ms: u64,
     pub doctor_ms: Option<u64>,
@@ -150,6 +159,7 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         !req.git.lines || req.git.active(),
         "--lines needs --staged, --changed or --since"
     );
+    let git_start = Instant::now();
     let selection = if req.git.active() {
         ensure!(
             req.path.is_empty(),
@@ -170,6 +180,8 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     } else {
         None
     };
+    timings.git_ms = elapsed(git_start);
+    let setup = Instant::now();
     let check_root = selection
         .as_ref()
         .map_or(project.as_path(), |scope| scope.root.as_path());
@@ -188,6 +200,7 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
             "external project settings cannot be compared"
         );
     }
+    timings.setup_ms += elapsed(setup);
     if !req.no_doctor {
         let probe = Instant::now();
         crate::doctor::inspect(&mut plan, &settings, &project)?;
@@ -240,15 +253,31 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         } else {
             &targets
         };
-        let res = run_step(
-            step,
-            &temp,
-            check_root,
-            &project,
-            step_targets,
-            &settings,
-            &lease.path,
-        );
+        let mut reused = 0;
+        let res = (|| -> Result<Report> {
+            ensure!(
+                step.executable.is_absolute() && step.executable.is_file(),
+                "missing tool {}",
+                step.tool
+            );
+            let work = crate::workspace::Workspace::create(&temp)?;
+            let ctx = crate::adapters::Context {
+                step,
+                project: check_root,
+                identity: &project,
+                work: work.path(),
+                cache: &lease.path,
+                targets: step_targets,
+                settings: &settings,
+            };
+            let adapter = crate::adapters::resolve(&step.tool, &settings)?;
+            if req.incremental && step.tool == "ruff" && !settings.tools.contains_key("ruff") {
+                adapter.validate(step, !step_targets.is_empty())?;
+                crate::incremental::run(&ctx, &mut reused)
+            } else {
+                crate::adapters::execute(adapter.as_ref(), &ctx)
+            }
+        })();
         let mut report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
             status: StepStatus::failure(&e),
@@ -261,10 +290,12 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         }
         crate::fingerprint::capture(check_root, &mut report.findings);
         timings.steps.push(StepTime {
+            reused,
             tool: step.tool.clone(),
             elapsed_ms: elapsed(step_start),
             cache_directory: lease.path.clone(),
             cache_nonempty,
+            cache_bytes: crate::maintenance::bytes(&lease.path),
         });
         let stop = report.status == StepStatus::Cancelled
             || (!report.status.complete() && step.settings.stop_on_error)
@@ -315,39 +346,32 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         plan,
         reports,
     };
+    let saving = Instant::now();
     crate::history::record_with(&db, &mut run, &settings, &req.comparison)?;
-    if crate::maintenance::prune(&root, &settings).is_err() {
+    let t = run.timings.as_mut().context("missing timings")?;
+    t.history_ms = elapsed(saving);
+    let cleaning = Instant::now();
+    if crate::maintenance::prune(&root, &settings, &t.steps).is_err() {
         crate::maintenance::log(&root, "errors", "cache cleanup failed")
     }
+    t.cleanup_ms = elapsed(cleaning);
+    t.total_ms = elapsed(started);
+    #[cfg(target_os = "macos")]
+    {
+        use nix::sys::resource::{UsageWho, getrusage};
+        t.process_peak_bytes = getrusage(UsageWho::RUSAGE_SELF)
+            .ok()
+            .map(|u| u.max_rss() as u64);
+    }
+    // A post-commit telemetry failure cannot invalidate the saved result.
+    if db
+        .execute(
+            "UPDATE runs SET body=json_set(body,'$.timings',json(?)) WHERE id=?",
+            rusqlite::params![serde_json::to_string(t)?, run.id],
+        )
+        .is_err()
+    {
+        crate::maintenance::log(&root, "errors", "timing update failed");
+    }
     Ok(run)
-}
-fn run_step(
-    step: &Step,
-    temp: &Path,
-    project: &Path,
-    identity: &Path,
-    targets: &[String],
-    settings: &Settings,
-    cache: &Path,
-) -> Result<Report> {
-    ensure!(
-        step.executable.is_absolute() && step.executable.is_file(),
-        "missing tool {}",
-        step.tool
-    );
-
-    let work = crate::workspace::Workspace::create(temp)?;
-    let adapter = crate::adapters::resolve(&step.tool, settings)?;
-    crate::adapters::execute(
-        adapter.as_ref(),
-        &crate::adapters::Context {
-            step,
-            project,
-            identity,
-            work: work.path(),
-            cache,
-            targets,
-            settings,
-        },
-    )
 }
