@@ -44,3 +44,11 @@ A virtual machine would require a guest toolchain and persistent disk management
 the current implementation. If added later, reuse one prebuilt image pinned by digest, disable pulls
 during checks, remove ephemeral containers on exit, mount source read-only and use bounded temporary
 storage. Never prune unrelated images, volumes or build caches.
+
+## Platform boundary
+
+All callers use `sandbox::run`. The shared module validates roots, clears the inherited environment,
+sets external cache paths and captures output. A private backend constructs the protected launch.
+Only the macOS adapter depends on sandbox-exec and the embedded profile. Unsupported platforms
+return an error before workspace setup. A failed launcher can also return a nonzero status. Callers
+must not retry the command directly.

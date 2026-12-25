@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
 
-use my_project::sandbox::probe;
+use my_project::sandbox::run;
 use std::{
     env, fs, io,
     net::{TcpListener, TcpStream},
@@ -51,7 +51,7 @@ fn rejects_overlapping_roots_including_aliases() {
     let link = f.0.join("alias");
     symlink(f.project(), &link).unwrap();
     for path in [&link, &f.0] {
-        let err = probe(&f.project(), path, Path::new("/usr/bin/true"), &[]).unwrap_err();
+        let err = run(&f.project(), path, Path::new("/usr/bin/true"), &[]).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 }
@@ -70,7 +70,7 @@ fn permits_scratch_but_denies_project_changes_and_symlink_writes() {
         if echo change > "$HOME/link/source"; then exit 3; fi
     "#;
     success(
-        probe(
+        run(
             &f.project(),
             &f.work(),
             Path::new("/bin/sh"),
@@ -121,7 +121,7 @@ fn offline_cargo_build_script_and_descendants_obey_policy() {
     };
     let config = format!("build.rustc='{}'", tool("rustc").display());
     success(
-        probe(
+        run(
             &p,
             &f.work(),
             &tool("cargo"),
@@ -144,7 +144,7 @@ fn offline_cargo_build_script_and_descendants_obey_policy() {
 fn failed_tool_leaves_no_fixture_or_temporary_data() {
     let root = {
         let f = Fixture::new();
-        let output = probe(
+        let output = run(
             &f.project(),
             &f.work(),
             Path::new("/bin/sh"),
