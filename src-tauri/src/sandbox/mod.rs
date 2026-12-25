@@ -199,8 +199,9 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
         } else {
             Ok(false)
         };
+        let timed_out = start.elapsed() >= Duration::from_secs(seconds);
         if !matches!(cancelled, Ok(false))
-            || start.elapsed() >= Duration::from_secs(seconds)
+            || timed_out
             || stdout.metadata()?.len() + stderr.metadata()?.len() > limit
         {
             #[cfg(unix)]
@@ -215,10 +216,10 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
             if cancelled.map_err(io::Error::other)? {
                 return Err(io::Error::other("cancelled"));
             }
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "timeout or output limit exceeded",
-            ));
+            if !timed_out {
+                return Err(io::Error::other("output limit exceeded"));
+            }
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "timeout"));
         }
         thread::sleep(Duration::from_millis(15));
     };

@@ -1,4 +1,5 @@
 use crate::diagnostics::{self, Finding};
+use crate::outcome::StepStatus;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -9,7 +10,7 @@ use std::{
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Report {
     pub tool: String,
-    pub status: String,
+    pub status: StepStatus,
     pub original: String,
     pub stderr: String,
     pub findings: Vec<Finding>,
@@ -93,9 +94,9 @@ pub struct Run {
     pub reports: Vec<Report>,
 }
 pub fn execute(req: &Request) -> Result<Run> {
-    execute_from(req, "CLI")
+    execute_from(req, crate::outcome::Source::Cli)
 }
-pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
+pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run> {
     let project = req.project.canonicalize()?;
     let root = home()?;
     ensure!(project.is_dir(), "invalid project");
@@ -147,7 +148,7 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
         if let Err(e) = job.step(&step.tool) {
             reports.push(Report {
                 tool: step.tool.clone(),
-                status: "cancelled".into(),
+                status: StepStatus::Cancelled,
                 stderr: e.to_string(),
                 original: String::new(),
                 findings: vec![],
@@ -158,30 +159,24 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
         let res = run_step(step, &temp, &project, &targets, &settings, &lease.path);
         let report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
-            status: if e.to_string() == "cancelled" {
-                "cancelled"
-            } else {
-                "failed"
-            }
-            .into(),
+            status: StepStatus::failure(&e),
             stderr: format!("{e:#}"),
             original: String::new(),
             findings: vec![],
         });
-        let stop = report.status == "cancelled"
-            || (!matches!(report.status.as_str(), "passed" | "findings")
-                && step.settings.stop_on_error)
-            || (report.status == "findings"
+        let stop = report.status == StepStatus::Cancelled
+            || (!report.status.complete() && step.settings.stop_on_error)
+            || (report.status == StepStatus::Findings
                 && step.settings.stop_on_findings
                 && crate::history::has_active(&db, &project.to_string_lossy(), &report)?);
         crate::maintenance::log(
             &root,
-            if matches!(report.status.as_str(), "passed" | "findings") {
+            if report.status.complete() {
                 "runner"
             } else {
                 "errors"
             },
-            &report.status,
+            report.status.as_str(),
         );
         reports.push(report);
         if stop {
@@ -191,7 +186,7 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     for step in plan.iter().skip(reports.len()) {
         reports.push(Report {
             tool: step.tool.clone(),
-            status: "skipped".into(),
+            status: StepStatus::Skipped,
             stderr: String::new(),
             original: String::new(),
             findings: vec![],
@@ -236,7 +231,10 @@ fn run_step(
         return crate::native::run(step, work.path(), project, targets, cache);
     }
     if matches!(step.tool.as_str(), "bunlint" | "bunfmt") {
-        ensure!(step.settings.project_mode, "Bun requires project mode");
+        ensure!(
+            step.settings.mode() == crate::outcome::ConfigMode::Project,
+            "Bun requires project mode"
+        );
         return crate::bun::run(step, work.path(), project, targets, cache);
     }
     ensure!(step.tool == "ruff", "unsupported tool");
@@ -246,7 +244,7 @@ fn run_step(
         "--no-fix".into(),
         "--output-format=json".into(),
     ];
-    if !p.project_mode {
+    if p.mode() == crate::outcome::ConfigMode::Burnish {
         args.push("--isolated".into());
         if !p.rules.is_empty() {
             args.push(format!("--select={}", p.rules.join(",")))
@@ -273,21 +271,20 @@ fn run_step(
         tool: step.tool.clone(),
         original,
         stderr,
-        status: "failed".into(),
+        status: StepStatus::Failed,
         findings: vec![],
     };
     if matches!(output.status.code(), Some(0 | 1)) {
         match diagnostics::ruff(&report.original, project) {
             Ok(rows) if output.status.success() == rows.is_empty() => {
                 report.status = if rows.is_empty() {
-                    "passed"
+                    StepStatus::Passed
                 } else {
-                    "findings"
-                }
-                .into();
+                    StepStatus::Findings
+                };
                 report.findings = rows
             }
-            _ => report.status = "parse failed".into(),
+            _ => report.status = StepStatus::ParseFailed,
         }
     }
     Ok(report)

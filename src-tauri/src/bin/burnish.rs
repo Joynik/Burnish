@@ -113,7 +113,7 @@ fn run() -> anyhow::Result<u8> {
                 &rule,
                 &path,
                 directory,
-                &reason,
+                (my_project::outcome::Author::Agent, &reason),
             )?;
             return Ok(0);
         }

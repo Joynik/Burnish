@@ -37,12 +37,17 @@ fn reap(db: &Connection, root: &Path) -> Result<()> {
     Ok(())
 }
 impl<'a> Job<'a> {
-    pub fn start(db: &'a Connection, root: &Path, project: &Path, source: &str) -> Result<Self> {
+    pub fn start(
+        db: &'a Connection,
+        root: &Path,
+        project: &Path,
+        source: crate::outcome::Source,
+    ) -> Result<Self> {
         reap(db, root)?;
         let tx = db.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO jobs(project,source,step) VALUES(?,?,'queued')",
-            params![project.display().to_string(), source],
+            params![project.display().to_string(), source.as_str()],
         )?;
         let id = tx.last_insert_rowid();
         let file = lock(root, id)?;

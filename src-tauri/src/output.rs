@@ -1,5 +1,6 @@
 //! The CLI and desktop preview share filters, pagination, status and serialization.
 use crate::engine;
+use crate::outcome::{RunStatus, StepStatus};
 use clap::{Args, ValueEnum};
 use std::fmt::Write;
 
@@ -78,17 +79,17 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
         )
         .filter(|f| {
             (o.include_excluded || !f.excluded)
-                && (resolved || o.change.as_ref().is_none_or(|v| *v == f.change))
+                && (resolved || o.change.as_ref().is_none_or(|v| v == f.change.as_str()))
                 && (term.is_empty() || f.compact().to_lowercase().contains(&term))
-                && (!o.new_only || f.change == "new")
-                && o.severity.as_ref().is_none_or(|s| s == &f.severity)
+                && (!o.new_only || f.change == crate::outcome::Change::New)
+                && o.severity.as_ref().is_none_or(|s| s == f.severity.as_str())
         })
         .collect();
     if let Some(sort) = o.sort.as_deref() {
         rows.sort_by_key(|r| match sort {
             "file" => r.file.as_str(),
             "rule" => &r.code,
-            "change" => &r.change,
+            "change" => r.change.as_str(),
             "severity" => match r.severity.as_str() {
                 "error" => "0",
                 "warning" => "1",
@@ -104,24 +105,23 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
         .take(if o.summary { 0 } else { o.limit })
         .collect();
     let remaining = total.saturating_sub(o.offset.saturating_add(page.len()));
-    let failed = reports
-        .iter()
-        .any(|r| !matches!(r.status.as_str(), "passed" | "findings"))
-        || run.plan.len() != run.reports.len();
+    let failed =
+        reports.iter().any(|r| !r.status.complete()) || run.plan.len() != run.reports.len();
     let findings = (!resolved && total > 0)
         || reports
             .iter()
-            .any(|r| r.findings.is_empty() && r.status == "findings");
-    let status = if failed { 2 } else { u8::from(findings) };
-    let run_status = if crate::history::complete(run) {
-        u8::from(run.reports.iter().any(|r| {
+            .any(|r| r.findings.is_empty() && r.status == StepStatus::Findings);
+    let selected = RunStatus::classify(!failed, findings);
+    let status = selected as u8;
+    let overall = RunStatus::classify(
+        crate::history::complete(run),
+        run.reports.iter().any(|r| {
             r.findings.iter().any(|f| !f.excluded)
-                || (r.findings.is_empty() && r.status == "findings")
-        }))
-    } else {
-        2
-    };
-    let code = if run_status == 2 { 2 } else { status };
+                || (r.findings.is_empty() && r.status == StepStatus::Findings)
+        }),
+    );
+    let run_status = overall as u8;
+    let code = overall.exit(selected);
 
     let mut stdout = String::new();
     let mut stderr = String::new();
@@ -144,7 +144,7 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
             }
             for r in &reports {
                 writeln!(stdout, "{} {}", r.tool, r.status)?;
-                if !matches!(r.status.as_str(), "passed" | "findings") {
+                if !r.status.complete() {
                     writeln!(stderr, "{}", r.stderr)?;
                 }
             }

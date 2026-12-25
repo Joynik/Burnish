@@ -45,7 +45,7 @@ pub fn inspect(steps: &mut [Step], s: &Settings, project: &Path) -> Result<()> {
                     step.version
                 ));
             }
-            if !step.settings.project_mode {
+            if step.settings.mode() == crate::outcome::ConfigMode::Burnish {
                 let rules = pack["rules"].as_array().context("missing rules")?;
                 for code in step.settings.rules.iter().chain(&step.settings.ignore) {
                     if code.eq_ignore_ascii_case("all") {

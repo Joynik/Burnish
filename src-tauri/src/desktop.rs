@@ -155,7 +155,10 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         "check" | "explain" | "doctor" => {
             let req: Request = serde_json::from_value(data)?;
             if op == "check" {
-                desktop_result(engine::execute_from(&req, "Desktop")?)
+                desktop_result(engine::execute_from(
+                    &req,
+                    my_project::outcome::Source::Desktop,
+                )?)
             } else {
                 let mut steps = plan::build(&req, &settings)?;
                 if op == "doctor" {
@@ -215,11 +218,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 data["code"].as_str().unwrap_or_default(),
                 data["file"].as_str().unwrap_or_default(),
                 data["directory"] == true,
-                "Desktop",
-            )?;
-            tx.execute(
-                "UPDATE exclusions SET author='User' WHERE id=last_insert_rowid()",
-                [],
+                (my_project::outcome::Author::User, "Desktop"),
             )?;
             tx.commit()?;
             Ok(Value::Null)

@@ -150,6 +150,15 @@ impl Default for Settings {
         s
     }
 }
+impl Preset {
+    pub fn mode(&self) -> crate::outcome::ConfigMode {
+        if self.project_mode {
+            crate::outcome::ConfigMode::Project
+        } else {
+            crate::outcome::ConfigMode::Burnish
+        }
+    }
+}
 impl Settings {
     pub fn load(root: &Path) -> Result<Self> {
         if !root.try_exists()? {

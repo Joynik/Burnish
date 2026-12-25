@@ -72,7 +72,7 @@ impl Parser {
         let severity = text("severity");
 
         Ok(Finding {
-            change: String::new(),
+            change: Default::default(),
             excluded: false,
             tool: tool.into(),
             file: diagnostic_path(text("file"), root, directory, self.format == "sarif")?,
@@ -90,15 +90,20 @@ impl Parser {
                 _ => String::new(),
             },
             message: message.into(),
-            severity: self.severity.get(severity).cloned().unwrap_or_else(|| {
-                match severity {
-                    "error" | "critical" | "major" => "error",
-                    "warning" | "minor" => "warning",
-                    "" | "note" => "info",
-                    other => other,
-                }
-                .into()
-            }),
+            severity: self
+                .severity
+                .get(severity)
+                .cloned()
+                .unwrap_or_else(|| {
+                    match severity {
+                        "error" | "critical" | "major" => "error",
+                        "warning" | "minor" => "warning",
+                        "" | "note" => "info",
+                        other => other,
+                    }
+                    .into()
+                })
+                .into(),
         })
     }
     pub fn parse(&self, raw: &str, tool: &str, root: &Path) -> Result<(Vec<Finding>, usize)> {
@@ -256,7 +261,7 @@ mod tests {
             }
             let (rows, _) = p.parse(raw, tool, Path::new("/project")).unwrap();
             assert_eq!(rows[0].code, "2086");
-            assert_eq!(rows[0].severity, "warning");
+            assert_eq!(rows[0].severity.as_str(), "warning");
         }
     }
 }

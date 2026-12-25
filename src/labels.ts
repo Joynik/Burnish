@@ -7,6 +7,7 @@ const labels: Record<string, string> = {
     partial: "Частичный результат",
     "parse failed": "Ошибка разбора",
     cancelled: "Отменено",
+    "timed out": "Время проверки истекло",
     skipped: "Пропущено",
     queued: "В очереди",
     global: "Общие настройки",

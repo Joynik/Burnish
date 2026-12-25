@@ -6,7 +6,7 @@ use std::path::Path;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Finding {
     #[serde(default)]
-    pub change: String,
+    pub change: crate::outcome::Change,
     #[serde(default)]
     pub excluded: bool,
     pub tool: String,
@@ -15,7 +15,7 @@ pub struct Finding {
     pub column: u64,
     pub code: String,
     pub message: String,
-    pub severity: String,
+    pub severity: crate::outcome::Severity,
 }
 impl Finding {
     pub fn compact(&self) -> String {
@@ -38,7 +38,7 @@ pub fn ruff(raw: &str, project: &Path) -> Result<Vec<Finding>> {
             let file = Path::new(r["filename"].as_str().context("missing filename")?);
             let code = r["code"].as_str().context("missing rule")?.to_owned();
             Ok(Finding {
-                change: String::new(),
+                change: Default::default(),
                 excluded: false,
                 tool: "ruff".into(),
                 file: file
@@ -50,11 +50,10 @@ pub fn ruff(raw: &str, project: &Path) -> Result<Vec<Finding>> {
                 column: r["location"]["column"].as_u64().context("missing column")?,
                 message: r["message"].as_str().context("missing message")?.into(),
                 severity: if code.starts_with("F8") || code == "invalid-syntax" {
-                    "error"
+                    crate::outcome::Severity::Error
                 } else {
-                    "warning"
-                }
-                .into(),
+                    crate::outcome::Severity::Warning
+                },
                 code,
             })
         })

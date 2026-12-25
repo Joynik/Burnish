@@ -1,3 +1,4 @@
+use crate::outcome::StepStatus;
 use crate::{diagnostics::Finding, engine::Report, parser::Parser, plan::Step};
 use anyhow::{Result, ensure};
 use serde_json::Value;
@@ -49,7 +50,7 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize, bool)> {
                     .and_then(|s| s.iter().find(|x| x["is_primary"] == true))
                     .unwrap_or(&Value::Null);
                 items.push(Finding {
-                    change: String::new(),
+                    change: Default::default(),
                     excluded: false,
                     tool: tool.into(),
                     message: message.into(),
@@ -57,7 +58,11 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize, bool)> {
                     file: span["file_name"].as_str().unwrap_or_default().into(),
                     line: span["line_start"].as_u64().unwrap_or_default(),
                     column: span["column_start"].as_u64().unwrap_or_default(),
-                    severity: m["level"].as_str().unwrap_or("error").into(),
+                    severity: if m["level"] == "error" {
+                        crate::outcome::Severity::Error
+                    } else {
+                        crate::outcome::Severity::Warning
+                    },
                 });
             }
             Some("compiler-artifact" | "build-script-executed") => {}
@@ -79,7 +84,7 @@ pub fn run(
     let mut args = vec![];
     if ty {
         args.extend(["check".to_string(), "--output-format=sarif".into()]);
-        if !p.project_mode {
+        if p.mode() == crate::outcome::ConfigMode::Burnish {
             let config = work.join("ty.toml");
             fs::write(&config, "")?;
             args.push(format!("--config-file={}", config.display()));
@@ -99,7 +104,7 @@ pub fn run(
             "--frozen".into(),
             "--message-format=json".into(),
         ]);
-        if clippy && !p.project_mode {
+        if clippy && p.mode() == crate::outcome::ConfigMode::Burnish {
             args.push("--".into());
             for rule in &p.rules {
                 args.push(format!("-Wclippy::{rule}"))
@@ -112,7 +117,7 @@ pub fn run(
     let out = step.launch(work, Some(cache), &args)?;
     let mut r = Report {
         tool: step.tool.clone(),
-        status: "failed".into(),
+        status: StepStatus::Failed,
         original: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         findings: vec![],
@@ -140,22 +145,21 @@ pub fn run(
                 }
             }
             r.status = if !built || (!ty && !out.status.success()) {
-                "failed"
+                StepStatus::Failed
             } else if bad > 0 {
-                "partial"
+                StepStatus::Partial
             } else if !out.status.success() && rows.is_empty() {
-                "failed"
+                StepStatus::Failed
             } else if !rows.is_empty() {
-                "findings"
+                StepStatus::Findings
             } else {
-                "passed"
-            }
-            .into();
+                StepStatus::Passed
+            };
             r.findings = rows;
         }
         Err(e) => {
             if out.status.success() {
-                r.status = "parse failed".into()
+                r.status = StepStatus::ParseFailed
             }
             r.stderr.push_str(&format!("\n{e}"))
         }

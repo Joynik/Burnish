@@ -1,3 +1,4 @@
+use crate::outcome::StepStatus;
 use crate::{engine::Report, parser::Parser, plan::Step, settings::Settings};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -109,7 +110,7 @@ impl Tool {
             tool: step.tool.clone(),
             original: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            status: "failed".into(),
+            status: StepStatus::Failed,
             findings: vec![],
         };
         if code == 0 || self.findings.contains(&code) {
@@ -136,21 +137,20 @@ impl Tool {
                         });
                     }
                     report.status = if n > 0 {
-                        "partial"
+                        StepStatus::Partial
                     } else if !rows.is_empty() {
-                        "findings"
+                        StepStatus::Findings
                     } else if code == 0 || (filter && had_rows) {
-                        "passed"
+                        StepStatus::Passed
                     } else if self.parser.format == "text" && !raw.trim().is_empty() {
-                        "findings"
+                        StepStatus::Findings
                     } else {
-                        "parse failed"
-                    }
-                    .into();
+                        StepStatus::ParseFailed
+                    };
                     report.findings = rows
                 }
                 Err(e) => {
-                    report.status = "parse failed".into();
+                    report.status = StepStatus::ParseFailed;
                     report.stderr.push_str(&format!("\n{e}"))
                 }
             }
@@ -211,7 +211,7 @@ pub fn preview(s: &Settings, project: &Path, draft: Tool, target: &str) -> Resul
     let temp = s.directory(&root, "temporary")?;
     engine::storage(&project, &temp)?;
     let db = crate::store::open(&root, &project, s)?;
-    let job = crate::jobs::Job::start(&db, &root, &project, "Desktop")?;
+    let job = crate::jobs::Job::start(&db, &root, &project, crate::outcome::Source::Desktop)?;
     job.step("preview")?;
     let work = Workspace::create(&temp)?;
     let cache = work.path().join("preview-cache");

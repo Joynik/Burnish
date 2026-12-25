@@ -1,3 +1,4 @@
+use crate::outcome::Author;
 use crate::{
     diagnostics::Finding,
     engine::{self, Run},
@@ -82,11 +83,10 @@ fn compare(run: &mut Run, previous: Run) {
     }
     for f in run.reports.iter_mut().flat_map(|r| &mut r.findings) {
         f.change = if old.get_mut(&key(f)).and_then(Vec::pop).is_some() {
-            "existing"
+            crate::outcome::Change::Existing
         } else {
-            "new"
+            crate::outcome::Change::New
         }
-        .into()
     }
     run.resolved = old.into_values().flatten().collect();
     run.resolved.sort_by_cached_key(key);
@@ -94,7 +94,11 @@ fn compare(run: &mut Run, previous: Run) {
 pub fn pin_blocker(run: &Run) -> Option<&'static str> {
     if !complete(run) {
         Some("incomplete")
-    } else if run.plan.iter().any(|s| s.settings.project_mode) {
+    } else if run
+        .plan
+        .iter()
+        .any(|s| s.settings.mode() == crate::outcome::ConfigMode::Project)
+    {
         Some("external")
     } else {
         None
@@ -198,8 +202,9 @@ pub fn exclude(
     rule: &str,
     path: &str,
     directory: bool,
-    reason: &str,
+    origin: (Author, &str),
 ) -> Result<()> {
+    let (author, reason) = origin;
     let run = read(db, id)?;
     ensure!(
         !reason.trim().is_empty()
@@ -217,7 +222,7 @@ pub fn exclude(
             .any(|f| f.tool == tool && f.code == rule && matches_path(&f.file, path, directory)),
         "no matching finding"
     );
-    db.execute("INSERT INTO exclusions(project,tool,rule,path,directory,author,reason,run) VALUES(?,?,?,?,?,'Agent',?,?)",params![run.project,tool,rule,path,directory,reason,id])?;
+    db.execute("INSERT INTO exclusions(project,tool,rule,path,directory,author,reason,run) VALUES(?,?,?,?,?,?,?,?)",params![run.project,tool,rule,path,directory,author.as_str(),reason,id])?;
     Ok(())
 }
 fn matches_path(file: &str, path: &str, dir: bool) -> bool {
@@ -249,6 +254,7 @@ fn apply(db: &Connection, run: &mut Run) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outcome::StepStatus;
     use crate::{engine::Report, plan::Step};
     fn fixture() -> Run {
         let step:Step=serde_json::from_value(json!({"tool":"ruff","executable":"ruff","source":"global","profile":"a","profile_source":"global","preset":"a","settings":{},"directory":"/project"})).unwrap();
@@ -263,7 +269,7 @@ mod tests {
             plan: vec![step],
             reports: vec![Report {
                 tool: "ruff".into(),
-                status: "findings".into(),
+                status: StepStatus::Findings,
                 original: String::new(),
                 stderr: String::new(),
                 findings: vec![finding],
@@ -288,7 +294,7 @@ mod tests {
             let mut bad = fixture();
             bad.plan[0].settings.project_mode = external;
             if !external {
-                bad.reports[0].status = "failed".into();
+                bad.reports[0].status = StepStatus::Failed;
             }
             record(&db, &mut bad, &s).unwrap();
             assert!(pin(&db, bad.id).is_err());
@@ -325,15 +331,24 @@ mod tests {
         let mut a = fixture();
         record(&db, &mut a, &s).unwrap();
         pin(&db, a.id).unwrap();
-        exclude(&db, a.id, "ruff", "F821", "dir", true, "legacy").unwrap();
+        exclude(
+            &db,
+            a.id,
+            "ruff",
+            "F821",
+            "dir",
+            true,
+            (Author::Agent, "legacy"),
+        )
+        .unwrap();
         let mut b = fixture();
         b.reports[0].findings[0].line = 50;
         record(&db, &mut b, &s).unwrap();
         assert!(b.resolved.is_empty());
-        assert_eq!(b.reports[0].findings[0].change, "existing");
+        assert_eq!(b.reports[0].findings[0].change.as_str(), "existing");
         assert!(b.reports[0].findings[0].excluded);
         let mut c = fixture();
-        c.reports[0].status = "failed".into();
+        c.reports[0].status = StepStatus::Failed;
         c.reports[0].findings.clear();
         record(&db, &mut c, &s).unwrap();
         assert!(c.resolved.is_empty());
@@ -355,7 +370,7 @@ mod tests {
         record(&db, &mut a, &s).unwrap();
         let mut b = a.clone();
         b.reports[0].findings.clear();
-        b.reports[0].status = "passed".into();
+        b.reports[0].status = StepStatus::Passed;
         record(&db, &mut b, &s).unwrap();
         assert_eq!(b.compared_to, None);
         assert!(b.resolved.is_empty());
@@ -368,7 +383,16 @@ mod tests {
         let db = store::open(dir.path(), Path::new("/project"), &s).unwrap();
         let mut a = fixture();
         record(&db, &mut a, &s).unwrap();
-        exclude(&db, a.id, "ruff", "F821", "dir", true, "legacy").unwrap();
+        exclude(
+            &db,
+            a.id,
+            "ruff",
+            "F821",
+            "dir",
+            true,
+            (Author::Agent, "legacy"),
+        )
+        .unwrap();
         let r = &mut a.reports[0];
         assert!(!has_active(&db, &a.project, r).unwrap());
         r.findings[0].code = "E501".into();
@@ -390,7 +414,7 @@ mod tests {
             b.warning = "External cache unavailable.".into();
             b.targets.push("other".into());
             if incomplete {
-                b.reports[0].status = "failed".into()
+                b.reports[0].status = StepStatus::Failed
             }
             record(&db, &mut b, &s).unwrap();
             assert!(b.warning.contains("External cache"));

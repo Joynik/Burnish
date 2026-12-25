@@ -1,4 +1,5 @@
 //! Read-only Bun commands. Project configuration can affect both checks.
+use crate::outcome::StepStatus;
 use crate::{diagnostics::Finding, engine::Report, plan::Step};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -65,10 +66,10 @@ pub fn run(
                 line: 0,
                 column: 0,
                 code: "format".into(),
-                severity: "warning".into(),
+                severity: crate::outcome::Severity::Warning,
                 message: "File needs formatting".into(),
                 excluded: false,
-                change: String::new(),
+                change: Default::default(),
             });
         }
     } else if !fmt && matches!(code, 0 | 1) && !original.trim().is_empty() {
@@ -85,26 +86,30 @@ pub fn run(
                     line: m.line.unwrap_or_default(),
                     column: m.column.unwrap_or_default(),
                     code: m.rule.unwrap_or_else(|| "syntax".into()),
-                    severity: if m.severity == 2 { "error" } else { "warning" }.into(),
+                    severity: if m.severity == 2 {
+                        crate::outcome::Severity::Error
+                    } else {
+                        crate::outcome::Severity::Warning
+                    },
                     message: m.message,
                     excluded: false,
-                    change: String::new(),
+                    change: Default::default(),
                 });
             }
         }
     }
     let status = if code > 1 || (code == 1 && findings.is_empty()) {
-        "failed"
+        StepStatus::Failed
     } else if !fmt && original.trim().is_empty() {
-        "parse failed"
+        StepStatus::ParseFailed
     } else if findings.is_empty() {
-        "passed"
+        StepStatus::Passed
     } else {
-        "findings"
+        StepStatus::Findings
     };
     Ok(Report {
         tool: step.tool.clone(),
-        status: status.into(),
+        status,
         original,
         stderr,
         findings,
