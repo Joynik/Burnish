@@ -93,13 +93,35 @@ impl<'a> Job<'a> {
     ) -> Result<Self> {
         reap(db, root)?;
         let tx = db.unchecked_transaction()?;
-        tx.execute(
-            "INSERT INTO jobs(project,source,step) VALUES(?,?,'queued')",
-            params![project.display().to_string(), source.as_str()],
-        )?;
-        let id = tx.last_insert_rowid();
-        let lock =
-            JobLock::open(root, id, true)?.ok_or_else(|| anyhow::anyhow!("missing job lock"))?;
+        let (id, lock) = loop {
+            tx.execute(
+                "INSERT INTO jobs(project,source,step) VALUES(?,?,'queued')",
+                params![project.display().to_string(), source.as_str()],
+            )?;
+            let id = tx.last_insert_rowid();
+            match JobLock::open(root, id, true) {
+                Ok(Some(lock)) => break (id, lock),
+                Ok(None) => anyhow::bail!("missing job lock"),
+                Err(err)
+                    if err
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists) =>
+                {
+                    // A crash before COMMIT rolls back the id but leaves its file.
+                    // Advance the sequence without adopting or deleting a pre-existing file.
+                    tx.execute("DELETE FROM jobs WHERE id=?", [id])?;
+                    let path = root.join("jobs").join(id.to_string());
+                    if !path
+                        .symlink_metadata()
+                        .is_ok_and(|m| m.is_file() && m.len() == 0)
+                    {
+                        tx.commit()?;
+                        return Err(err.context("unrecognized job lock"));
+                    }
+                }
+                Err(err) => return Err(err),
+            }
+        };
         if let Err(e) = lock.file.lock() {
             lock.remove();
             return Err(e.into());
@@ -246,4 +268,25 @@ fn registration_reports_the_queued_job_before_waiting() {
     assert!(!cancelled().unwrap());
     drop(running);
     assert_eq!(root.join("jobs").read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn interrupted_registration_does_not_block_queue_or_claim_existing_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let project = Path::new("/project");
+    let source = crate::outcome::Source::Desktop;
+    let db = crate::store::open(root, project, &Default::default()).unwrap();
+    let locks = root.join("jobs");
+    fs::create_dir(&locks).unwrap();
+    fs::write(locks.join("1"), "").unwrap();
+    let job = Job::start(&db, root, project, source).unwrap();
+    assert_ne!(job.id, 1);
+    drop(job);
+    assert!(locks.join("1").is_file());
+    fs::write(locks.join("3"), "other").unwrap();
+    assert!(Job::start(&db, root, project, source).is_err());
+    let next = Job::start(&db, root, project, source).unwrap();
+    assert!(next.id > 3);
+    assert_eq!(fs::read_to_string(locks.join("3")).unwrap(), "other");
 }

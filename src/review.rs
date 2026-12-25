@@ -15,7 +15,7 @@ pub fn collect(run: engine::Run, policy: Policy) -> Result<(Results, Value)> {
     Ok((Results::from(run), meta))
 }
 impl Workspace {
-    pub fn load_run(&mut self, id: i64, w: &mut Window, c: &mut Cx) {
+    pub fn load_run(&mut self, id: i64, level: Option<&'static str>, w: &mut Window, c: &mut Cx) {
         let policy = if self.desk.meta["id"] == id {
             self.desk.meta["policy"].clone()
         } else {
@@ -36,6 +36,9 @@ impl Workspace {
                         if s.desk.meta["id"] != id {
                             s.reset(w, c);
                             s.init_options(w, c);
+                            if let Some(level) = level {
+                                s.level = level;
+                            }
                             s.project = Some(PathBuf::from(string(&m["project"])));
                         }
                         s.go(Page::Check, w, c);
@@ -53,7 +56,7 @@ impl Workspace {
     }
     fn refresh_run(&mut self, w: &mut Window, c: &mut Cx) {
         if let Some(id) = self.desk.meta["id"].as_i64() {
-            self.load_run(id, w, c)
+            self.load_run(id, None, w, c)
         }
     }
     pub fn timing(&self, c: &Cx) -> Div {

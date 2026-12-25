@@ -91,6 +91,9 @@ impl Workspace {
                 crate::projects::remove(&mut next["projects"], &path);
                 s.call("save", next, w, c, move |s, v, w, c| {
                     s.desk.settings = v;
+                    if s.desk.target.as_deref() == Some(std::path::Path::new(&path)) {
+                        s.desk.target = None;
+                    }
                     if s.path() == path {
                         s.project = None;
                         s.reset(w, c);
@@ -196,6 +199,7 @@ impl Workspace {
                 entry.tools
             };
             let time = local_time(&entry.run["created"]);
+            let level = crate::history_view::saved_level(entry.run);
             let last = entry.run["id"].as_i64();
             let mut choices = Vec::new();
             if let Some(id) = last {
@@ -282,7 +286,7 @@ impl Workspace {
                                     choices,
                                     c,
                                     move |s, key, w, c| match key {
-                                        Some(id) => s.load_run(id, w, c),
+                                        Some(id) => s.load_run(id, level, w, c),
                                         None => s.forget_project(remove.clone()),
                                     },
                                 )),

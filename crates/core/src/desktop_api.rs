@@ -51,7 +51,7 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     if matches!(
         op,
-        "check" | "explain" | "doctor" | "preview_tool" | "preview_preset"
+        "check" | "explain" | "doctor" | "git_files" | "preview_tool" | "preview_preset"
     ) && let Some(project) = data["project"].as_str()
     {
         engine::validate_storage(&Path::new(project).canonicalize()?, &root)?;

@@ -95,7 +95,7 @@ pub fn action(s: &Settings, op: &str, expected: &str) -> Result<String> {
             git(dir, &["pull", "--ff-only"])?;
             verify(dir)?;
             let data = fs::read_to_string(dir.join(FILE))?;
-            let p: Portable = toml::from_str(&data)?;
+            let p: Portable = crate::settings::parse_profiles(&data)?;
             ensure!(p.schema == 1, "unsupported schema");
             Ok(data)
         }
@@ -124,7 +124,7 @@ pub fn import(s: &mut Settings, expected: &str) -> Result<()> {
     verify(dir)?;
     let text = fs::read_to_string(dir.join(FILE))?;
     ensure!(text == expected, "repository changed since review");
-    let p: Portable = toml::from_str(&text)?;
+    let p: Portable = crate::settings::parse_profiles(&text)?;
     ensure!(
         p.schema == 1 && p.presets.contains_key("ruff-standard"),
         "unsupported configuration"
@@ -236,4 +236,51 @@ fn fast_forward_requires_review_before_import() {
     import(&mut settings, &after).unwrap();
     assert_eq!(settings.profiles["sample"], ["ruff-standard"]);
     assert!(!changed(&settings).unwrap());
+}
+
+#[test]
+fn import_legacy_bun_threshold_and_respect_explicit_false() {
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "-q"]).unwrap();
+    let mut s = Settings {
+        repository: root.path().display().to_string(),
+        ..Default::default()
+    };
+    for explicit in [false, true] {
+        let mut doc: toml::Table = toml::from_str(&export(&s).unwrap()).unwrap();
+        let preset = doc
+            .get_mut("presets")
+            .unwrap()
+            .get_mut("bunlint-light")
+            .unwrap()
+            .as_table_mut()
+            .unwrap();
+        if explicit {
+            preset.insert("errors_only".into(), false.into());
+        } else {
+            preset.remove("errors_only");
+        }
+        let text = toml::to_string(&doc).unwrap();
+        fs::write(root.path().join(FILE), &text).unwrap();
+        git(root.path(), &["add", FILE]).unwrap();
+        git(
+            root.path(),
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "--no-gpg-sign",
+                "-qm",
+                "fixture",
+            ],
+        )
+        .unwrap();
+        if explicit {
+            s.presets.remove("bunlint-light");
+        }
+        import(&mut s, &text).unwrap();
+        assert_eq!(s.presets["bunlint-light"].errors_only, !explicit);
+    }
 }

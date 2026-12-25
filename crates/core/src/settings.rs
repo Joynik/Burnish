@@ -162,6 +162,18 @@ impl Preset {
         }
     }
 }
+pub(crate) fn parse_profiles<T: serde::de::DeserializeOwned>(data: &str) -> Result<T> {
+    let mut raw: toml::Table = toml::from_str(data)?;
+    // Legacy files omitted this field. A saved false is an explicit user choice.
+    if let Some(light) = raw
+        .get_mut("presets")
+        .and_then(|p| p.get_mut("bunlint-light"))
+        .and_then(toml::Value::as_table_mut)
+    {
+        light.entry("errors_only").or_insert(true.into());
+    }
+    Ok(raw.try_into()?)
+}
 impl Settings {
     pub fn load(root: &Path) -> Result<Self> {
         if !root.try_exists()? {
@@ -177,19 +189,11 @@ impl Settings {
             return Ok(Self::default());
         }
         let data = fs::read_to_string(&path)?;
-        let mut raw: toml::Table = toml::from_str(&data).context("invalid settings.toml")?;
-        // Legacy files omitted this field. A saved false is an explicit user choice.
-        if let Some(light) = raw
-            .get_mut("presets")
-            .and_then(|p| p.get_mut("bunlint-light"))
-            .and_then(toml::Value::as_table_mut)
-        {
-            light.entry("errors_only").or_insert(true.into());
-        }
-        let mut s: Self = raw.try_into().context("invalid settings.toml")?;
+        let mut s: Self = parse_profiles(&data).context("invalid settings.toml")?;
         ensure!(s.schema <= 1, "unsupported settings schema");
         if s.schema == 0 {
             let backup = root.join("backups");
+            ensure!(!backup.is_symlink(), "invalid backup directory");
             fs::create_dir_all(&backup)?;
             let mut f = tempfile::NamedTempFile::new_in(&backup)?;
             use std::io::Write;
@@ -316,4 +320,17 @@ mod tests {
         s.presets.get_mut("ruff-light").unwrap().parent = "ruff-personal".into();
         assert!(s.preset("ruff-personal").is_err());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn migration_refuses_a_redirected_backup_without_touching_settings() {
+    let t = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(project.path(), t.path().join("backups")).unwrap();
+    let file = t.path().join("settings.toml");
+    fs::write(&file, "schema=0").unwrap();
+    assert!(Settings::load(t.path()).is_err());
+    assert_eq!(project.path().read_dir().unwrap().count(), 0);
+    assert_eq!(fs::read_to_string(file).unwrap(), "schema=0");
 }

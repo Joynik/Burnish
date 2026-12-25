@@ -273,6 +273,13 @@ impl Workspace {
                 .when(on, |b| b.bg(c.theme().accent).text_color(c.theme().primary))
                 .on_click(c.listener(move |s, _, w, c| {
                     s.desk.grid = grid;
+                    if let Some(row) = s.table.read(c).selected_row() {
+                        if grid {
+                            s.table.update(c, |table, c| table.scroll_to_row(row, c));
+                        } else {
+                            s.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                        }
+                    }
                     s.focus_results(&FocusResults, w, c);
                     c.notify()
                 }))

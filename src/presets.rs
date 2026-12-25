@@ -337,13 +337,31 @@ impl Workspace {
                     .child(
                         line()
                             .child(hint(l.t("Draft", "Черновик"), c))
-                            .child(select(
-                                "preset-project",
-                                target
-                                    .and_then(|p| p.file_name())
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| l.t("Project", "Проект").into()),
-                                keys(&self.desk.settings["projects"]),
+                            .child(choice_menu(
+                                Button::new("preset-project")
+                                    .small()
+                                    .h_8()
+                                    .outline()
+                                    .label(
+                                        target
+                                            .and_then(|p| p.file_name())
+                                            .map(|n| n.to_string_lossy().into_owned())
+                                            .unwrap_or_else(|| l.t("Project", "Проект").into()),
+                                    )
+                                    .tooltip(
+                                        target.map(|p| p.display().to_string()).unwrap_or_else(
+                                            || l.t("Select project", "Выберите проект").into(),
+                                        ),
+                                    )
+                                    .icon(gpui_kit::component::IconName::ChevronDown),
+                                keys(&self.desk.settings["projects"])
+                                    .into_iter()
+                                    .map(|path| {
+                                        let checked = target
+                                            .is_some_and(|p| p == std::path::Path::new(&path));
+                                        (path.clone(), path, checked)
+                                    })
+                                    .collect(),
                                 c,
                                 |s, v, _, _| {
                                     s.desk.target = Some(v.into());
@@ -367,6 +385,9 @@ impl Workspace {
                                 .disabled(target.is_none()),
                             ),
                     )
+                    .when_some(target, |card, path| {
+                        card.child(hint(path.display().to_string(), c).text_xs())
+                    })
                     .when(
                         !self.desk.data.is_null()
                             && self.candidate(c).ok().as_ref() == Some(&self.desk.data["draft"]),

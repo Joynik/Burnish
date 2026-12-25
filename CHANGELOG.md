@@ -34,6 +34,9 @@
 - Protect project files during job cleanup and planning. Publish new cache directories atomically.
 - Retain incomplete preset drafts and keep untrusted tools out of default profiles.
 - Cancel the exact queued check without repeatedly reading the job list.
+- Recover the queue after interrupted registration and validate storage before Git previews.
+- Restore the saved check level, show the draft project path and keep selections visible when
+  switching result views.
 
 ## 0.2.0 — 2026-12-25
 

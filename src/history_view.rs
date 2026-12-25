@@ -2,12 +2,17 @@ use super::*;
 use crate::preferences::local_time;
 use gpui_kit::component::{Icon, IconName as I};
 
+pub(super) fn saved_level(row: &Value) -> Option<&'static str> {
+    ["light", "standard", "strict"]
+        .into_iter()
+        .find(|level| row["level"] == *level)
+}
 fn run_mode(row: &Value, l: Locale) -> String {
     if let Some(name) = row["tool"].as_str().or_else(|| row["profile"].as_str()) {
         return name.to_owned();
     }
-    match row["level"].as_str() {
-        Some(key @ ("light" | "standard" | "strict")) => l.level(key).into(),
+    match saved_level(row) {
+        Some(key) => l.level(key).into(),
         _ => "—".into(),
     }
 }
@@ -37,6 +42,7 @@ impl Workspace {
     pub(super) fn history_row(&self, row: &Value, c: &Cx) -> Button {
         let l = self.locale;
         let id = row["id"].as_i64().unwrap_or_default();
+        let level = saved_level(row);
         let timestamp = local_time(&row["created"]);
         let mode = run_mode(row, l);
         let elapsed = row["ms"]
@@ -126,7 +132,7 @@ impl Workspace {
                     ),
             )
             .disabled(self.desk.busy || self.desk.confirm.is_some())
-            .on_click(c.listener(move |s, _, w, c| s.load_run(id, w, c)))
+            .on_click(c.listener(move |s, _, w, c| s.load_run(id, level, w, c)))
     }
 
     pub fn history_view(&self, c: &Cx) -> Div {
@@ -188,7 +194,7 @@ impl Workspace {
                                 .child(div().max_w_48().truncate().child(name))
                                 .child(hint(path.clone(), c).truncate().flex_1().min_w_0())
                                 .child(hint(
-                                    format!("{}  {}", l.t("Checks", "Проверки"), runs.len()),
+                                    format!("{}  {}", l.t("Shown", "Показано"), runs.len()),
                                     c,
                                 )),
                         )

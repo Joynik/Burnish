@@ -172,3 +172,43 @@ fn stale_exclusion_actions_preserve_the_replacement() {
     .unwrap();
     assert_eq!(list(), json!([]));
 }
+
+#[test]
+fn git_preview_rejects_overlapping_home_before_migration() {
+    if std::env::var_os("BURNISH_GIT_PREVIEW_FIXTURE").is_none() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("state");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(home.join("settings.toml"), "schema=0").unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "git_preview_rejects_overlapping_home_before_migration",
+                "--nocapture",
+            ])
+            .env("BURNISH_GIT_PREVIEW_FIXTURE", "1")
+            .env("BURNISH_HOME", &home)
+            .current_dir(t.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(home.read_dir().unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_to_string(home.join("settings.toml")).unwrap(),
+            "schema=0"
+        );
+        return;
+    }
+    let project = std::env::current_dir().unwrap();
+    assert_eq!(
+        engine::home().unwrap().canonicalize().unwrap(),
+        project.join("state")
+    );
+    assert!(
+        dispatch(
+            "git_files",
+            json!({"project":project,"git":{"changed":true}})
+        )
+        .is_err()
+    );
+}
