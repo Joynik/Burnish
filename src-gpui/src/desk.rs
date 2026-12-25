@@ -18,6 +18,8 @@ pub enum Page {
     Profiles,
     Factory,
     Presets,
+    Catalog,
+    Tools,
     Timing,
     Output,
     Editor,
@@ -201,12 +203,15 @@ impl Workspace {
         if self.desk.page == Page::Presets
             && let Ok(v) = self.candidate(c)
         {
+            self.desk.draft = v.clone();
             self.desk.drafts.insert(self.desk.preset.clone(), v);
         }
         self.desk.page = page;
         self.desk.data = Value::Null;
         self.error = None;
         match page {
+            Page::Catalog => self.load_catalog(w, c),
+            Page::Tools => self.init_tool(w, c),
             Page::Project => self.prepare_project(w, c),
             Page::Presets => {
                 let name = if self.desk.settings["presets"][&self.desk.preset].is_null() {
@@ -256,6 +261,8 @@ impl Workspace {
                 self.variables(c),
             ),
             Page::Levels => (l.t("Levels", "Уровни"), self.levels(c)),
+            Page::Tools => (l.t("Tool editor", "Конструктор"), self.tool_editor(c)),
+            Page::Catalog => (l.t("Rule catalog", "Каталог правил"), self.catalog(c)),
             Page::Check => unreachable!(),
         };
         div()

@@ -33,6 +33,11 @@ impl Workspace {
                 ("profiles", Page::Profiles, l.t("Profiles", "Профили")),
                 ("levels", Page::Levels, l.t("Levels", "Уровни")),
                 ("factory", Page::Factory, l.t("Factory", "Заводские")),
+                (
+                    "tools-editor",
+                    Page::Tools,
+                    l.t("Tool editor", "Конструктор"),
+                ),
                 ("vars", Page::Variables, l.t("Variables", "Переменные")),
             ]
             .map(|(id, page, label)| {
@@ -200,6 +205,18 @@ impl Workspace {
                     },
                 ))
                 .child(hint(string(&p["parent"]), c))
+                .child(
+                    nav(
+                        "catalog",
+                        l.t("Rule catalog", "Каталог правил"),
+                        Page::Catalog,
+                        c,
+                    )
+                    .disabled(!matches!(
+                        self.catalog_tool().as_str(),
+                        "ruff" | "ty" | "clippy"
+                    )),
+                )
                 .child(div().flex_1())
                 .child(act(
                     "discard",

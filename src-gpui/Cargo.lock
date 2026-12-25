@@ -866,6 +866,7 @@ dependencies = [
  "anyhow",
  "gpui-kit",
  "my-project",
+ "regex",
  "serde_json",
 ]
 

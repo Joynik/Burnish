@@ -1,6 +1,8 @@
+mod catalog;
 mod presets;
 mod projects;
-use projects::{join, remove, select};
+mod tools;
+use projects::{join, select};
 mod checks;
 mod desk;
 mod review;
