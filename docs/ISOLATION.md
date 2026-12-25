@@ -12,9 +12,10 @@ utility. No Docker image or background service is required.
 Only check trusted projects and executables. The profile allows broad reads. A tool can include
 private file contents in diagnostics. Direct network access is denied. Tests cover a loopback TCP
 connection and child processes. They cannot establish that all indirect channels are blocked. A
-crash or a detached process can leave temporary data. Remove unused caches from Settings. Cargo uses
-a temporary home with links to existing local dependency trees. The sandbox restricts writes to
-these trees. Repository build scripts may execute inside the sandbox.
+detached process can outlive a crash. The next check cleans abandoned workspaces in the same
+temporary root. Remove unused caches from Settings. Cargo uses a temporary home with links to
+existing local dependency trees. The sandbox restricts writes to these trees. Repository build
+scripts may execute inside the sandbox.
 
 ## Reproduce
 

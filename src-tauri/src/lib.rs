@@ -21,3 +21,4 @@ pub mod store;
 pub mod sync;
 
 mod runner;
+mod workspace;

@@ -53,6 +53,12 @@ pub fn storage(project: &Path, path: &Path) -> Result<()> {
         !ancestor.canonicalize()?.starts_with(project),
         "storage inside project"
     );
+    if path.exists() {
+        ensure!(
+            !project.starts_with(path.canonicalize()?),
+            "storage contains the project"
+        );
+    }
     fs::create_dir_all(path)?;
     Ok(())
 }
@@ -208,7 +214,7 @@ fn run_step(
         step.tool
     );
 
-    let work = tempfile::tempdir_in(temp)?;
+    let work = crate::workspace::Workspace::create(temp)?;
     if let Some(value) = settings.tools.get(&step.tool) {
         let tool: crate::custom::Tool = serde_json::from_value(value.clone())?;
         return tool.run(step, project, work.path(), targets, settings, cache);

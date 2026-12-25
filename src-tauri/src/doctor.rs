@@ -20,7 +20,7 @@ pub fn inspect(steps: &mut [Step], s: &Settings, project: &Path) -> Result<()> {
             "no trusted definition for {}",
             step.tool
         );
-        let work = tempfile::tempdir_in(&temp)?;
+        let work = crate::workspace::Workspace::create(&temp)?;
         let output = step.launch(work.path(), None, &["--version"])?;
         ensure!(
             output.status.success(),

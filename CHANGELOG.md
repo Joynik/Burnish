@@ -22,3 +22,4 @@
 - Choose direct, uv or mise execution per project and tool.
 - Read 498 Russian rule explanations offline and inspect the corresponding upstream text.
 - Preview project cache usage, reset local results and revoke agent exclusions separately.
+- Recover abandoned temporary workspaces on the next check without removing active directories.
