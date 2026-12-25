@@ -10,6 +10,14 @@ pub enum Page {
     Check,
     Scope,
     Plan,
+    Projects,
+    Project,
+    Usage,
+    Levels,
+    Variables,
+    Profiles,
+    Factory,
+    Presets,
     Timing,
     Output,
     Editor,
@@ -18,6 +26,11 @@ pub enum Page {
 #[derive(Default)]
 pub struct Desk {
     pub settings: Value,
+    pub local: String,
+    pub draft: Value,
+    pub preset: String,
+    pub drafts: HashMap<String, Value>,
+    pub target: Option<PathBuf>,
     pub persistent: bool,
     pub busy: bool,
     pub page: Page,
@@ -185,9 +198,35 @@ impl Workspace {
         })
     }
     pub fn go(&mut self, page: Page, w: &mut Window, c: &mut Cx) {
+        if self.desk.page == Page::Presets
+            && let Ok(v) = self.candidate(c)
+        {
+            self.desk.drafts.insert(self.desk.preset.clone(), v);
+        }
         self.desk.page = page;
         self.desk.data = Value::Null;
         self.error = None;
+        match page {
+            Page::Project => self.prepare_project(w, c),
+            Page::Presets => {
+                let name = if self.desk.settings["presets"][&self.desk.preset].is_null() {
+                    "ruff-standard".into()
+                } else {
+                    self.desk.preset.clone()
+                };
+                self.edit_preset(name, w, c)
+            }
+            Page::Variables => {
+                self.put("var", "", w, c);
+                self.put("value", "", w, c)
+            }
+            Page::Profiles => {
+                self.put("profile-name", "", w, c);
+                self.desk.data = json!([])
+            }
+            Page::Factory => self.call("factory", Value::Null, w, c, |s, v, _, _| s.desk.data = v),
+            _ => {}
+        }
         self.focus.focus(w, c);
         c.notify();
     }
@@ -200,6 +239,23 @@ impl Workspace {
             Page::Output => (l.t("Output", "Вывод"), self.output_view(c)),
             Page::Editor => (l.t("Custom editor", "Свой редактор"), self.editor(c)),
             Page::Exclusions => (l.t("Exclusions", "Исключения"), self.excluded(c)),
+            Page::Projects => (l.t("Projects", "Проекты"), self.projects(c)),
+            Page::Project => (
+                l.t("Project settings", "Настройки проекта"),
+                self.project_config(c),
+            ),
+            Page::Usage => (l.t("Project data", "Данные проекта"), self.usage_view(c)),
+            Page::Profiles => (l.t("Profiles", "Профили"), self.profiles(c)),
+            Page::Presets => (l.t("Presets", "Пресеты"), self.presets(c)),
+            Page::Factory => (
+                l.t("Factory profiles", "Заводские профили"),
+                self.factory(c),
+            ),
+            Page::Variables => (
+                l.t("Command variables", "Переменные команд"),
+                self.variables(c),
+            ),
+            Page::Levels => (l.t("Levels", "Уровни"), self.levels(c)),
             Page::Check => unreachable!(),
         };
         div()

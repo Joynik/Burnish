@@ -78,6 +78,20 @@ impl Workspace {
                 IconName::Play,
                 c,
             ))
+            .child(self.destination(
+                "projects",
+                l.t("Projects", "Проекты"),
+                Page::Projects,
+                IconName::Folder,
+                c,
+            ))
+            .child(self.destination(
+                "tools",
+                l.t("Tools", "Инструменты"),
+                Page::Presets,
+                IconName::Settings2,
+                c,
+            ))
     }
     fn destination(
         &self,
