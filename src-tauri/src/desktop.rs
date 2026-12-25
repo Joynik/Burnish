@@ -151,3 +151,72 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("Burnish desktop failed");
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::{fs, process::Command};
+    #[test]
+    fn desktop_dispatch_round_trip() {
+        // Run on a fresh home without mutating environment variables in the test process.
+        if std::env::var_os("BURNISH_DESKTOP_FIXTURE").is_none() {
+            let dir = tempfile::tempdir().unwrap();
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "tests::desktop_dispatch_round_trip",
+                    "--nocapture",
+                ])
+                .env("BURNISH_DESKTOP_FIXTURE", "1")
+                .env("BURNISH_HOME", dir.path().join("state"))
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            assert!(dir.path().join("state/settings.toml").is_file());
+            return;
+        }
+        let tmp = std::env::current_dir().unwrap();
+        assert!(tmp.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+        assert_eq!(
+            engine::home()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .canonicalize()
+                .unwrap(),
+            tmp
+        );
+        let project = tmp.join("fixture");
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("a.py"), "print(missing)\n").unwrap();
+        let mut s = dispatch("load", Value::Null).unwrap();
+        s["language"] = json!("ru");
+        s["projects"][project.display().to_string()] = json!({"languages":["python"]});
+        dispatch("save", s).unwrap();
+        assert_eq!(dispatch("load", Value::Null).unwrap()["language"], "ru");
+        assert_eq!(dispatch("factory", Value::Null).unwrap()["language"], "en");
+        let req = json!({"project":project,"level":"light","path":[],"no_doctor":false,"profile":null,"lang":null});
+        let plan = dispatch("explain", req.clone()).unwrap();
+        assert_eq!(plan[0]["preset"], "ruff-light");
+        let result = dispatch("check", req).unwrap();
+        let id = result["id"].clone();
+        let mut finding = result["reports"][0]["findings"][0].clone();
+        assert_eq!(finding["code"], "F821");
+        finding["id"] = id.clone();
+        dispatch("exclude", finding).unwrap();
+        let exclusions = dispatch("exclusions", json!(project)).unwrap();
+        assert_eq!(exclusions[0]["author"], "User");
+        assert_eq!(
+            dispatch("results", id.clone()).unwrap()["reports"][0]["findings"][0]["excluded"],
+            true
+        );
+        dispatch("revoke", exclusions[0]["id"].clone()).unwrap();
+        dispatch("pin", id).unwrap();
+        assert_eq!(dispatch("history", Value::Null).unwrap()[0][3], true);
+        dispatch("clear_history", json!(project)).unwrap();
+        assert_eq!(dispatch("history", Value::Null).unwrap(), json!([]));
+        assert_eq!(dispatch("jobs", Value::Null).unwrap(), json!([]));
+        assert_eq!(fs::read_dir(project).unwrap().count(), 1);
+    }
+}
