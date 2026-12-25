@@ -71,6 +71,7 @@ src-tauri/gen/
 /SPEC.md
 /PLANS.md
 /CATALOG_UPDATING.md
+!/docs/TOOLS.md
 
 # Rules here are preserved during KitFlow updates.
 # Rules in the kitflow block are replaced automatically during updates.
