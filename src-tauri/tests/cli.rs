@@ -301,3 +301,36 @@ fn filtered_results_track_exclusions_and_resolved_findings() {
     let data: serde_json::Value = serde_json::from_slice(&page.stdout).unwrap();
     assert_eq!(data["findings"][0]["code"], "F821");
 }
+
+#[test]
+fn explicit_environment_launchers_keep_checks_offline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let p = root.join("demo");
+    fs::create_dir(&p).unwrap();
+    fs::write(p.join("app.py"), "print(undefined)\n").unwrap();
+    for runner in ["uv", "mise"] {
+        if my_project::engine::resolve(runner).is_err() {
+            continue;
+        }
+        let mut settings = my_project::settings::Settings::default();
+        settings
+            .projects
+            .entry(p.display().to_string())
+            .or_default()
+            .runners
+            .insert("ruff".into(), runner.into());
+        let home = root.join("state");
+        settings.save(&home).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", home)
+            .arg("check")
+            .arg(&p)
+            .args(["--level", "light"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{runner}: {out:?}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("F821"));
+        assert_eq!(fs::read_dir(&p).unwrap().count(), 1);
+    }
+}

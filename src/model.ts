@@ -3,6 +3,7 @@ export const api = <T>(op: string, data: unknown = null) => invoke<T>("api", { o
 export const pick = () => invoke<string | null>("pick");
 export type Strings = Record<string, string>;
 export interface Project {
+    runners?: Strings;
     languages: string[];
     paths: Strings;
     levels: Strings;

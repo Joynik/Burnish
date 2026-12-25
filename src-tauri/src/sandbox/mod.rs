@@ -119,6 +119,14 @@ fn run_with(
         .env("CARGO_HOME", cache.join("cargo"))
         .env("CARGO_TARGET_DIR", cache.join("target"))
         .env("CARGO_NET_OFFLINE", "true")
+        .env("UV_CACHE_DIR", cache.join("uv"))
+        .env("UV_OFFLINE", "1")
+        .env("UV_NO_SYNC", "1")
+        .env("UV_PYTHON_DOWNLOADS", "never")
+        .env("MISE_AUTO_INSTALL", "false")
+        .env("MISE_EXEC_AUTO_INSTALL", "false")
+        .env("MISE_OFFLINE", "true")
+        .env("MISE_CACHE_DIR", cache.join("mise"))
         .stdin(std::process::Stdio::null());
     if let Some(bin) = executable
         .parent()

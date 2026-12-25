@@ -1,4 +1,4 @@
-use crate::{engine::Report, parser::Parser, plan::Step, sandbox, settings::Settings};
+use crate::{engine::Report, parser::Parser, plan::Step, settings::Settings};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -71,14 +71,7 @@ impl Tool {
                 args.push(expand(arg)?)
             }
         }
-        let out = sandbox::cached(
-            &step.directory,
-            work,
-            &step.executable,
-            &args.iter().map(|x| x.as_ref()).collect::<Vec<_>>(),
-            step.settings.timeout,
-            cache,
-        )?;
+        let out = step.launch(work, Some(cache), &args)?;
         let code = out.status.code().context("terminated by signal")?;
         let mut report = Report {
             tool: step.tool.clone(),

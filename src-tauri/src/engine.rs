@@ -1,7 +1,4 @@
-use crate::{
-    diagnostics::{self, Finding},
-    sandbox,
-};
+use crate::diagnostics::{self, Finding};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -250,14 +247,7 @@ fn run_step(
     if targets.is_empty() {
         args.push(".".into())
     }
-    let output = sandbox::cached(
-        &step.directory,
-        work.path(),
-        &step.executable,
-        &args.iter().map(|s| s.as_ref()).collect::<Vec<_>>(),
-        p.timeout,
-        cache,
-    )?;
+    let output = step.launch(work.path(), Some(cache), &args)?;
     let original = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let mut report = Report {

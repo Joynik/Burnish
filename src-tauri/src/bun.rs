@@ -1,5 +1,5 @@
 //! Read-only Bun commands. Project configuration can affect both checks.
-use crate::{diagnostics::Finding, engine::Report, plan::Step, sandbox};
+use crate::{diagnostics::Finding, engine::Report, plan::Step};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::path::Path;
@@ -37,14 +37,7 @@ pub fn run(
     } else {
         args.extend(targets.iter().map(String::as_str))
     }
-    let out = sandbox::cached(
-        &step.directory,
-        work,
-        &step.executable,
-        &args.iter().map(|v| v.as_ref()).collect::<Vec<_>>(),
-        step.settings.timeout,
-        cache,
-    )?;
+    let out = step.launch(work, Some(cache), &args)?;
     let original = String::from_utf8(out.stdout)?;
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let mut findings = vec![];

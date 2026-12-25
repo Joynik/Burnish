@@ -1,5 +1,5 @@
 //! Probe only first-party integrations, inside the same isolation boundary as a check.
-use crate::{engine, packs, plan::Step, sandbox, settings::Settings};
+use crate::{engine, packs, plan::Step, settings::Settings};
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 
@@ -21,13 +21,7 @@ pub fn inspect(steps: &mut [Step], s: &Settings, project: &Path) -> Result<()> {
             step.tool
         );
         let work = tempfile::tempdir_in(&temp)?;
-        let output = sandbox::timed(
-            &step.directory,
-            work.path(),
-            &step.executable,
-            &["--version".as_ref()],
-            step.settings.timeout.min(10),
-        )?;
+        let output = step.launch(work.path(), None, &["--version"])?;
         ensure!(
             output.status.success(),
             "{} version check failed: {}",

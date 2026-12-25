@@ -1,4 +1,4 @@
-use crate::{diagnostics::Finding, engine::Report, parser::Parser, plan::Step, sandbox};
+use crate::{diagnostics::Finding, engine::Report, parser::Parser, plan::Step};
 use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::{
@@ -108,14 +108,7 @@ pub fn run(
             }
         }
     }
-    let out = sandbox::cached(
-        &step.directory,
-        work,
-        &step.executable,
-        &args.iter().map(|x| x.as_ref()).collect::<Vec<_>>(),
-        p.timeout,
-        cache,
-    )?;
+    let out = step.launch(work, Some(cache), &args)?;
     let mut r = Report {
         tool: step.tool.clone(),
         status: "failed".into(),

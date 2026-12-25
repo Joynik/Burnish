@@ -98,6 +98,11 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
             patch({ levels });
         };
     }
+    const runners = React.useMemo(() => [t("Direct", "Напрямую"), "uv", "mise"], [t]);
+    function runner(key: string) {
+        return (v: string) =>
+            patch({ runners: { ...p.runners, [key]: v === runners[0] ? "" : v } });
+    }
     function changePath(key: string) {
         return (e: React.FocusEvent<HTMLInputElement>) =>
             patch({ paths: { ...p.paths, [key]: e.target.value } });
@@ -126,6 +131,12 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
             {["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", ...Object.keys(s.tools)].map(
                 (k) => (
                     <Row key={k} title={k}>
+                        <Pick
+                            items={runners}
+                            value={p.runners?.[k] || runners[0]}
+                            label={t("Runner", "Способ запуска")}
+                            set={runner(k)}
+                        />
                         <Input
                             placeholder={t(
                                 "Trusted executable path",
@@ -232,6 +243,7 @@ export function Explanation({
     const steps = JSON.parse(text) as {
         tool: string;
         executable: string;
+        launcher?: string;
         version: string;
         catalog: string;
         notes: string[];
@@ -263,6 +275,7 @@ export function Explanation({
                     {x.notes.map((note) => (
                         <small key={note}>{note}</small>
                     ))}
+                    {x.launcher && <Row title={t("Runner", "Способ запуска")} hint={x.launcher} />}
                     <Row title={x.executable} hint={x.source} />
                     <Row title={t("Working directory", "Рабочая папка")} hint={x.directory} />
                     {x.candidates

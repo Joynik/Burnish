@@ -9,6 +9,7 @@ use std::{
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Project {
+    pub runners: Map<String, String>,
     pub languages: Vec<String>,
     pub levels: Map<String, String>,
     pub paths: Map<String, String>,

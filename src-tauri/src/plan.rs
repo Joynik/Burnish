@@ -21,6 +21,10 @@ pub struct Request {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Step {
     #[serde(default)]
+    pub runner: String,
+    #[serde(default)]
+    pub launcher: Option<PathBuf>,
+    #[serde(default)]
     pub version: String,
     #[serde(default)]
     pub catalog: String,
@@ -191,7 +195,20 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                     }
                 }
             }
+            let runner = local.runners.get(tool).cloned().unwrap_or_default();
+            let launcher = match runner.as_str() {
+                "" | "direct" => None,
+                "uv" | "mise" => Some(engine::resolve(
+                    s.paths
+                        .get(&runner)
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or(&runner),
+                )?),
+                _ => anyhow::bail!("unknown runner {runner}"),
+            };
             out.push(Step {
+                runner,
+                launcher,
                 version: String::new(),
                 catalog: String::new(),
                 notes: vec![],

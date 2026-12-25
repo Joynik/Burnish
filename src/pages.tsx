@@ -88,16 +88,18 @@ export function Tools({ s, t, save }: Props) {
         <Panel items={toolPages}>
             {(j) => {
                 return j === 0 ? (
-                    ["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt"].map((k) => (
-                        <Row key={k} title={k}>
-                            <Input
-                                aria-label={k}
-                                placeholder={t("Auto", "Автоматически")}
-                                defaultValue={s.paths[k] ?? ""}
-                                onBlur={changePath(k)}
-                            />
-                        </Row>
-                    ))
+                    ["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise"].map(
+                        (k) => (
+                            <Row key={k} title={k}>
+                                <Input
+                                    aria-label={k}
+                                    placeholder={t("Auto", "Автоматически")}
+                                    defaultValue={s.paths[k] ?? ""}
+                                    onBlur={changePath(k)}
+                                />
+                            </Row>
+                        ),
+                    )
                 ) : j === 1 ? (
                     <>
                         <Pick
