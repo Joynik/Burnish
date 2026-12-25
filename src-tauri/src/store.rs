@@ -2,6 +2,29 @@ use crate::{engine, settings::Settings};
 use anyhow::{Result, ensure};
 use rusqlite::Connection;
 use std::path::Path;
+pub struct LocationGuard(std::fs::File);
+impl Drop for LocationGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+/// Acquire before reading the database location. Keep this guard until the job is registered.
+pub fn location_guard(root: &Path, exclusive: bool) -> Result<LocationGuard> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join("location.lock"))?;
+    if exclusive {
+        file.try_lock()
+            .map_err(|_| anyhow::anyhow!("database location in use"))?;
+    } else {
+        file.lock_shared()?;
+    }
+    Ok(LocationGuard(file))
+}
+
 pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
     let dir = s.directory(root, "database")?;
 
@@ -32,6 +55,11 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
 
 /// Preserve the original database as a rollback copy. Never replace an existing destination.
 pub fn relocate(root: &Path, current: &Settings, next: &Settings) -> Result<()> {
+    let _guard = location_guard(root, true)?;
+    ensure!(
+        Settings::load(root)?.database == current.database,
+        "database location changed"
+    );
     ensure!(
         next.database != current.database,
         "database location unchanged"
@@ -97,4 +125,25 @@ fn verified_relocation_keeps_original_and_refuses_overwrite() {
     assert_eq!(saved, "saved");
     assert!(root.join("database/runs.sqlite").exists());
     assert!(relocate(root, &next, &current).is_err());
+}
+
+#[test]
+fn relocation_excludes_registration_and_rejects_stale_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let current = Settings::default();
+    let next = Settings {
+        database: root.join("destination").display().to_string(),
+        ..current.clone()
+    };
+    let guard = location_guard(root, false).unwrap();
+    assert!(relocate(root, &current, &next).is_err());
+    drop(guard);
+    relocate(root, &current, &next).unwrap();
+    let other = Settings {
+        database: root.join("other").display().to_string(),
+        ..current.clone()
+    };
+    assert!(relocate(root, &current, &other).is_err());
+    assert_eq!(Settings::load(root).unwrap().database, next.database);
 }

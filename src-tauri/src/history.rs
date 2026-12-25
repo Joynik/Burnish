@@ -79,7 +79,10 @@ fn coverage(run: &Run) -> Result<Value> {
 }
 pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
     let tx = db.unchecked_transaction()?;
-    if complete(run) {
+    if complete(run) && run.plan.iter().any(|step| step.settings.project_mode) {
+        run.warning
+            .push_str(" Comparison unavailable for external project settings.");
+    } else if complete(run) {
         let mut stmt = tx.prepare(
             "SELECT id,body,pinned FROM runs WHERE project=?1 ORDER BY pinned DESC,id DESC",
         )?;
@@ -164,14 +167,22 @@ fn matches_path(file: &str, path: &str, dir: bool) -> bool {
         file == path
     }
 }
+fn excluded(list: &Value, f: &Finding) -> bool {
+    list.as_array().unwrap().iter().any(|x| {
+        x["rule"] == f.code
+            && x["tool"] == f.tool
+            && matches_path(&f.file, x["path"].as_str().unwrap(), x["directory"] == true)
+    })
+}
+
+pub fn has_active(db: &Connection, project: &str, report: &engine::Report) -> Result<bool> {
+    let list = exclusions(db, project)?;
+    Ok(report.findings.is_empty() || report.findings.iter().any(|f| !excluded(&list, f)))
+}
 fn apply(db: &Connection, run: &mut Run) -> Result<()> {
     let list = exclusions(db, &run.project)?;
     for f in run.reports.iter_mut().flat_map(|r| &mut r.findings) {
-        f.excluded = list.as_array().unwrap().iter().any(|x| {
-            x["rule"] == f.code
-                && x["tool"] == f.tool
-                && matches_path(&f.file, x["path"].as_str().unwrap(), x["directory"] == true)
-        })
+        f.excluded = excluded(&list, f)
     }
     Ok(())
 }
@@ -225,5 +236,37 @@ mod tests {
         assert_eq!(last.resolved.len(), 1);
         assert!(read(&db, a.id).is_ok());
         assert!(read(&db, b.id).is_err())
+    }
+
+    #[test]
+    fn project_settings_prevent_false_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Settings::default();
+        let db = store::open(dir.path(), Path::new("/project"), &s).unwrap();
+        let mut a = fixture();
+        a.plan[0].settings.project_mode = true;
+        record(&db, &mut a, &s).unwrap();
+        let mut b = a.clone();
+        b.reports[0].findings.clear();
+        b.reports[0].status = "passed".into();
+        record(&db, &mut b, &s).unwrap();
+        assert_eq!(b.compared_to, None);
+        assert!(b.resolved.is_empty());
+        assert!(b.warning.contains("external project"));
+    }
+    #[test]
+    fn stop_only_for_active_or_unstructured_diagnostics() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Settings::default();
+        let db = store::open(dir.path(), Path::new("/project"), &s).unwrap();
+        let mut a = fixture();
+        record(&db, &mut a, &s).unwrap();
+        exclude(&db, a.id, "ruff", "F821", "dir", true, "legacy").unwrap();
+        let r = &mut a.reports[0];
+        assert!(!has_active(&db, &a.project, r).unwrap());
+        r.findings[0].code = "E501".into();
+        assert!(has_active(&db, &a.project, r).unwrap());
+        r.findings.clear();
+        assert!(has_active(&db, &a.project, r).unwrap());
     }
 }

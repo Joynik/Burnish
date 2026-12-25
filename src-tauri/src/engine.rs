@@ -100,6 +100,7 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     let root = home()?;
     ensure!(project.is_dir(), "invalid project");
     storage(&project, &root)?;
+    let guard = store::location_guard(&root, false)?;
     let settings = Settings::load(&root)?;
     let mut plan = plan::build(req, &settings)?;
     let mut targets = vec![];
@@ -112,6 +113,7 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     storage(&project, &temp)?;
     let db = store::open(&root, &project, &settings)?;
     let job = crate::jobs::Job::start(&db, &root, &project, source)?;
+    drop(guard);
     if !req.no_doctor {
         crate::doctor::inspect(&mut plan, &settings, &project)?;
     }
@@ -169,7 +171,9 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
         let stop = report.status == "cancelled"
             || (!matches!(report.status.as_str(), "passed" | "findings")
                 && step.settings.stop_on_error)
-            || (report.status == "findings" && step.settings.stop_on_findings);
+            || (report.status == "findings"
+                && step.settings.stop_on_findings
+                && crate::history::has_active(&db, &project.to_string_lossy(), &report)?);
         crate::maintenance::log(
             &root,
             if matches!(report.status.as_str(), "passed" | "findings") {

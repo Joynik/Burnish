@@ -33,6 +33,8 @@ const warnings: Record<string, string> = {
     "Cargo scans the project and filters diagnostics by path.":
         "Cargo проверяет весь проект и фильтрует сообщения по пути.",
     "Pinned run has different coverage": "Закреплённая проверка охватывает другую область",
+    "Comparison unavailable for external project settings.":
+        "Сравнение недоступно при использовании внешних настроек проекта.",
     "Incomplete run": "Проверка не завершена",
     " requires Ruff preview": " требует экспериментального режима Ruff",
     " missing from catalog ": " отсутствует в каталоге ",
