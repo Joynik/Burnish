@@ -21,8 +21,45 @@ fn field<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
         }
     })
 }
+fn diagnostic_path(raw: &str, root: &Path, directory: &Path, sarif: bool) -> Result<String> {
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    let decoded;
+    let raw = if sarif || raw.starts_with("file://") {
+        let local = if let Some(uri) = raw.strip_prefix("file://") {
+            let uri = uri
+                .strip_prefix("localhost/")
+                .map(|_| &uri["localhost".len()..])
+                .unwrap_or(uri);
+            ensure!(uri.starts_with('/'), "non-local file URI");
+            uri
+        } else {
+            raw.strip_prefix("file:").unwrap_or(raw)
+        };
+        decoded = percent_encoding::percent_decode_str(local).decode_utf8()?;
+        decoded.as_ref()
+    } else {
+        raw
+    };
+    let mut path = std::path::PathBuf::new();
+    for part in directory.join(raw).components() {
+        match part {
+            std::path::Component::CurDir => (),
+            std::path::Component::ParentDir => {
+                ensure!(path.pop(), "invalid diagnostic path");
+            }
+            other => path.push(other),
+        }
+    }
+    Ok(path
+        .strip_prefix(root)
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .into_owned())
+}
 impl Parser {
-    fn record(&self, row: &Value, tool: &str, root: &Path) -> Result<Finding> {
+    fn record(&self, row: &Value, tool: &str, root: &Path, directory: &Path) -> Result<Finding> {
         let get = |key: &str| field(row, self.fields.get(key).map_or(key, String::as_str));
         let number = |key: &str| {
             get(key)
@@ -33,16 +70,12 @@ impl Parser {
         let message = text("message");
         ensure!(!message.is_empty(), "missing message");
         let severity = text("severity");
-        let path = Path::new(text("file").strip_prefix("file://").unwrap_or(text("file")));
+
         Ok(Finding {
             change: String::new(),
             excluded: false,
             tool: tool.into(),
-            file: path
-                .strip_prefix(root)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .into_owned(),
+            file: diagnostic_path(text("file"), root, directory, self.format == "sarif")?,
             line: number("line"),
             column: number("column"),
             code: text("rule").into(),
@@ -59,10 +92,19 @@ impl Parser {
         })
     }
     pub fn parse(&self, raw: &str, tool: &str, root: &Path) -> Result<(Vec<Finding>, usize)> {
+        self.parse_in(raw, tool, root, root)
+    }
+    pub fn parse_in(
+        &self,
+        raw: &str,
+        tool: &str,
+        root: &Path,
+        directory: &Path,
+    ) -> Result<(Vec<Finding>, usize)> {
         ensure!(raw.len() <= 16 * 1024 * 1024, "sample too large");
         let mut rows = vec![];
         let mut invalid = 0;
-        let mut add = |v: &Value| match self.record(v, tool, root) {
+        let mut add = |v: &Value| match self.record(v, tool, root, directory) {
             Ok(f) => rows.push(f),
             Err(_) => invalid += 1,
         };
@@ -160,5 +202,33 @@ mod tests {
             1
         );
         assert!(p.parse("bad", "t", Path::new("/p")).is_err());
+    }
+
+    #[test]
+    fn directory_relative_reports_keep_project_prefix() {
+        let parser = Parser {
+            format: "json".into(),
+            ..Default::default()
+        };
+        let (rows,_)=parser.parse_in(r#"[{"file":"src/./main.py","message":"oops"},{"file":"../lib/a.py","message":"oops"}]"#,"custom",Path::new("/p"),Path::new("/p/backend")).unwrap();
+        assert_eq!(rows[0].file, "backend/src/main.py");
+        assert_eq!(rows[1].file, "lib/a.py");
+    }
+    #[test]
+    fn file_uri_decoding_preserves_literal_plus_and_plain_names() {
+        let root = Path::new("/My App");
+        assert_eq!(
+            diagnostic_path("file:///My%20App/%D0%B0+b.py", root, root, true).unwrap(),
+            "а+b.py"
+        );
+        assert_eq!(
+            diagnostic_path("file://localhost/My%20App/a%20b.py", root, root, true).unwrap(),
+            "a b.py"
+        );
+        assert_eq!(
+            diagnostic_path("a%20b", root, root, false).unwrap(),
+            "a%20b"
+        );
+        assert!(diagnostic_path("file://remote/x", root, root, true).is_err());
     }
 }

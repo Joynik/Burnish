@@ -182,6 +182,7 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
     let start = Instant::now();
     let limit = 16 * 1024 * 1024;
     let mut poll = start;
+    let mut state = crate::jobs::PollState::default();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             // A successful launcher may still have children holding cache files.
@@ -194,11 +195,11 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
         }
         let cancelled = if poll.elapsed() >= Duration::from_millis(200) {
             poll = Instant::now();
-            crate::jobs::cancelled()
+            state.observe(crate::jobs::cancelled())
         } else {
-            false
+            Ok(false)
         };
-        if cancelled
+        if !matches!(cancelled, Ok(false))
             || start.elapsed() >= Duration::from_secs(seconds)
             || stdout.metadata()?.len() + stderr.metadata()?.len() > limit
         {
@@ -211,7 +212,7 @@ fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Outp
             }
             let _ = child.kill();
             child.wait()?;
-            if cancelled {
+            if cancelled.map_err(io::Error::other)? {
                 return Err(io::Error::other("cancelled"));
             }
             return Err(io::Error::new(

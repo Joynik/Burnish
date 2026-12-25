@@ -86,7 +86,10 @@ impl Tool {
             } else {
                 &report.original
             };
-            match self.parser.parse(raw, &step.tool, project) {
+            match self
+                .parser
+                .parse_in(raw, &step.tool, project, &step.directory)
+            {
                 Ok((rows, n)) => {
                     report.status = if n > 0 {
                         "partial"

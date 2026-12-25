@@ -85,13 +85,13 @@ impl Drop for Job<'_> {
         }
     }
 }
-pub fn cancelled() -> bool {
-    let Some(id) = ACTIVE.get() else { return false };
-    crate::history::connection()
-        .and_then(|db| {
-            Ok(db.query_row("SELECT cancelled FROM jobs WHERE id=?", [id], |r| r.get(0))?)
-        })
-        .unwrap_or(true)
+pub fn cancelled() -> Result<bool> {
+    let Some(id) = ACTIVE.get() else {
+        return Ok(false);
+    };
+    crate::history::connection().and_then(|db| {
+        Ok(db.query_row("SELECT cancelled FROM jobs WHERE id=?", [id], |r| r.get(0))?)
+    })
 }
 pub fn cancel(id: i64) -> Result<()> {
     ensure!(
@@ -113,4 +113,37 @@ pub fn list() -> Result<Value> {
         ])))?
         .collect::<rusqlite::Result<Vec<_>>>()?
     ))
+}
+
+/// Transient read failures do not constitute a cancellation request.
+#[derive(Default)]
+pub(crate) struct PollState(u8);
+impl PollState {
+    pub fn observe(&mut self, result: Result<bool>) -> Result<bool> {
+        match result {
+            Ok(cancelled) => {
+                self.0 = 0;
+                Ok(cancelled)
+            }
+            Err(e) => {
+                self.0 += 1;
+                if self.0 >= 3 {
+                    Err(e.context("cannot read check status"))
+                } else {
+                    Ok(false)
+                }
+            }
+        }
+    }
+}
+#[test]
+fn polling_distinguishes_failures_and_requested_cancellation() {
+    let mut state = PollState::default();
+    let error = || Err(anyhow::anyhow!("busy"));
+    assert!(!state.observe(error()).unwrap());
+    assert!(!state.observe(Ok(false)).unwrap());
+    assert!(state.observe(Ok(true)).unwrap());
+    assert!(!state.observe(error()).unwrap());
+    assert!(!state.observe(error()).unwrap());
+    assert!(state.observe(error()).is_err());
 }

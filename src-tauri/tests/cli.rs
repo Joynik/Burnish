@@ -388,3 +388,31 @@ fn python_and_typescript_leave_javascript_out() {
     assert!(text.contains("web.ts") && text.contains("app.py"), "{text}");
     assert!(!text.contains("other.js"), "{text}");
 }
+
+#[test]
+fn path_fallback_finds_cargo_and_clippy_without_rustup() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("repo");
+    let bin = d.path().join("bin");
+    fs::create_dir(&p).unwrap();
+    fs::create_dir(&bin).unwrap();
+    for name in ["cargo", "cargo-clippy"] {
+        std::os::unix::fs::symlink("/usr/bin/true", bin.join(name)).unwrap();
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("RUSTUP_HOME", d.path().join("empty"))
+        .env("BURNISH_HOME", d.path().join("home"))
+        .env("PATH", &bin)
+        .arg("explain")
+        .arg(&p)
+        .args(["--lang", "rust"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let steps: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(steps[0]["executable"], bin.join("cargo").to_str().unwrap());
+    assert_eq!(
+        steps[1]["executable"],
+        bin.join("cargo-clippy").to_str().unwrap()
+    );
+}

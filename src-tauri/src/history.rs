@@ -96,12 +96,13 @@ pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
                 break;
             }
             if r.get::<_, bool>(2)? {
-                run.warning = "Pinned run has different coverage".into()
+                run.warning.push_str(" Pinned run has different coverage")
             }
         }
     } else {
-        run.warning = "Incomplete run".into()
+        run.warning.push_str(" Incomplete run")
     }
+    run.warning = run.warning.trim().to_string();
     tx.execute(
         "INSERT INTO runs(project,body) VALUES(?1,?2)",
         params![run.project, serde_json::to_string(&run)?],
@@ -268,5 +269,29 @@ mod tests {
         assert!(has_active(&db, &a.project, r).unwrap());
         r.findings.clear();
         assert!(has_active(&db, &a.project, r).unwrap());
+    }
+
+    #[test]
+    fn existing_warnings_survive_incomplete_and_mismatched_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Settings::default();
+        let db = store::open(dir.path(), Path::new("/project"), &s).unwrap();
+        let mut a = fixture();
+        record(&db, &mut a, &s).unwrap();
+        pin(&db, a.id).unwrap();
+        for incomplete in [true, false] {
+            let mut b = fixture();
+            b.warning = "External cache unavailable.".into();
+            b.targets.push("other".into());
+            if incomplete {
+                b.reports[0].status = "failed".into()
+            }
+            record(&db, &mut b, &s).unwrap();
+            assert!(b.warning.contains("External cache"));
+            assert!(
+                b.warning
+                    .contains(if incomplete { "Incomplete" } else { "Pinned" })
+            );
+        }
     }
 }

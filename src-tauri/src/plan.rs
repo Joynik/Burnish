@@ -43,6 +43,8 @@ pub struct Step {
     pub source: String,
     pub profile: String,
     pub profile_source: String,
+    #[serde(default)]
+    pub definition_source: String,
     pub preset: String,
     pub settings: Preset,
     pub directory: PathBuf,
@@ -97,7 +99,7 @@ pub fn global_executable(s: &Settings, tool: &str) -> (PathBuf, &'static str) {
     }
     let program = program_name(s, tool);
     let exe = if matches!(tool, "cargo" | "clippy") {
-        crate::native::rust_bin(tool)
+        crate::native::rust_bin(tool).or_else(|| engine::resolve(program).ok())
     } else {
         engine::resolve(program).ok()
     };
@@ -159,7 +161,7 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 if !profiles.iter().any(|(n, _)| n == &entry.0) {
                     profiles.push(entry)
                 }
-            } else if req.lang.is_some() {
+            } else {
                 anyhow::bail!("no matching tools or level for {lang}");
             }
         }
@@ -266,6 +268,12 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 source: source.into(),
                 profile: name.clone(),
                 profile_source: origin.into(),
+                definition_source: if local.profiles.contains_key(&name) {
+                    "project"
+                } else {
+                    "global"
+                }
+                .into(),
                 preset: preset.clone(),
                 settings,
                 directory,
@@ -361,4 +369,41 @@ fn multiple_languages_resolve_once_and_scope_bun() {
     assert_eq!(both[0].web_scope, None);
     req.lang = Some("python,unknown".into());
     assert!(build(&req, &s).is_err());
+}
+
+#[test]
+fn missing_implicit_mapping_does_not_silently_reduce_scope() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Settings::default();
+    let project = d.path().canonicalize().unwrap();
+    s.projects
+        .entry(project.display().to_string())
+        .or_default()
+        .languages = vec!["python".into(), "shell".into()];
+    let req = Request {
+        project,
+        level: "strict".into(),
+        ..Default::default()
+    };
+    assert!(build(&req, &s).unwrap_err().to_string().contains("shell"));
+}
+#[test]
+fn shadowed_profile_reports_both_sources() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Settings::default();
+    let project = d.path().canonicalize().unwrap();
+    s.projects
+        .entry(project.display().to_string())
+        .or_default()
+        .profiles
+        .insert("python-standard".into(), vec!["ruff-light".into()]);
+    let req = Request {
+        project,
+        level: "standard".into(),
+        ..Default::default()
+    };
+    let steps = build(&req, &s).unwrap();
+    assert_eq!(steps[0].profile_source, "global");
+    assert_eq!(steps[0].definition_source, "project");
+    assert_eq!(steps[0].preset, "ruff-light");
 }

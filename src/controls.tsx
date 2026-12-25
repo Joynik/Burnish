@@ -282,6 +282,7 @@ export function Explanation({
         source: string;
         profile: string;
         profile_source: string;
+        definition_source?: string;
         preset: string;
         settings: Preset;
     }[];
@@ -322,7 +323,18 @@ export function Explanation({
                                 />
                             </Row>
                         ))}
-                    <Row title={x.profile} hint={label(x.profile_source, t)} />
+                    <Row
+                        title={x.profile}
+                        hint={
+                            t("Profile source", "Источник профиля") +
+                            " · " +
+                            label(x.definition_source || x.profile_source, t)
+                        }
+                    />
+                    <Row
+                        title={t("Profile selection", "Выбор профиля")}
+                        hint={label(x.profile_source, t)}
+                    />
                     <Row title={t("Rules", "Правила")}>{x.settings.rules.join(", ")}</Row>
                     <Row title={t("Ignored", "Исключены")}>{x.settings.ignore.join(", ")}</Row>
                     <details>

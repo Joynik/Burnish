@@ -122,7 +122,7 @@ pub fn run(
             format: "sarif".into(),
             ..Default::default()
         }
-        .parse(&r.original, "ty", project)
+        .parse_in(&r.original, "ty", project, &step.directory)
     } else {
         cargo(&r.original, &step.tool)
     };
