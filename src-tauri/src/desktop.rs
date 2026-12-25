@@ -34,6 +34,15 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     let settings = Settings::load(&root)?;
     match op {
+        "parse" => {
+            let parser: my_project::parser::Parser =
+                serde_json::from_value(data["parser"].clone())?;
+            Ok(json!(parser.parse(
+                data["sample"].as_str().unwrap_or_default(),
+                "sample",
+                Path::new("/")
+            )?))
+        }
         "load" => Ok(json!(settings)),
         "save" => {
             let s: Settings = serde_json::from_value(data)?;

@@ -111,12 +111,18 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 directory.is_dir() && directory.starts_with(&root),
                 "invalid step directory"
             );
-            let (path, source) = if let Some(v) = local.paths.get(tool) {
+            let (path, source) = if let Some(v) = local.paths.get(tool).filter(|v| !v.is_empty()) {
                 (v.as_str(), "project")
-            } else if let Some(v) = s.paths.get(tool) {
+            } else if let Some(v) = s.paths.get(tool).filter(|v| !v.is_empty()) {
                 (v.as_str(), "global")
             } else {
-                (tool, "discovery")
+                (
+                    s.tools
+                        .get(tool)
+                        .and_then(|v| v["executable"].as_str())
+                        .unwrap_or(tool),
+                    "discovery",
+                )
             };
             let executable = engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path));
             out.push(Step {

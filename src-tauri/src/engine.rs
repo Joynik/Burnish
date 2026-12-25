@@ -88,7 +88,7 @@ pub fn execute(req: &Request) -> Result<Run> {
     let db = store::open(&root, &project, &settings)?;
     let mut reports = vec![];
     for step in &plan {
-        let res = run_step(step, &temp, &project, &targets);
+        let res = run_step(step, &temp, &project, &targets, &settings);
         let report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
             status: "failed".into(),
@@ -116,14 +116,25 @@ pub fn execute(req: &Request) -> Result<Run> {
     run.id = db.last_insert_rowid();
     Ok(run)
 }
-fn run_step(step: &Step, temp: &Path, project: &Path, targets: &[String]) -> Result<Report> {
+fn run_step(
+    step: &Step,
+    temp: &Path,
+    project: &Path,
+    targets: &[String],
+    settings: &Settings,
+) -> Result<Report> {
     ensure!(
         step.executable.is_absolute() && step.executable.is_file(),
         "missing tool {}",
         step.tool
     );
-    ensure!(step.tool == "ruff", "unsupported tool");
+
     let work = tempfile::tempdir_in(temp)?;
+    if let Some(value) = settings.tools.get(&step.tool) {
+        let tool: crate::custom::Tool = serde_json::from_value(value.clone())?;
+        return tool.run(step, project, work.path(), targets, settings);
+    }
+    ensure!(step.tool == "ruff", "unsupported tool");
     let p = &step.settings;
     let mut args = vec!["check".to_string(), "--output-format=json".into()];
     if !p.project_mode {

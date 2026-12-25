@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
+import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
 import { Pick, Row, Seg } from "./fields";
 import { api, type Run, type Save, type Settings, type Translate } from "./model";
@@ -49,6 +50,7 @@ export function Tools({ s, t, save }: Props) {
             t("Presets", "Пресеты"),
             t("Profiles", "Профили"),
             t("Levels", "Уровни"),
+            t("Tool editor", "Конструктор"),
         ],
         [t],
     );
@@ -118,11 +120,9 @@ export function Tools({ s, t, save }: Props) {
                         })}
                     </>
                 ) : j === 2 ? (
-                    Object.entries(s.profiles).map(([k, v]) => (
-                        <Row title={k} key={k}>
-                            {v.join(" → ")}
-                        </Row>
-                    ))
+                    <Profiles {...{ s, t, save }} />
+                ) : j === 4 ? (
+                    <Editor {...{ s, t, save }} />
                 ) : (
                     Object.entries(s.levels).map(([k, v]) => {
                         return (

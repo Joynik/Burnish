@@ -28,3 +28,35 @@ fn real_ruff_formats_and_bounds() {
     assert_eq!(fs::read_dir(&p).unwrap().count(), 1);
     assert!(my_project::engine::resolve("missing-burnish-tool-123").is_err());
 }
+
+#[test]
+fn custom_command_requires_trust() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let home = dir.path().join("settings");
+    let mut s = my_project::settings::Settings::default();
+    s.profiles
+        .insert("local".into(), vec!["demo-standard".into()]);
+    s.presets.insert("demo-standard".into(), Default::default());
+    for trusted in [false, true] {
+        s.tools.insert("demo".into(),serde_json::json!({"trusted":trusted,"executable":"/bin/echo","args":["[{\"message\":\"issue\"}]"],"parser":{"format":"json"}}));
+        s.save(&home).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", &home)
+            .arg("check")
+            .arg(&project)
+            .args(["--profile", "local"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(if trusted { 1 } else { 2 }),
+            "{out:?}"
+        );
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().contains("issue"),
+            trusted
+        )
+    }
+}
