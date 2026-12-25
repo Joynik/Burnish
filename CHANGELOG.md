@@ -21,3 +21,4 @@
 - Page through desktop findings, filter CLI changes and review directory exclusions.
 - Choose direct, uv or mise execution per project and tool.
 - Read 498 Russian rule explanations offline and inspect the corresponding upstream text.
+- Preview project cache usage, reset local results and revoke agent exclusions separately.

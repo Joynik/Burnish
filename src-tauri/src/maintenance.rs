@@ -66,9 +66,7 @@ impl Cache {
         let dir = folder(base)?;
         let guard = lock(&dir.join(".lock"))?;
         guard.lock()?;
-        let mut key = DefaultHasher::new();
-        (project, name).hash(&mut key);
-        let id = format!("{:016x}", key.finish());
+        let id = cache_key(project, name);
         let lease = lock(&dir.join(format!("{id}.lease")))?;
         lease.try_lock()?;
         lease.set_modified(SystemTime::now())?;
@@ -162,4 +160,98 @@ fn cleanup_respects_ownership_and_active_leases() {
     drop(cache);
     assert_eq!(clean(d.path(), 0, 0).unwrap(), 5);
     assert!(d.path().join("unrelated").exists());
+}
+
+fn cache_key(project: &Path, name: &str) -> String {
+    let mut key = DefaultHasher::new();
+    (project, name).hash(&mut key);
+    format!("{:016x}", key.finish())
+}
+
+pub fn project_data(
+    root: &Path,
+    s: &Settings,
+    project: &str,
+    db: &mut rusqlite::Connection,
+    reset: bool,
+) -> Result<serde_json::Value> {
+    use rusqlite::TransactionBehavior;
+    ensure!(s.projects.contains_key(project), "unknown project");
+    let tx = db.transaction_with_behavior(if reset {
+        TransactionBehavior::Immediate
+    } else {
+        TransactionBehavior::Deferred
+    })?;
+    let count = |sql: &str| tx.query_row(sql, [project], |row| row.get::<_, i64>(0));
+    let runs = count("SELECT count(*) FROM runs WHERE project=?")?;
+    let exclusions = count("SELECT count(*) FROM exclusions WHERE project=?")?;
+    if reset {
+        ensure!(
+            count("SELECT count(*) FROM jobs WHERE project=?")? == 0,
+            "project has active checks"
+        );
+    }
+    let mut caches = vec![];
+    let base = s.directory(root, "cache")?;
+    if base.join("burnish-v1").exists() {
+        let dir = folder(&base)?;
+        let guard = lock(&dir.join(".lock"))?;
+        guard.lock()?;
+        let names = s
+            .presets
+            .keys()
+            .filter_map(|k| k.split_once('-').map(|p| p.0))
+            .chain(s.tools.keys().map(String::as_str))
+            .collect::<std::collections::BTreeSet<_>>();
+        for tool in names {
+            let id = cache_key(Path::new(project), tool);
+            let path = dir.join(&id);
+            let lease = dir.join(format!("{id}.lease"));
+            if path.is_symlink() || !path.is_dir() || lease.is_symlink() || !lease.is_file() {
+                continue;
+            }
+            caches.push(serde_json::json!([tool, bytes(&path)]));
+            if reset {
+                let handle = lock(&lease)?;
+                handle.try_lock()?;
+                fs::remove_dir_all(path)?;
+                fs::remove_file(lease)?;
+            }
+        }
+    }
+    if reset {
+        tx.execute("DELETE FROM runs WHERE project=?", [project])?;
+        tx.execute("DELETE FROM exclusions WHERE project=?", [project])?;
+    }
+    tx.commit()?;
+    Ok(serde_json::json!({"runs":runs,"exclusions":exclusions,"caches":caches}))
+}
+
+#[test]
+fn reset_is_scoped_and_rejects_active_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut s = Settings::default();
+    s.projects.insert("/a".into(), Default::default());
+    let mut db = crate::store::open(root, Path::new("/a"), &s).unwrap();
+    let base = root.join("cache");
+    let cache = |project: &str| {
+        let cache = Cache::for_tool(Path::new(project), &base, "ruff").unwrap();
+        fs::write(cache.path.join("data"), "hello").unwrap();
+        cache.path.clone()
+    };
+    let a = cache("/a");
+    let b = cache("/b");
+    db.execute("INSERT INTO jobs(project) VALUES('/a')", [])
+        .unwrap();
+    assert!(project_data(root, &s, "/a", &mut db, true).is_err());
+    assert!(a.exists());
+    db.execute("DELETE FROM jobs", []).unwrap();
+    let report = project_data(root, &s, "/a", &mut db, false).unwrap();
+    assert_eq!(report["caches"][0][1], 5);
+    assert!(a.exists());
+    project_data(root, &s, "/a", &mut db, true).unwrap();
+    assert!(!a.exists());
+    assert!(b.exists());
+    assert!(s.projects.contains_key("/a"));
 }

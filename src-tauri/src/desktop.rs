@@ -111,6 +111,20 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 .execute("DELETE FROM exclusions WHERE id=?1", [data.as_i64()])?;
             Ok(Value::Null)
         }
+        "project_data" | "reset_project" => my_project::maintenance::project_data(
+            &root,
+            &settings,
+            data.as_str().unwrap_or_default(),
+            &mut history::connection()?,
+            op == "reset_project",
+        ),
+        "revoke_agents" => {
+            history::connection()?.execute(
+                "DELETE FROM exclusions WHERE project=? AND author='Agent'",
+                [data.as_str()],
+            )?;
+            Ok(Value::Null)
+        }
         "clear_history" => {
             history::connection()?.execute("DELETE FROM runs WHERE project=?1", [data.as_str()])?;
             Ok(Value::Null)

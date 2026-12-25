@@ -114,6 +114,7 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
     return (
         <details>
             <summary>{t("Project overrides", "Настройки проекта")}</summary>
+            <ProjectData t={t} path={path} />
             <Row title={t("Languages", "Языки")} hint="python, rust, javascript">
                 <Input defaultValue={p.languages.join(", ")} onBlur={edit} />
             </Row>
@@ -340,6 +341,66 @@ export function Factory({ s, t, save }: Props) {
                         </Button>
                     </Row>
                 ))}
+        </details>
+    );
+}
+
+function ProjectData({ t, path }: { t: Translate; path: string }) {
+    const [usage, show] = useState<{
+            runs: number;
+            exclusions: number;
+            caches: [string, number][];
+        }>(),
+        [error, fail] = useState("");
+    function action(op: string) {
+        return async () => {
+            try {
+                fail("");
+                if (op !== "project_data") {
+                    await api(op, path);
+                }
+                show(await api("project_data", path));
+            } catch (e) {
+                fail(String(e));
+            }
+        };
+    }
+    return (
+        <details>
+            <summary>{t("Project data", "Данные проекта")}</summary>
+            <Button variant="outline" onClick={action("project_data")}>
+                {t("Calculate usage", "Рассчитать объём")}
+            </Button>
+            {error && <pre>{error}</pre>}
+            {usage && (
+                <>
+                    <Row title={t("Runs", "Проверки")}>{usage.runs}</Row>
+                    <Row title={t("Exclusions", "Исключения")}>{usage.exclusions}</Row>
+                    {usage.caches.map(([tool, n]) => (
+                        <Row key={tool} title={tool}>
+                            {(n / 1048576).toFixed(2)} MB
+                        </Row>
+                    ))}
+                    <ConfirmAction
+                        t={t}
+                        action={action("revoke_agents")}
+                        label={t("Revoke agent exclusions", "Отменить исключения агентов")}
+                        message={t(
+                            "Keep only user exclusions?",
+                            "Оставить только ваши исключения?",
+                        )}
+                    />
+                    <ConfirmAction
+                        t={t}
+                        action={action("reset_project")}
+                        label={t("Reset project data", "Сбросить данные проекта")}
+                        message={t(
+                            "Delete runs, pins, exclusions and tool caches? Profiles and sources stay intact.",
+                            "Удалить проверки, закрепления, исключения и кеши? Профили и исходники сохранятся.",
+                        )}
+                    />
+                </>
+            )}
         </details>
     );
 }
