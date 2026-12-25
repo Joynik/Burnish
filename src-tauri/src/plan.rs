@@ -21,6 +21,12 @@ pub struct Request {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Step {
     #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub catalog: String,
+    #[serde(default)]
+    pub notes: Vec<String>,
+    #[serde(default)]
     pub candidates: Vec<PathBuf>,
     #[serde(default)]
     pub rule_sources: std::collections::BTreeMap<String, Vec<String>>,
@@ -186,6 +192,9 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
                 }
             }
             out.push(Step {
+                version: String::new(),
+                catalog: String::new(),
+                notes: vec![],
                 candidates,
                 rule_sources,
                 revision: format!("{:016x}", revision.finish()),

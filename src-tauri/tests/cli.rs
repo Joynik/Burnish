@@ -225,3 +225,31 @@ fn errors_are_machine_readable_and_storage_cannot_overlap_project() {
     assert_eq!(error["status"], 2);
     assert!(!home.exists());
 }
+
+#[test]
+fn doctor_reports_removed_rules_without_mutating_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("python");
+    fs::create_dir(&project).unwrap();
+    let home = dir.path().join("home");
+    let mut s = my_project::settings::Settings::default();
+    s.presets
+        .get_mut("ruff-standard")
+        .unwrap()
+        .rules
+        .push("REMOVED101".into());
+    s.save(&home).unwrap();
+    let before = fs::read(home.join("settings.toml")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", &home)
+        .arg("doctor")
+        .arg(&project)
+        .args(["--tool", "ruff"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let steps: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(steps[0]["version"].as_str().unwrap().starts_with("ruff "));
+    assert!(steps[0]["notes"].to_string().contains("REMOVED101"));
+    assert_eq!(before, fs::read(home.join("settings.toml")).unwrap());
+}

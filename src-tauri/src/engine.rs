@@ -89,7 +89,7 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     ensure!(project.is_dir(), "invalid project");
     storage(&project, &root)?;
     let settings = Settings::load(&root)?;
-    let plan = plan::build(req, &settings)?;
+    let mut plan = plan::build(req, &settings)?;
     let mut targets = vec![];
     for target in &req.path {
         let path = project.join(target).canonicalize()?;
@@ -101,12 +101,16 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     let db = store::open(&root, &project, &settings)?;
     let job = crate::jobs::Job::start(&db, &root, &project, source)?;
     if !req.no_doctor {
-        plan::doctor(&plan, &settings)?;
+        crate::doctor::inspect(&mut plan, &settings, &project)?;
     }
     let cache = settings.directory(&root, "cache")?;
-    let mut warning = String::new();
+    let mut warning = plan
+        .iter()
+        .flat_map(|s| s.notes.iter().cloned())
+        .collect::<Vec<_>>()
+        .join(" ");
     if !settings.cache.is_empty() && cache != Path::new(&settings.cache) {
-        warning = "External cache unavailable. Using local cache.".into()
+        warning.push_str(" External cache unavailable. Using local cache.")
     }
     if plan.iter().any(|step| {
         matches!(
@@ -126,18 +130,33 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     crate::maintenance::log(&root, "application", "check started");
     let mut reports = vec![];
     for step in &plan {
-        job.step(&step.tool)?;
+        if let Err(e) = job.step(&step.tool) {
+            reports.push(Report {
+                tool: step.tool.clone(),
+                status: "cancelled".into(),
+                stderr: e.to_string(),
+                original: String::new(),
+                findings: vec![],
+            });
+            break;
+        }
         let lease = crate::maintenance::Cache::for_tool(&project, &cache, &step.tool)?;
         let res = run_step(step, &temp, &project, &targets, &settings, &lease.path);
         let report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
-            status: "failed".into(),
+            status: if e.to_string() == "cancelled" {
+                "cancelled"
+            } else {
+                "failed"
+            }
+            .into(),
             stderr: format!("{e:#}"),
             original: String::new(),
             findings: vec![],
         });
-        let stop = (!matches!(report.status.as_str(), "passed" | "findings")
-            && step.settings.stop_on_error)
+        let stop = report.status == "cancelled"
+            || (!matches!(report.status.as_str(), "passed" | "findings")
+                && step.settings.stop_on_error)
             || (report.status == "findings" && step.settings.stop_on_findings);
         crate::maintenance::log(
             &root,
@@ -152,6 +171,15 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
         if stop {
             break;
         }
+    }
+    for step in plan.iter().skip(reports.len()) {
+        reports.push(Report {
+            tool: step.tool.clone(),
+            status: "skipped".into(),
+            stderr: String::new(),
+            original: String::new(),
+            findings: vec![],
+        });
     }
     let mut run = Run {
         id: 0,

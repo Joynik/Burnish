@@ -82,12 +82,16 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             }
             Ok(json!(rows))
         }
-        "check" | "explain" => {
+        "check" | "explain" | "doctor" => {
             let req: Request = serde_json::from_value(data)?;
             if op == "check" {
                 Ok(json!(engine::execute_from(&req, "Desktop")?))
             } else {
-                Ok(json!(plan::build(&req, &settings)?))
+                let mut steps = plan::build(&req, &settings)?;
+                if op == "doctor" {
+                    my_project::doctor::inspect(&mut steps, &settings, &req.project)?;
+                }
+                Ok(json!(steps))
             }
         }
         "history" => history::list(&history::connection()?),

@@ -32,9 +32,10 @@ burnish explain --project . --level strict
 burnish explain --project . --tool ruff
 ```
 
-Doctor checks the planned tool paths, trust, timeouts and Cargo manifest. Use `--no-doctor` to skip
-preflight for one invocation. Isolation remains mandatory. Explain prints the resolved steps as
-JSON. Use `burnish jobs` to inspect the queue and `burnish cancel 12` to cancel job 12.
+Doctor checks tool paths, trust, timeouts and the Cargo manifest. It probes built-in tool versions
+inside the sandbox and warns about catalog differences. Use `--no-doctor` to skip preflight for one
+invocation. Isolation remains mandatory. Explain prints the resolved steps as JSON. Use
+`burnish jobs` to inspect the queue and `burnish cancel 12` to cancel job 12.
 
 ## Read saved results
 

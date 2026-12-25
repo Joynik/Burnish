@@ -52,7 +52,13 @@ fn folder(dir: &Path) -> Result<PathBuf> {
 }
 pub struct Cache {
     pub path: PathBuf,
-    _lease: File,
+    lease: File,
+}
+impl Drop for Cache {
+    fn drop(&mut self) {
+        // Release explicitly even when a concurrent fork briefly retains a descriptor.
+        let _ = self.lease.unlock();
+    }
 }
 impl Cache {
     pub fn for_tool(project: &Path, base: &Path, name: &str) -> Result<Self> {
@@ -69,10 +75,7 @@ impl Cache {
         let path = dir.join(id);
         ensure!(!path.is_symlink(), "invalid cache link");
         fs::create_dir_all(&path)?;
-        Ok(Self {
-            path,
-            _lease: lease,
-        })
+        Ok(Self { path, lease })
     }
 }
 pub fn clean(base: &Path, limit: u64, days: u32) -> Result<u64> {

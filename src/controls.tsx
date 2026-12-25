@@ -232,6 +232,9 @@ export function Explanation({
     const steps = JSON.parse(text) as {
         tool: string;
         executable: string;
+        version: string;
+        catalog: string;
+        notes: string[];
         candidates: string[];
         directory: string;
         rule_sources: Record<string, string[]>;
@@ -251,6 +254,15 @@ export function Explanation({
                     <summary>
                         {x.tool} · {x.profile} → {x.preset}
                     </summary>
+                    {x.version && (
+                        <Row
+                            title={x.version}
+                            hint={x.catalog ? t("Catalog", "Каталог") + " " + x.catalog : undefined}
+                        />
+                    )}
+                    {x.notes.map((note) => (
+                        <small key={note}>{note}</small>
+                    ))}
                     <Row title={x.executable} hint={x.source} />
                     <Row title={t("Working directory", "Рабочая папка")} hint={x.directory} />
                     {x.candidates

@@ -77,7 +77,7 @@ function App({ initial }: { initial: Settings }) {
         }
         select(path);
     }
-    async function check(preview = false) {
+    async function check(preview = false, probe = false) {
         pending(true);
         fail("");
         try {
@@ -99,7 +99,7 @@ function App({ initial }: { initial: Settings }) {
                 profile: profile && profile !== "—" ? profile : null,
             };
             if (preview) {
-                explain(JSON.stringify(await api("explain", req), null, 2));
+                explain(JSON.stringify(await api(probe ? "doctor" : "explain", req), null, 2));
             } else {
                 show(await api<Run>("check", req));
             }
@@ -139,6 +139,7 @@ function App({ initial }: { initial: Settings }) {
     const showPlan = useEvent(() => {
         return check(true);
     });
+    const inspect = useEvent(() => check(true, true));
     const startCheck = useEvent(() => {
         return check();
     });
@@ -309,6 +310,9 @@ function App({ initial }: { initial: Settings }) {
                         <article>
                             <div className="flexline">
                                 <h3>{t("Effective configuration", "Итоговые настройки")}</h3>
+                                <Button variant="outline" disabled={busy} onClick={inspect}>
+                                    {t("Check versions", "Проверить версии")}
+                                </Button>
                                 <Button onClick={closePlan}>{t("Close", "Закрыть")}</Button>
                             </div>
                             <Explanation trust={trust} text={plan} t={t} />

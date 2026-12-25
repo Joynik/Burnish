@@ -139,9 +139,13 @@ fn run() -> anyhow::Result<u8> {
         no_doctor: a.no_doctor,
     };
     if !check {
-        let steps = plan::build(&req, &Settings::load(&engine::home()?)?)?;
+        let mut steps = plan::build(&req, &Settings::load(&engine::home()?)?)?;
         if doctor {
-            plan::doctor(&steps, &Settings::load(&engine::home()?)?)?;
+            my_project::doctor::inspect(
+                &mut steps,
+                &Settings::load(&engine::home()?)?,
+                &req.project,
+            )?;
         }
         println!("{}", serde_json::to_string_pretty(&steps)?);
         return Ok(if doctor && steps.iter().any(|s| !s.executable.is_file()) {
@@ -214,7 +218,7 @@ fn render(run: engine::Run, o: Options) -> anyhow::Result<u8> {
         }
         Format::Json => println!(
             "{}",
-            serde_json::json!({"id":run.id,"project":run.project,"status":code,"compared_to":run.compared_to,"warning":run.warning,"resolved":run.resolved.len(),"total":total,"remaining":remaining,"returned":page.len(),"findings":page,"steps":reports.iter().map(|r|serde_json::json!({"tool":r.tool,"status":r.status,"error":if matches!(r.status.as_str(),"failed"|"parse failed"){&r.stderr}else{""}})).collect::<Vec<_>>()})
+            serde_json::json!({"id":run.id,"project":run.project,"status":code,"compared_to":run.compared_to,"warning":run.warning,"resolved":run.resolved.len(),"total":total,"remaining":remaining,"returned":page.len(),"findings":page,"steps":reports.iter().map(|r|serde_json::json!({"tool":r.tool,"version":run.plan.iter().find(|s|s.tool==r.tool).map(|s|&s.version),"status":r.status,"error":if matches!(r.status.as_str(),"failed"|"parse failed"){&r.stderr}else{""}})).collect::<Vec<_>>()})
         ),
         Format::Original => {
             for report in reports {
