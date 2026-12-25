@@ -49,6 +49,7 @@ impl Default for Preset {
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub schema: u32,
+    pub repository: String,
     pub language: String,
     pub dark: bool,
     pub color: usize,
@@ -70,6 +71,7 @@ impl Default for Settings {
     fn default() -> Self {
         let mut s = Self {
             schema: 1,
+            repository: String::new(),
             language: "en".into(),
             dark: false,
             color: 0,

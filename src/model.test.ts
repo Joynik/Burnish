@@ -35,3 +35,13 @@ test("UI language switches without changing keys", () => {
         );
     }
 });
+import { templates } from "./templates";
+test("bundled templates avoid fix and write switches", () => {
+    expect(Object.keys(templates)).toHaveLength(13);
+    for (const [, exe, args] of Object.values(templates)) {
+        expect(exe.length).toBeGreaterThan(0);
+        expect(args.some((v) => ["--fix", "--write", "--apply"].includes(v))).toBe(false);
+    }
+    expect(templates.bunfmt[2]).toContain("--check");
+    expect(templates.bunlint[2]).toContain("--no-script");
+});

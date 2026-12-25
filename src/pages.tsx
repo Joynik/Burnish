@@ -10,6 +10,7 @@ import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
 import { Pick, Row, Seg } from "./fields";
 import { api, type Run, type Save, type Settings, type Translate } from "./model";
+import { Repository } from "./repository";
 type Props = { s: Settings; save: Save; t: Translate };
 function Panel({ items, children }: { items: string[]; children: (n: number) => ReactNode }) {
     const [page, set] = useState(0);
@@ -226,6 +227,7 @@ export function Preferences({
             t("Storage", "Хранилище"),
             t("Paths", "Пути"),
             t("CLI and Skill", "CLI и Skill"),
+            t("Repository", "Репозиторий"),
         ],
         [t],
     );
@@ -281,6 +283,8 @@ export function Preferences({
                             </span>
                         </Row>
                     </>
+                ) : j === 5 ? (
+                    <Repository {...{ s, t, save }} />
                 ) : j === 4 ? (
                     <Agents s={s} t={t} />
                 ) : j === 3 ? (

@@ -33,6 +33,20 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     let settings = Settings::load(&root)?;
     match op {
+        "git" => {
+            let action = data["action"].as_str().unwrap_or_default();
+            let expected = data["expected"].as_str().unwrap_or_default();
+            if action == "import" {
+                let mut s = settings;
+                my_project::sync::import(&mut s, expected)?;
+                s.save(&root)?;
+                Ok(json!(s))
+            } else {
+                Ok(json!(my_project::sync::action(
+                    &settings, action, expected
+                )?))
+            }
+        }
         "jobs" => my_project::jobs::list(),
         "cancel" => {
             my_project::jobs::cancel(data.as_i64().unwrap_or_default())?;

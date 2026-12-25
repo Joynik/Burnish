@@ -7,6 +7,7 @@ import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
 import { Pick, Row } from "./fields";
 import { api, type Preset, type Save, type Settings, type Translate } from "./model";
+import { templates } from "./templates";
 type Props = { s: Settings; t: Translate; save: Save };
 const formats = ["text", "json", "jsonl", "regex", "sarif"];
 const base = {
@@ -44,6 +45,33 @@ export function Editor({ s, save, t }: Props) {
         [language, lang] = useState("python"),
         [advanced, json] = useState(JSON.stringify(base, null, 2)),
         [trusted, trust] = useState(false);
+    const fromTemplate = useEvent((v: string) => {
+        const [selectedLanguage, program, parameters] = templates[v];
+        id(v);
+        path(program);
+        lang(selectedLanguage);
+        set(parameters);
+        setKeys(parameters.map(() => crypto.randomUUID()));
+        trust(false);
+        const parser =
+            v === "shellcheck"
+                ? { format: "json", fields: { severity: "level" } }
+                : { format: "text" };
+        select(parser.format);
+        json(
+            JSON.stringify(
+                {
+                    ...base,
+                    executable: program,
+                    args: parameters,
+                    parser,
+                    findings: v === "pylint" ? [1, 2, 4, 8, 16, 20, 24, 28] : [1],
+                },
+                null,
+                2,
+            ),
+        );
+    });
     function definition() {
         const d = JSON.parse(advanced);
         return { ...d, executable: exe, args, parser: { ...d.parser, format }, trusted };
@@ -158,6 +186,20 @@ export function Editor({ s, save, t }: Props) {
     const keys = Object.keys(s.tools);
     return (
         <>
+            <div className="line">
+                <Pick
+                    label={t("Load a template", "Выбрать шаблон")}
+                    value=""
+                    items={Object.keys(templates)}
+                    set={fromTemplate}
+                />
+                <small>
+                    {t(
+                        "Review commands before granting access. ShellCheck and rustfmt need file targets.",
+                        "Проверьте команду перед запуском. Для ShellCheck и rustfmt укажите файл.",
+                    )}
+                </small>
+            </div>
             {keys.length > 0 && (
                 <Pick
                     label={t("Edit tool", "Изменить инструмент")}

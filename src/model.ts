@@ -22,6 +22,7 @@ export interface Preset {
     stop_on_findings: boolean;
 }
 export interface Settings {
+    repository: string;
     language: string;
     dark: boolean;
     color: number;

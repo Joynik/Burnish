@@ -12,3 +12,4 @@
 - Check Python and Rust projects with ty, Cargo and Clippy. Browse local rule catalogs.
 - Pin comparable runs, page through stored findings and review project exclusions by author.
 - Queue checks per project, cancel jobs and install optional CLI and Skill links.
+- Start from tool templates and review portable settings before manual Git synchronization.

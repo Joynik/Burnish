@@ -1,0 +1,156 @@
+//! User-initiated synchronization of a dedicated repository.
+use crate::settings::{Preset, Settings};
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap as Map, fs, path::Path, process::Command};
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Portable {
+    schema: u32,
+    levels: Map<String, String>,
+    profiles: Map<String, Vec<String>>,
+    presets: Map<String, Preset>,
+}
+const FILE: &str = "burnish.toml";
+pub fn export(s: &Settings) -> Result<String> {
+    let mut presets = s.presets.clone();
+    for p in presets.values_mut() {
+        ensure!(
+            Path::new(&p.directory).is_relative(),
+            "absolute preset directory"
+        );
+    }
+    Ok(toml::to_string_pretty(&Portable {
+        schema: 1,
+        levels: s.levels.clone(),
+        profiles: s.profiles.clone(),
+        presets,
+    })?)
+}
+fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("/usr/bin/git")
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .current_dir(dir)
+        .output()?;
+    ensure!(
+        out.status.success(),
+        "Git failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(String::from_utf8(out.stdout)?)
+}
+fn verify(dir: &Path) -> Result<()> {
+    ensure!(
+        dir.is_absolute() && dir.join(".git").is_dir(),
+        "choose a dedicated Git repository"
+    );
+    ensure!(
+        Path::new(git(dir, &["rev-parse", "--show-toplevel"])?.trim()).canonicalize()?
+            == dir.canonicalize()?,
+        "not a repository root"
+    );
+    ensure!(
+        git(dir, &["ls-files"])?.lines().all(|x| x == FILE),
+        "the repository must contain only burnish.toml"
+    );
+    ensure!(!dir.join(FILE).is_symlink(), "refusing symbolic link");
+    ensure!(
+        git(dir, &["status", "--porcelain"])?.is_empty(),
+        "resolve existing local changes first"
+    );
+    Ok(())
+}
+pub fn action(s: &Settings, op: &str, expected: &str) -> Result<String> {
+    let dir = Path::new(&s.repository);
+    verify(dir)?;
+    match op {
+        "preview" => export(s),
+        "pull" => {
+            git(dir, &["pull", "--ff-only"])?;
+            verify(dir)?;
+            let data = fs::read_to_string(dir.join(FILE))?;
+            let p: Portable = toml::from_str(&data)?;
+            ensure!(p.schema == 1, "unsupported schema");
+            Ok(data)
+        }
+        "push" => {
+            let body = export(s)?;
+            ensure!(body == expected, "settings changed since review");
+            let file = dir.join(FILE);
+            if fs::read_to_string(&file).ok().as_deref() != Some(&body) {
+                let tmp = tempfile::NamedTempFile::new_in(dir)?;
+                fs::write(tmp.path(), body)?;
+                tmp.persist(file)?;
+                git(dir, &["add", "--", FILE])?;
+                git(
+                    dir,
+                    &["commit", "-m", "Update Burnish profiles", "--", FILE],
+                )?;
+            }
+            git(dir, &["push", "origin", "HEAD"])?;
+            Ok("OK".into())
+        }
+        _ => anyhow::bail!("unsupported Git operation"),
+    }
+}
+pub fn import(s: &mut Settings, expected: &str) -> Result<()> {
+    let dir = Path::new(&s.repository);
+    verify(dir)?;
+    let text = fs::read_to_string(dir.join(FILE))?;
+    ensure!(text == expected, "repository changed since review");
+    let p: Portable = toml::from_str(&text)?;
+    ensure!(
+        p.schema == 1 && p.presets.contains_key("ruff-standard"),
+        "unsupported configuration"
+    );
+    for (k, v) in p.presets {
+        if let Some(old) = s.presets.get(&k) {
+            ensure!(
+                toml::to_string(old)? == toml::to_string(&v)?,
+                "preset conflict: {k}"
+            )
+        } else {
+            s.presets.insert(k, v);
+        }
+    }
+    for (k, v) in p.profiles {
+        ensure!(
+            s.profiles.get(&k).is_none_or(|old| old == &v),
+            "profile conflict: {k}"
+        );
+        s.profiles.insert(k, v);
+    }
+    for (k, v) in p.levels {
+        ensure!(
+            s.levels.get(&k).is_none_or(|old| old == &v),
+            "level conflict: {k}"
+        );
+        s.levels.insert(k, v);
+    }
+    Ok(())
+}
+#[test]
+fn local_review_excludes_private_data() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q"]).unwrap();
+    let mut s = Settings {
+        repository: dir.path().display().to_string(),
+        ..Default::default()
+    };
+    s.variables.insert("private".into(), "sensitive".into());
+    s.paths.insert("test".into(), "sensitive".into());
+    let text = action(&s, "preview", "").unwrap();
+    assert!(!text.contains("sensitive"));
+    assert!(!text.contains(&s.repository));
+    assert!(action(&s, "push", "changed").is_err());
+    assert!(!dir.path().join(FILE).exists());
+    fs::write(dir.path().join("unrelated"), "data").unwrap();
+    assert!(verify(dir.path()).is_err())
+}
