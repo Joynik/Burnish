@@ -57,8 +57,8 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
 pub fn relocate(root: &Path, current: &Settings, next: &Settings) -> Result<()> {
     let _guard = location_guard(root, true)?;
     ensure!(
-        Settings::load(root)?.database == current.database,
-        "database location changed"
+        toml::to_string(&Settings::load_locked(root)?)? == toml::to_string(current)?,
+        "settings changed before database relocation"
     );
     ensure!(
         next.database != current.database,
@@ -146,4 +146,23 @@ fn relocation_excludes_registration_and_rejects_stale_settings() {
     };
     assert!(relocate(root, &current, &other).is_err());
     assert_eq!(Settings::load(root).unwrap().database, next.database);
+}
+
+#[test]
+fn relocation_does_not_overwrite_a_newer_settings_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let old = Settings::default();
+    let next = Settings {
+        database: root.join("new").display().to_string(),
+        ..old.clone()
+    };
+    let saved = Settings {
+        language: "ru".into(),
+        ..old.clone()
+    };
+    saved.save(root).unwrap();
+    assert!(relocate(root, &old, &next).is_err());
+    assert_eq!(Settings::load(root).unwrap().language, "ru");
+    assert!(!root.join("new").exists());
 }

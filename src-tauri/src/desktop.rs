@@ -14,6 +14,16 @@ async fn pick(app: tauri::AppHandle) -> Option<PathBuf> {
 }
 fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
+    // Hold the shared lock across read/modify/write and preview job registration.
+    let _location = if matches!(
+        op,
+        "save" | "git" | "preview_tool" | "reset_project" | "project_data"
+    ) {
+        std::fs::create_dir_all(&root)?;
+        Some(my_project::store::location_guard(&root, false)?)
+    } else {
+        None
+    };
     let settings = Settings::load(&root)?;
     match op {
         "local_changes" => Ok(json!(my_project::sync::changed(&serde_json::from_value(
@@ -149,23 +159,23 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 Ok(json!(steps))
             }
         }
-        "history" => history::list(&history::connection()?),
+        "history" => history::list(&*history::connection()?),
         "render" => {
             let id = serde_json::from_value(data["id"].clone())?;
-            let run = history::read(&history::connection()?, id)?;
+            let run = history::read(&*history::connection()?, id)?;
             let options = serde_json::from_value(data["options"].clone())?;
             Ok(json!(my_project::output::render(&run, options)?))
         }
         "results" => Ok(json!(history::read(
-            &history::connection()?,
+            &*history::connection()?,
             data.as_i64().unwrap_or_default()
         )?)),
         "pin" => {
-            history::pin(&history::connection()?, data.as_i64().unwrap_or_default())?;
+            history::pin(&*history::connection()?, data.as_i64().unwrap_or_default())?;
             Ok(Value::Null)
         }
         "exclusions" => {
-            history::exclusions(&history::connection()?, data.as_str().unwrap_or_default())
+            history::exclusions(&*history::connection()?, data.as_str().unwrap_or_default())
         }
         "revoke" => {
             history::connection()?
@@ -176,7 +186,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             &root,
             &settings,
             data.as_str().unwrap_or_default(),
-            &mut history::connection()?,
+            &mut *history::connection()?,
             op == "reset_project",
         ),
         "revoke_agents" => {

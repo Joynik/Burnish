@@ -85,18 +85,18 @@ fn run() -> anyhow::Result<u8> {
             println!(
                 "{}",
                 history::exclusions(
-                    &history::connection()?,
+                    &*history::connection()?,
                     project.canonicalize()?.to_string_lossy().as_ref()
                 )?
             );
             return Ok(0);
         }
         Action::History => {
-            println!("{}", history::list(&history::connection()?)?);
+            println!("{}", history::list(&*history::connection()?)?);
             return Ok(0);
         }
         Action::Results { id, output } => {
-            return render(history::read(&history::connection()?, id)?, output);
+            return render(history::read(&*history::connection()?, id)?, output);
         }
         Action::Exclude {
             id,
@@ -107,7 +107,7 @@ fn run() -> anyhow::Result<u8> {
             reason,
         } => {
             history::exclude(
-                &history::connection()?,
+                &*history::connection()?,
                 id,
                 &tool,
                 &rule,

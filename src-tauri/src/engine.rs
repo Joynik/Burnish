@@ -101,7 +101,7 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     ensure!(project.is_dir(), "invalid project");
     storage(&project, &root)?;
     let guard = store::location_guard(&root, false)?;
-    let settings = Settings::load(&root)?;
+    let settings = Settings::load_locked(&root)?;
     let mut plan = plan::build(req, &settings)?;
     let mut targets = vec![];
     for target in &req.path {

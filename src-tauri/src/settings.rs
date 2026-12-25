@@ -152,6 +152,14 @@ impl Default for Settings {
 }
 impl Settings {
     pub fn load(root: &Path) -> Result<Self> {
+        if !root.try_exists()? {
+            return Ok(Self::default());
+        }
+        let _guard = crate::store::location_guard(root, false)?;
+        Self::load_locked(root)
+    }
+    // Schema migration may write settings. The caller already holds a location lock.
+    pub(crate) fn load_locked(root: &Path) -> Result<Self> {
         let path = root.join("settings.toml");
         if !path.try_exists()? {
             return Ok(Self::default());

@@ -8,13 +8,37 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::Path};
-pub fn connection() -> Result<Connection> {
-    let root = engine::home()?;
-    store::open(
-        &root,
+/// Keep the location stable until SQLite has closed, including commits and rollbacks.
+pub struct Session {
+    db: Connection,
+    _location: store::LocationGuard,
+}
+impl std::ops::Deref for Session {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.db
+    }
+}
+impl std::ops::DerefMut for Session {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.db
+    }
+}
+pub fn connection() -> Result<Session> {
+    connect_at(&engine::home()?)
+}
+fn connect_at(root: &Path) -> Result<Session> {
+    std::fs::create_dir_all(root)?;
+    let location = store::location_guard(root, false)?;
+    let db = store::open(
+        root,
         Path::new("/__burnish_unused__"),
-        &Settings::load(&root)?,
-    )
+        &Settings::load_locked(root)?,
+    )?;
+    Ok(Session {
+        db,
+        _location: location,
+    })
 }
 pub fn list(db: &Connection) -> Result<Value> {
     let mut st =
@@ -294,4 +318,39 @@ mod tests {
             );
         }
     }
+}
+
+#[test]
+fn history_writer_finishes_before_relocation_copies_its_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let current = Settings::default();
+    let next = Settings {
+        database: root.join("external").display().to_string(),
+        ..current.clone()
+    };
+    let writer = connect_at(root).unwrap();
+    std::thread::scope(|scope| {
+        let err = scope
+            .spawn(|| store::relocate(root, &current, &next))
+            .join()
+            .unwrap()
+            .unwrap_err();
+        assert!(err.to_string().contains("location in use"));
+    });
+    writer
+        .execute(
+            "INSERT INTO exclusions(project,tool,rule,path) VALUES('p','ruff','F401','a.py')",
+            [],
+        )
+        .unwrap();
+    drop(writer);
+    store::relocate(root, &current, &next).unwrap();
+    let moved = connect_at(root).unwrap();
+    assert_eq!(
+        moved
+            .query_row("SELECT rule FROM exclusions", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "F401"
+    );
 }
