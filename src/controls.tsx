@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
+import { builtins, type Step } from "./contracts";
 import { Profiles } from "./editor";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row } from "./fields";
@@ -153,26 +154,21 @@ export function ProjectSettings({
                         <Pick label={k} items={list} value={p.levels[k] ?? "—"} set={mapping(k)} />
                     </Row>
                 ))}
-            {["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", ...Object.keys(s.tools)].map(
-                (k) => (
-                    <Row key={k} title={k}>
-                        <Pick
-                            items={runners}
-                            value={p.runners?.[k] || runners[0]}
-                            label={t("Runner", "Способ запуска")}
-                            set={runner(k)}
-                        />
-                        <Input
-                            placeholder={t(
-                                "Trusted executable path",
-                                "Путь к доверенной программе",
-                            )}
-                            defaultValue={p.paths[k] ?? ""}
-                            onBlur={changePath(k)}
-                        />
-                    </Row>
-                ),
-            )}
+            {[...builtins, ...Object.keys(s.tools)].map((k) => (
+                <Row key={k} title={k}>
+                    <Pick
+                        items={runners}
+                        value={p.runners?.[k] || runners[0]}
+                        label={t("Runner", "Способ запуска")}
+                        set={runner(k)}
+                    />
+                    <Input
+                        placeholder={t("Trusted executable path", "Путь к доверенной программе")}
+                        defaultValue={p.paths[k] ?? ""}
+                        onBlur={changePath(k)}
+                    />
+                </Row>
+            ))}
         </details>
     );
 }
@@ -275,31 +271,7 @@ export function Explanation({
     t: Translate;
     trust: (tool: string, path: string) => void;
 }) {
-    const steps = JSON.parse(text) as {
-        tool: string;
-        executable: string;
-        launcher?: string;
-        version: string;
-        catalog: string;
-        notes: string[];
-        coverage?: {
-            requested: number;
-            catalog_matches: number;
-            verified_active: number | null;
-            version_matches: boolean;
-            missing: string[];
-            preview_required: string[];
-        };
-        candidates: string[];
-        directory: string;
-        rule_sources: Record<string, string[]>;
-        source: string;
-        profile: string;
-        profile_source: string;
-        definition_source?: string;
-        preset: string;
-        settings: Preset;
-    }[];
+    const steps = JSON.parse(text) as Step[];
     function accept(tool: string, path: string) {
         return () => trust(tool, path);
     }

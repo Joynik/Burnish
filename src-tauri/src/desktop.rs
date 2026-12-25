@@ -12,16 +12,46 @@ use tauri_plugin_dialog::DialogExt;
 async fn pick(app: tauri::AppHandle) -> Option<PathBuf> {
     app.dialog().file().blocking_pick_folder()?.into_path().ok()
 }
-fn desktop_result(mut run: engine::Run) -> Result<Value> {
+fn desktop_result(mut run: engine::Run, policy: my_project::quality::Policy) -> Result<Value> {
+    let summary = policy.evaluate(&run);
+    let blocker = history::pin_blocker(&run);
+    let previous = history::previous_ms(&*history::connection()?, run.id)?;
+    let mut budget = 100;
+    let mut counts = vec![];
     for report in &mut run.reports {
-        if !(report.status == my_project::outcome::StepStatus::Findings
-            && report.findings.is_empty())
+        counts.push(report.findings.len());
+        if report.status == my_project::outcome::StepStatus::Findings && report.findings.is_empty()
         {
+            report.original.truncate(
+                report
+                    .original
+                    .floor_char_boundary(8192.min(report.original.len())),
+            );
+        } else {
             report.original.clear();
         }
+        report.stderr.truncate(
+            report
+                .stderr
+                .floor_char_boundary(2048.min(report.stderr.len())),
+        );
+        report.findings.truncate(budget);
+        budget -= report.findings.len();
+    }
+    run.resolved.clear();
+    run.plan.clear();
+    run.targets.clear();
+    if let Some(meta) = run.git_scope.as_mut().and_then(Value::as_object_mut) {
+        meta.remove("ranges");
     }
     let mut value = serde_json::to_value(&run)?;
-    value["pin_blocker"] = json!(history::pin_blocker(&run));
+    for (i, count) in counts.into_iter().enumerate() {
+        value["reports"][i]["count"] = count.into();
+    }
+    value["pin_blocker"] = json!(blocker);
+    value["quality"] = json!(summary);
+    value["previous_ms"] = json!(previous);
+    value["policy"] = json!(policy);
     Ok(value)
 }
 fn dispatch(op: &str, data: Value) -> Result<Value> {
@@ -98,9 +128,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 settings.paths = serde_json::from_value(data)?;
             }
             let mut result = json!({"root":root,"tools":{}});
-            for name in [
-                "ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise",
-            ] {
+            for name in my_project::adapters::names().chain(["uv", "mise"]) {
                 let (path, _) = plan::global_executable(&settings, name);
                 if path.is_absolute() && path.is_file() {
                     #[cfg(unix)]
@@ -160,12 +188,15 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             Ok(json!(rows))
         }
         "check" | "explain" | "doctor" => {
-            let req: Request = serde_json::from_value(data)?;
+            let policy: my_project::quality::Policy =
+                serde_json::from_value(data.get("policy").cloned().unwrap_or_else(|| json!({})))?;
+            let mut req: Request = serde_json::from_value(data)?;
             if op == "check" {
-                desktop_result(engine::execute_from(
-                    &req,
-                    my_project::outcome::Source::Desktop,
-                )?)
+                policy.prepare(&mut req)?;
+                desktop_result(
+                    engine::execute_from(&req, my_project::outcome::Source::Desktop)?,
+                    policy,
+                )
             } else {
                 let mut steps = plan::build(&req, &settings)?;
                 if op == "doctor" {
@@ -195,11 +226,50 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 options
             )?))
         }
-        "results" => desktop_result(history::load(
+        "results" => desktop_result(
+            history::load(
+                &*history::connection()?,
+                data.as_i64()
+                    .or_else(|| data["id"].as_i64())
+                    .unwrap_or_default(),
+                false,
+            )?,
+            serde_json::from_value(data.get("policy").cloned().unwrap_or_else(|| json!({})))?,
+        ),
+        "page" => my_project::output::page(
             &*history::connection()?,
-            data.as_i64().unwrap_or_default(),
-            false,
-        )?),
+            serde_json::from_value(data["id"].clone())?,
+            serde_json::from_value(data["options"].clone())?,
+        ),
+        "inspection" | "open_editor" => {
+            let id = serde_json::from_value(data["id"].clone())?;
+            let number = serde_json::from_value(data["number"].clone())?;
+            let db = history::connection()?;
+            if op == "inspection" {
+                my_project::inspection::inspect(&db, id, number, &settings.language)
+            } else {
+                my_project::inspection::open(
+                    &db,
+                    id,
+                    number,
+                    serde_json::from_value(data["editor"].clone())?,
+                )?;
+                Ok(Value::Null)
+            }
+        }
+        "git_files" => {
+            let req: Request = serde_json::from_value(data)?;
+            let project = req.project.canonicalize()?;
+            let temp = settings.directory(&root, "temporary")?;
+            engine::storage(&project, &temp)?;
+            let scope = my_project::git_scope::select(
+                &project,
+                &temp,
+                &req.git,
+                settings.paths.get("git").map(String::as_str),
+            )?;
+            Ok(json!(scope.files))
+        }
         "pin" => {
             history::pin(&*history::connection()?, data.as_i64().unwrap_or_default())?;
             Ok(Value::Null)
@@ -343,6 +413,16 @@ mod tests {
         let result = dispatch("check", req).unwrap();
         let id = result["id"].clone();
         assert_eq!(result["reports"][0]["original"], "");
+        let page = dispatch(
+            "page",
+            json!({"id":id,"options":{"format":"json","sort":"file","search":"missing"}}),
+        )
+        .unwrap();
+        assert_eq!(page["items"][0]["number"], 1);
+        assert_eq!(page["levels"]["error"], 1);
+        let detail = dispatch("inspection", json!({"id":id,"number":1})).unwrap();
+        assert_eq!(detail["context"][0][1], "print(missing)");
+        assert_eq!(detail["rule"]["language"], "ru");
         let original = dispatch("original", json!({"id":id,"tool":"ruff"})).unwrap();
         assert!(original.as_str().unwrap().contains("F821"));
         let preview = dispatch("render", json!({"id":id,"options":{"format":"json"}})).unwrap();

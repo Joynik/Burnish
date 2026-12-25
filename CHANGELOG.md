@@ -6,10 +6,13 @@
 
 - Review changed files against Git with `--review`, enforce quality gates, and inspect numbered
   diagnostics with `--format agent` and `burnish finding`.
+- Choose Git scope, preview files, inspect results, open a local editor, and compare timings on
+  desktop.
 - Opt in to incremental clean-file reuse for isolated Ruff checks with `--incremental`.
 
 ### Changed
 
+- Generate desktop contracts and tool names from Rust. Share filters and page desktop results.
 - Load large tool streams on demand, reuse the cancellation reader, and refresh cache inventory
   incrementally. History upgrades atomically to schema 4.
 

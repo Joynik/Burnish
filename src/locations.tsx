@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { builtins } from "./contracts";
 import { useEvent } from "./event";
 import { api, pick, type Save, type Settings, type Strings, type Translate } from "./model";
 
@@ -36,7 +37,7 @@ export function useLocations(paths: Strings) {
     return { locations, error };
 }
 type Props = { s: Settings; t: Translate; save: Save };
-const tools = ["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise"];
+const tools = [...builtins, "uv", "mise"];
 const names = ["Ruff", "ty", "Cargo", "Clippy", "Bun lint", "Bun fmt", "uv", "mise"];
 export function ToolLocations({ s, t, save }: Props) {
     const { locations, error } = useLocations(s.paths);

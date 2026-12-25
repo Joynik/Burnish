@@ -31,7 +31,7 @@ export function AgentPreview({ id, json, tool, search, severity, t }: Props) {
     useEffect(() => {
         let active = true;
         const options = {
-            format: json ? "json" : "compact",
+            format: json ? "json" : "agent",
             offset,
             limit,
             tool: tool || null,

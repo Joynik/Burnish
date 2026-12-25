@@ -448,3 +448,23 @@ fn agent_number_opens_exact_finding_and_guards_stale_source() {
     assert!(r.json(&args, 0)["context"].is_null());
     assert_eq!(r.cli(&["finding", &id, "0"]).status.code(), Some(2));
 }
+
+#[test]
+fn desktop_pages_keep_numbers_and_counts_across_chunks() {
+    let repo = Repo::new();
+    let text = (0..350)
+        .rev()
+        .map(|n| format!("print(undefined{n})\n"))
+        .collect::<String>();
+    repo.write("a.py", &text);
+    let d = repo.json(&["check", "--level", "light"], 1);
+    let id = d["id"].as_i64().unwrap();
+    let db = my_project::store::open(&repo.home, &repo.p, &Settings::default()).unwrap();
+    let options=serde_json::from_value(serde_json::json!({"format":"json","limit":100,"offset":100,"sort":"severity","search":"undefined"})).unwrap();
+    let page = my_project::output::page(&db, id, options).unwrap();
+    assert_eq!(page["items"].as_array().unwrap().len(), 100);
+    assert_eq!(page["items"][0]["number"], 101);
+    assert_eq!(page["items"][99]["line"], 200);
+    assert_eq!(page["tools"]["ruff"], 350);
+    assert_eq!(page["levels"]["error"], 350);
+}

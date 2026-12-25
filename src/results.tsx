@@ -16,9 +16,20 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
 import { ConfirmAction, Help, Pick, Seg } from "./fields";
+import { Inspector } from "./inspector";
 import { label, warning } from "./labels";
 import { api, filterRows, type Finding, type Run, type Translate, unstructured } from "./model";
+import { previewQueue } from "./preview-queue";
+import { ReviewSummary } from "./review-options";
 import { RunTimings } from "./run-timings";
+type Item = Finding & { number: number };
+type Page = {
+    items: Item[];
+    total: number;
+    tools: Record<string, number>;
+    levels: Record<string, number>;
+};
+const schedule = previewQueue();
 export function Results({
     run,
     t,
@@ -65,11 +76,12 @@ export function Results({
             t("Existing", "Прежние"),
             t("Resolved", "Устранены"),
             t("Excluded", "Исключены"),
-            ...(run.reports.some((r) => r.findings.some((f) => f.change === "ambiguous"))
+            ...(run.quality?.ambiguous ||
+            filterRows(run, "", "", "").some((f) => f.change === "ambiguous")
                 ? [t("Ambiguous", "Неоднозначные")]
                 : []),
         ],
-        [t, run.reports],
+        [t, run],
     );
     const sorts = React.useMemo(
         () => [
@@ -82,59 +94,49 @@ export function Results({
         ],
         [t],
     );
-    const visible = React.useMemo(
-        () =>
-            filterRows(
-                mode === 3
-                    ? {
-                          ...run,
-                          reports: [
-                              {
-                                  tool: "",
-                                  status: "",
-                                  stderr: "",
-                                  original: "",
-                                  findings: run.resolved ?? [],
-                              },
-                          ],
-                      }
-                    : run,
-                "",
-                "",
-                q,
-            ).filter((r) =>
-                mode === 4
-                    ? r.excluded
-                    : !r.excluded &&
-                      (mode === 1
-                          ? r.change === "new"
-                          : mode === 2
-                            ? r.change === "existing"
-                            : mode === 5
-                              ? r.change === "ambiguous"
-                              : true),
-            ),
-        [run, mode, q],
-    );
     const raw =
         mode === 0 ? run.reports.filter((r) => unstructured(r) && (!tool || tool === r.tool)) : [];
-    const { byTool, rows } = React.useMemo(() => {
-        const selectedTool = visible.filter((r) => !tool || r.tool === tool);
-        const sorted = selectedTool.filter((r) => !severity || r.severity === severity);
-        if (sort) {
-            const field = (["tool", "file", "code", "severity", "tool", "change"] as const)[sort];
-            const ranks: Record<string, number> = { error: 0, warning: 1, info: 2 };
-            sorted.sort((a, b) =>
-                field === "severity"
-                    ? (ranks[a.severity] ?? 3) - (ranks[b.severity] ?? 3)
-                    : (a[field] ?? "").localeCompare(b[field] ?? ""),
-            );
-        }
-        return { byTool: selectedTool, rows: sorted };
-    }, [visible, tool, severity, sort]);
-    const last = Math.max(0, Math.ceil(rows.length / 100) - 1);
-    const current = Math.min(page, last);
-    const items = rows.slice(current * 100, (current + 1) * 100);
+    const queryKey = JSON.stringify({
+        format: "json",
+        limit: 100,
+        offset: page * 100,
+        tool: tool || null,
+        severity: severity || null,
+        search: q,
+        excluded_only: mode === 4,
+        change: [null, "new", "existing", "resolved", null, "ambiguous"][mode],
+        sort: [null, "file", "rule", "severity", "tool", "change"][sort],
+    });
+    const [result, receive] = useState<{ run: Run; key: string; data: Page }>();
+    React.useEffect(() => {
+        let active = true;
+        schedule(
+            () => api<Page>("page", { id: run.id, options: JSON.parse(queryKey) }),
+            () => active,
+        )
+            .then((data) => {
+                if (active && data) {
+                    receive({ key: queryKey, run, data });
+                    if (page > 0 && data.total <= page * 100) {
+                        move(Math.max(0, Math.ceil(data.total / 100) - 1));
+                    }
+                }
+                return data;
+            })
+            .catch((e) => {
+                if (active) {
+                    notify(String(e));
+                }
+            });
+        return () => {
+            active = false;
+        };
+    }, [run, queryKey, page]);
+    const data = result?.key === queryKey && result.run === run ? result.data : null;
+    const total = data?.total ?? 0;
+    const last = Math.max(0, Math.ceil(total / 100) - 1);
+    const current = page;
+    const items = data?.items ?? [];
     function jump(n: number) {
         return () => {
             move(n);
@@ -184,18 +186,18 @@ export function Results({
             notify(String(e));
         }
     });
-    function action(op: string, data: unknown) {
+    function action(op: string, payload: unknown) {
         return async () => {
             try {
-                await api(op, data);
-                refresh(await api<Run>("results", run.id));
+                await api(op, payload);
+                refresh(await api<Run>("results", { id: run.id, policy: run.policy }));
                 await changeMode(mode);
             } catch (e) {
                 notify(String(e));
             }
         };
     }
-    function detail(r: Finding) {
+    function detail(r: Item) {
         const directory = r.file.split("/").slice(0, -1).join("/");
         return (
             <article>
@@ -206,6 +208,7 @@ export function Results({
                     {r.tool} · {r.code}
                 </h3>
                 <pre>{r.message}</pre>
+                <Inspector id={run.id} r={r} t={t} key={r.number} />
                 {!r.excluded && mode !== 3 && r.code && r.file && (
                     <Button variant="outline" onClick={action("exclude", { ...r, id: run.id })}>
                         {t("Exclude this rule in this file", "Исключить правило в файле")}
@@ -274,13 +277,7 @@ export function Results({
                             onClick={chooseTool(r)}
                         >
                             {r.tool} ·{" "}
-                            {unstructured(r)
-                                ? label(r.status, t)
-                                : visible.filter(
-                                      (f) =>
-                                          f.tool === r.tool &&
-                                          (!severity || severity === f.severity),
-                                  ).length}
+                            {unstructured(r) ? label(r.status, t) : (data?.tools[r.tool] ?? 0)}
                         </Button>
                     );
                 })}
@@ -288,7 +285,8 @@ export function Results({
                     #{run.id} · {run.project}
                 </small>
             </div>
-            {run.timings && <RunTimings data={run.timings} t={t} />}
+            {run.quality && <ReviewSummary q={run.quality} compared={run.compared_to} t={t} />}
+            {run.timings && <RunTimings previous={run.previous_ms} data={run.timings} t={t} />}
             {run.reports
                 .filter(
                     (r) =>
@@ -412,7 +410,7 @@ export function Results({
                                         t("Info", "Информация"),
                                     ][i]
                                 }{" "}
-                                · {byTool.filter((r) => r.severity === s).length}
+                                · {data?.levels[s] ?? 0}
                             </Button>
                         );
                     })}
@@ -444,7 +442,7 @@ export function Results({
                         {t("Previous", "Назад")}
                     </Button>
                     <small>
-                        {current * 100 + 1}–{current * 100 + items.length} / {rows.length}
+                        {current * 100 + 1}–{current * 100 + items.length} / {total}
                     </small>
                     <Button
                         variant="outline"
@@ -467,7 +465,9 @@ export function Results({
                     severity={severity}
                     t={t}
                 />
-            ) : !rows.length ? (
+            ) : !data ? (
+                <small>{t("Loading results", "Загрузка результатов")}</small>
+            ) : !items.length ? (
                 raw.length ? null : (
                     <p>{t("No matching diagnostics", "Нет подходящих сообщений")}</p>
                 )

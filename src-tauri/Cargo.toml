@@ -35,3 +35,6 @@ custom-protocol= ["tauri/custom-protocol"]
 name="burnish-desktop"
 path="src/desktop.rs"
 required-features= ["desktop"]
+
+[dev-dependencies]
+syn = { version = "3.0.10", features = ["full"] }

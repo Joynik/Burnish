@@ -40,6 +40,9 @@ fn connect_at(root: &Path) -> Result<Session> {
         _location: location,
     })
 }
+pub fn previous_ms(db: &Connection, id: i64) -> Result<Option<i64>> {
+    Ok(db.query_row("SELECT json_extract(p.body,'$.timings.total_ms') FROM runs r JOIN runs p ON r.project=p.project AND r.coverage=p.coverage WHERE r.id=? AND p.id<r.id AND json_extract(p.body,'$.timings.total_ms') IS NOT NULL ORDER BY p.id DESC LIMIT 1",[id],|r|r.get(0)).optional()?)
+}
 pub fn list(db: &Connection) -> Result<Value> {
     let mut st =
         db.prepare("SELECT id,project,created,pinned FROM runs ORDER BY id DESC LIMIT 100")?;

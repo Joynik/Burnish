@@ -475,3 +475,35 @@ output {
 .timing-line span:nth-child(3) {
     text-align: right;
 }
+.review-options,
+.inspector,
+.preset-preview {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    margin-block: 12px;
+}
+.review-options pre,
+.preset-preview pre {
+    max-height: 185px;
+    overflow: auto;
+}
+.change-summary {
+    display: flex;
+    gap: 6px 16px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    padding-block: 8px;
+}
+.change-summary strong[data-severity="error"] {
+    color: var(--destructive);
+}
+.inspector mark {
+    display: block;
+    color: inherit;
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.inspector pre span {
+    display: block;
+}

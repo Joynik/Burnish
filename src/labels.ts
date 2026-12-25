@@ -1,6 +1,15 @@
 import type { Translate } from "./model";
 
 const labels: Record<string, string> = {
+    new: "Новое",
+    existing: "Прежнее",
+    resolved: "Устранено",
+    ambiguous: "Неоднозначное сравнение",
+    threshold: "Порог превышен",
+    excluded: "Есть исключённые замечания",
+    baseline: "Нет совместимой базы",
+    missing: "Отсутствуют инструменты",
+    incomplete: "Неполная проверка",
     passed: "Проверка пройдена",
     findings: "Есть замечания",
     failed: "Ошибка запуска",

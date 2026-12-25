@@ -16,9 +16,9 @@ struct Paths {
     directories: HashMap<PathBuf, i64>,
 }
 #[derive(Default)]
-struct Index(HashMap<String, HashMap<String, Paths>>);
+pub(crate) struct Index(HashMap<String, HashMap<String, Paths>>);
 impl Index {
-    fn load(db: &Connection, project: &str) -> Result<Self> {
+    pub(crate) fn load(db: &Connection, project: &str) -> Result<Self> {
         let mut index = Self::default();
         let mut stmt=db.prepare("SELECT id,tool,rule,path,directory FROM exclusions WHERE project=?1 AND disabled=0 AND (expires IS NULL OR expires>unixepoch())")?;
         let mut rows = stmt.query([project])?;
@@ -39,7 +39,7 @@ impl Index {
         }
         Ok(index)
     }
-    fn matches(&self, f: &Finding, mut hit: impl FnMut(i64)) -> bool {
+    pub(crate) fn matches(&self, f: &Finding, mut hit: impl FnMut(i64)) -> bool {
         let Some(paths) = self.0.get(&f.tool).and_then(|rules| rules.get(&f.code)) else {
             return false;
         };

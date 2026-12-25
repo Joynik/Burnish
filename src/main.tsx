@@ -24,10 +24,12 @@ import { api, levels, pick, type Run, type Save, type Settings, translator } fro
 import { Preferences, Tools } from "./pages";
 import { accent, colors } from "./palette";
 import { Results } from "./results";
+import { defaults, ReviewOptions, selectionFor } from "./review-options";
 import { LanguageScope } from "./scope";
 const noLanguages: string[] = [];
 const removeIcon = <Trash2 />;
 function App({ initial }: { initial: Settings }) {
+    const [options, configure] = useState(defaults);
     const [s, update] = useState(initial),
         [page, go] = useState(0),
         [project, choose] = useState(Object.keys(s.projects)[0] ?? ""),
@@ -80,6 +82,7 @@ function App({ initial }: { initial: Settings }) {
         pending(false);
         explain("");
         choose(path);
+        configure(defaults);
         scope("");
         chooseProfile("");
         language([]);
@@ -119,12 +122,14 @@ function App({ initial }: { initial: Settings }) {
                 project,
                 lang: profile && profile !== "—" ? null : lang.join(",") || null,
                 no_doctor: !doctor,
-                path: target
-                    ? target
-                          .split(",")
-                          .map((v) => v.trim())
-                          .filter(Boolean)
-                    : [],
+                ...selectionFor(options),
+                path:
+                    !options.scope && target
+                        ? target
+                              .split(",")
+                              .map((v) => v.trim())
+                              .filter(Boolean)
+                        : [],
                 profile: profile && profile !== "—" ? profile : null,
             };
             if (preview) {
@@ -332,8 +337,8 @@ function App({ initial }: { initial: Settings }) {
                                     <details>
                                         <summary>
                                             {t(
-                                                "Target paths and explicit profile",
-                                                "Пути и выбор профиля",
+                                                "Git, profile and quality",
+                                                "Git, профиль и качество",
                                             )}
                                         </summary>
                                         <div className="target-fields">
@@ -343,6 +348,7 @@ function App({ initial }: { initial: Settings }) {
                                                 </label>
                                                 <Input
                                                     id="targets"
+                                                    disabled={options.scope > 0}
                                                     placeholder={t(
                                                         "Paths separated by commas",
                                                         "Пути через запятую",
@@ -363,6 +369,12 @@ function App({ initial }: { initial: Settings }) {
                                                 />
                                             </div>
                                         </div>
+                                        <ReviewOptions
+                                            o={options}
+                                            set={configure}
+                                            project={project}
+                                            t={t}
+                                        />
                                     </details>
                                 </div>
                             </section>

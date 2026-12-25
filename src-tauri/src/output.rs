@@ -35,6 +35,9 @@ pub struct Options {
     #[arg(long)]
     #[serde(default)]
     include_excluded: bool,
+    #[arg(skip)]
+    #[serde(default)]
+    excluded_only: bool,
     #[arg(long, default_value_t = 50)]
     #[serde(default = "page_size")]
     limit: usize,
@@ -65,6 +68,7 @@ pub fn saved(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<R
     let original = matches!(o.format, Format::Original);
     if !original
         && !o.policy.enabled()
+        && !o.excluded_only
         && !matches!(o.format, Format::Agent)
         && !o.new_only
         && o.change.is_none()
@@ -116,35 +120,17 @@ fn render_inner(
         "no comparable run"
     );
     let term = o.search.as_deref().unwrap_or_default().to_lowercase();
-    let mut rows: Vec<_> = reports
-        .iter()
-        .flat_map(|r| &r.findings)
-        .filter(|_| !resolved)
-        .chain(
-            run.resolved
-                .iter()
-                .filter(|f| resolved && o.tool.as_ref().is_none_or(|t| *t == f.tool)),
-        )
-        .filter(|f| {
-            (o.include_excluded || !f.excluded)
-                && (resolved || o.change.as_ref().is_none_or(|v| v == f.change.as_str()))
-                && (term.is_empty() || f.compact().to_lowercase().contains(&term))
-                && (!o.new_only || f.change == crate::outcome::Change::New)
-                && o.severity.as_ref().is_none_or(|s| s == f.severity.as_str())
+    let mut rows: Vec<_> = crate::inspection::all(run)
+        .enumerate()
+        .filter(|(_, f)| {
+            (resolved == (f.change == crate::outcome::Change::Resolved))
+                && o.matches(f, &term)
+                && o.tool_matches(f)
+                && o.severity_matches(f)
         })
         .collect();
     if let Some(sort) = o.sort.as_deref().or(o.max_bytes.map(|_| "severity")) {
-        rows.sort_by_key(|r| match sort {
-            "file" => r.file.as_str(),
-            "rule" => &r.code,
-            "change" => r.change.as_str(),
-            "severity" => match r.severity.as_str() {
-                "error" => "0",
-                "warning" => "1",
-                _ => "2",
-            },
-            _ => &r.tool,
-        });
+        rows.sort_by_key(|(_, f)| rank(f, sort));
     }
     let total = window.map_or(rows.len(), |w| w.0);
     let resolved_count = window.map_or(run.resolved.len(), |w| w.1);
@@ -181,18 +167,6 @@ fn render_inner(
         .as_ref()
         .and_then(|q| q.code)
         .unwrap_or_else(|| overall.exit(selected));
-    let numbers: std::collections::HashMap<_, _> = if agent {
-        run.reports
-            .iter()
-            .flat_map(|r| &r.findings)
-            .chain(&run.resolved)
-            .enumerate()
-            .map(|(i, f)| (std::ptr::from_ref(f), i + 1))
-            .collect()
-    } else {
-        Default::default()
-    };
-
     let encode = |length: usize| -> anyhow::Result<Rendered> {
         let page = &page[..length];
         let remaining = total.saturating_sub(o.offset.saturating_add(length));
@@ -203,9 +177,9 @@ fn render_inner(
             Format::Agent => {
                 let items: Vec<_> = page
                     .iter()
-                    .map(|&f| {
+                    .map(|&(i, f)| {
                         serde_json::json!([
-                            numbers[&std::ptr::from_ref(f)],
+                            i + 1,
                             f.file,
                             f.line,
                             f.column,
@@ -248,7 +222,7 @@ fn render_inner(
                         writeln!(stderr, "{}", r.stderr)?;
                     }
                 }
-                for finding in page {
+                for (_, finding) in page {
                     if finding.change == crate::outcome::Change::Ambiguous {
                         write!(stdout, "[ambiguous] ")?;
                     }
@@ -268,12 +242,13 @@ fn render_inner(
                         })
                     })
                     .collect();
+                let findings: Vec<_> = page.iter().map(|(_, f)| f).collect();
                 let mut data = serde_json::json!({
                     "schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
                     "id":run.id,"project":run.project,"git_scope":run.git_scope,"status":status,"run_status":run_status,
                     "exit_code":code,"compared_to":run.compared_to,"warning":run.warning,
                     "resolved":resolved_count,"total":total,"remaining":remaining,
-                    "next_offset":next,"returned":page.len(),"findings":page,"steps":steps
+                    "next_offset":next,"returned":page.len(),"findings":findings,"steps":steps
                 });
                 if let Some(q) = &quality {
                     data["quality"] = serde_json::to_value(q)?;
@@ -348,4 +323,126 @@ fn is_review(run: &engine::Run) -> bool {
     run.git_scope
         .as_ref()
         .is_some_and(|v| v["options"]["review"] == true)
+}
+
+use crate::diagnostics::Finding;
+impl Options {
+    fn matches(&self, f: &Finding, term: &str) -> bool {
+        (if self.excluded_only {
+            f.excluded
+        } else {
+            self.include_excluded || !f.excluded
+        }) && self.change.as_ref().is_none_or(|v| v == f.change.as_str())
+            && (term.is_empty() || f.compact().to_lowercase().contains(term))
+            && (!self.new_only || f.change == crate::outcome::Change::New)
+    }
+    fn tool_matches(&self, f: &Finding) -> bool {
+        self.tool.as_ref().is_none_or(|v| v == &f.tool)
+    }
+    fn severity_matches(&self, f: &Finding) -> bool {
+        self.severity
+            .as_ref()
+            .is_none_or(|v| v == f.severity.as_str())
+    }
+}
+fn rank<'a>(r: &'a Finding, sort: &str) -> &'a str {
+    match sort {
+        "file" => &r.file,
+        "rule" => &r.code,
+        "change" => r.change.as_str(),
+        "severity" => match r.severity.as_str() {
+            "error" => "0",
+            "warning" => "1",
+            "info" => "2",
+            _ => "3",
+        },
+        _ => &r.tool,
+    }
+}
+
+/// Stream diagnostic chunks. For sorted pages, retain only the requested prefix plus one chunk.
+pub fn page(db: &rusqlite::Connection, id: i64, o: Options) -> anyhow::Result<serde_json::Value> {
+    use std::collections::BTreeMap;
+    let tx = db.unchecked_transaction()?;
+    let body: String = tx.query_row("SELECT body FROM runs WHERE id=?", [id], |r| r.get(0))?;
+    let summary: serde_json::Value = serde_json::from_str(&body)?;
+    let active = summary["reports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["count"].as_u64())
+        .sum::<u64>() as usize;
+    let index =
+        crate::exclusions::Index::load(&tx, summary["project"].as_str().unwrap_or_default())?;
+    let resolved = o.change.as_deref() == Some("resolved");
+    let mut number = if resolved { active } else { 0 };
+    let start = number;
+    let mut tools = BTreeMap::<String, usize>::new();
+    let mut levels = BTreeMap::<String, usize>::new();
+    let mut total = 0;
+    let mut retained = Vec::new();
+    let term = o.search.as_deref().unwrap_or_default().to_lowercase();
+    let limit = o.limit.min(100);
+    let end = o.offset.saturating_add(limit);
+    let mut stmt =
+        tx.prepare("SELECT body FROM run_pages WHERE run=? AND (step=-1)=? ORDER BY step,page")?;
+    let mut pages = stmt.query(rusqlite::params![id, resolved])?;
+    let mut chunks = Vec::new();
+    while let Some(row) = pages.next()? {
+        let chunk: Vec<Finding> = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        for mut f in chunk {
+            number += 1;
+            f.excluded = index.matches(&f, |_| {});
+            if !o.matches(&f, &term) {
+                continue;
+            }
+            if o.tool_matches(&f) {
+                *levels.entry(f.severity.to_string()).or_default() += 1;
+            }
+            if o.severity_matches(&f) {
+                *tools.entry(f.tool.clone()).or_default() += 1;
+            }
+            if !o.tool_matches(&f) || !o.severity_matches(&f) {
+                continue;
+            }
+            if let Some(sort) = o.sort.as_deref() {
+                chunks.push((rank(&f, sort).to_owned(), number, f));
+            } else if (o.offset..end).contains(&total) {
+                retained.push((number, f));
+            }
+            total += 1;
+        }
+        if chunks.len() > end.saturating_add(128) {
+            chunks.select_nth_unstable_by(end, order);
+            chunks.truncate(end);
+        }
+    }
+    let expected = if resolved {
+        summary["resolved_count"].as_u64().unwrap_or_default() as usize
+    } else {
+        active
+    };
+    anyhow::ensure!(number - start == expected, "missing diagnostic page");
+    if o.sort.is_some() {
+        chunks.sort_unstable_by(order);
+        retained.extend(
+            chunks
+                .into_iter()
+                .skip(o.offset)
+                .take(limit)
+                .map(|(_, n, f)| (n, f)),
+        );
+    }
+    let items: Vec<_> = retained
+        .into_iter()
+        .map(|(number, f)| {
+            let mut row = serde_json::json!(f);
+            row["number"] = number.into();
+            row
+        })
+        .collect();
+    Ok(serde_json::json!({"items":items,"total":total,"tools":tools,"levels":levels}))
+}
+fn order(a: &(String, usize, Finding), b: &(String, usize, Finding)) -> std::cmp::Ordering {
+    (&a.0, a.1).cmp(&(&b.0, b.1))
 }

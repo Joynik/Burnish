@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { builtins } from "./contracts";
 import { useEvent } from "./event";
 import { Pick, Row } from "./fields";
 import { api, memberships, type Preset, type Save, type Settings, type Translate } from "./model";
@@ -176,11 +177,7 @@ export function Editor({ s, save, t }: Props) {
     });
     const apply = useEvent(() => {
         try {
-            if (
-                !/^[a-z][a-z0-9_]*$/.test(name) ||
-                ["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt"].includes(name) ||
-                !exe
-            ) {
+            if (!/^[a-z][a-z0-9_]*$/.test(name) || builtins.includes(name) || !exe) {
                 throw Error(
                     t(
                         "Choose a unique lowercase ID and executable",

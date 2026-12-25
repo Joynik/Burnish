@@ -2,81 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 export const api = <T>(op: string, data: unknown = null) => invoke<T>("api", { op, data });
 export const pick = () => invoke<string | null>("pick");
 export type Strings = Record<string, string>;
-export interface Project {
-    runners?: Strings;
-    languages: string[];
-    paths: Strings;
-    levels: Strings;
-    profiles: Record<string, string[]>;
-    variables: Strings;
-}
-export interface Preset {
-    parent: string;
-    rules: string[];
-    ignore: string[];
-    preview: boolean;
-    project_mode: boolean;
-    timeout: number;
-    directory: string;
-    disabled: boolean;
-    errors_only?: boolean;
-    stop_on_error: boolean;
-    stop_on_findings: boolean;
-}
-export interface Settings {
-    variables: Strings;
-    repository: string;
-    language: string;
-    dark: boolean;
-    color: number;
-    projects: Record<string, Project>;
-    paths: Strings;
-    levels: Strings;
-    presets: Record<string, Preset>;
-    profiles: Record<string, string[]>;
-    cache: string;
-    temporary: string;
-    database: string;
-    history_days: number;
-    history_mb: number;
-    cache_mb: number;
-    tools: Record<string, unknown>;
-}
-export interface Finding {
-    change?: string;
-    excluded?: boolean;
-    file: string;
-    line: number;
-    column: number;
-    code: string;
-    message: string;
-    severity: string;
-    tool: string;
-}
-export interface Report {
-    tool: string;
-    findings: Finding[];
-    original: string;
-    stderr: string;
-    status: string;
-}
-export interface Timings {
-    total_ms: number;
-    setup_ms: number;
-    queue_ms: number;
-    doctor_ms: number | null;
-    steps: { tool: string; elapsed_ms: number; cache_directory: string; cache_nonempty: boolean }[];
-}
-export interface Run {
-    timings?: Timings | null;
+import type { Policy, Report, Run as StoredRun, Settings, Summary } from "./contracts";
+export type { Project, Preset, Settings, Finding, Timings } from "./contracts";
+export type Run = Omit<StoredRun, "reports"> & {
     pin_blocker?: "incomplete" | "external" | null;
-    resolved?: Finding[];
-    compared_to?: number;
-    warning?: string;
-    id: number;
-    project: string;
-    reports: Report[];
-}
+    quality?: Summary;
+    policy?: Policy;
+    previous_ms?: number | null;
+    reports: (Report & { count?: number })[];
+};
 export const translator = (s: Settings) => (en: string, ru: string) =>
     s.language === "ru" ? ru : en;
 export type Translate = ReturnType<typeof translator>;
@@ -125,6 +59,6 @@ export function memberships(s: Settings, id: string) {
         s.profiles[profile].some((step) => step.split("-")[0] === id),
     );
 }
-export function unstructured(report: Report) {
-    return report.status === "findings" && !report.findings.length;
+export function unstructured(report: Report & { count?: number }) {
+    return report.status === "findings" && !(report.count ?? report.findings.length);
 }
