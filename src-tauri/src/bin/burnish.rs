@@ -14,6 +14,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Action {
     History,
+    Exclusions {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
     Jobs,
     Cancel {
         id: i64,
@@ -66,8 +70,14 @@ struct Input {
 struct Options {
     #[arg(long, default_value = "compact")]
     format: Format,
-    #[arg(long)]
+    #[arg(long,value_parser=["error","warning","info"])]
     severity: Option<String>,
+    #[arg(long)]
+    search: Option<String>,
+    #[arg(long,value_parser=["file","tool","severity","rule","change"])]
+    sort: Option<String>,
+    #[arg(long,value_parser=["new","existing","resolved"], conflicts_with="new_only")]
+    change: Option<String>,
     #[arg(long)]
     new_only: bool,
     #[arg(long)]
@@ -99,6 +109,16 @@ fn run() -> anyhow::Result<u8> {
         }
         Action::Cancel { id } => {
             my_project::jobs::cancel(id)?;
+            return Ok(0);
+        }
+        Action::Exclusions { project } => {
+            println!(
+                "{}",
+                history::exclusions(
+                    &history::connection()?,
+                    project.canonicalize()?.to_string_lossy().as_ref()
+                )?
+            );
             return Ok(0);
         }
         Action::History => {
@@ -168,15 +188,42 @@ fn render(run: engine::Run, o: Options) -> anyhow::Result<u8> {
         !o.new_only || run.compared_to.is_some(),
         "no comparable run"
     );
-    let rows: Vec<_> = reports
+    let resolved = o.change.as_deref() == Some("resolved");
+    anyhow::ensure!(
+        o.change.is_none() || run.compared_to.is_some(),
+        "no comparable run"
+    );
+    let term = o.search.as_deref().unwrap_or_default().to_lowercase();
+    let mut rows: Vec<_> = reports
         .iter()
         .flat_map(|r| &r.findings)
+        .filter(|_| !resolved)
+        .chain(
+            run.resolved
+                .iter()
+                .filter(|f| resolved && o.tool.as_ref().is_none_or(|t| *t == f.tool)),
+        )
         .filter(|f| {
             (o.include_excluded || !f.excluded)
+                && (resolved || o.change.as_ref().is_none_or(|v| *v == f.change))
+                && (term.is_empty() || f.compact().to_lowercase().contains(&term))
                 && (!o.new_only || f.change == "new")
                 && o.severity.as_ref().is_none_or(|s| s == &f.severity)
         })
         .collect();
+    if let Some(sort) = o.sort.as_deref() {
+        rows.sort_by_key(|r| match sort {
+            "file" => r.file.as_str(),
+            "rule" => &r.code,
+            "change" => &r.change,
+            "severity" => match r.severity.as_str() {
+                "error" => "0",
+                "warning" => "1",
+                _ => "2",
+            },
+            _ => &r.tool,
+        });
+    }
     let total = rows.len();
     let page: Vec<_> = rows
         .into_iter()
@@ -188,7 +235,7 @@ fn render(run: engine::Run, o: Options) -> anyhow::Result<u8> {
         .iter()
         .any(|r| !matches!(r.status.as_str(), "passed" | "findings"))
         || run.plan.len() != run.reports.len();
-    let findings = total > 0
+    let findings = (!resolved && total > 0)
         || reports
             .iter()
             .any(|r| r.findings.is_empty() && r.status == "findings");

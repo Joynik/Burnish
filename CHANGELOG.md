@@ -18,3 +18,4 @@
 - Edit project profiles, filter rule groups and confirm cleanup actions inside the desktop.
 - Detect nested Tauri manifests, review local tool paths and copy factory profiles independently.
 - Inspect installed versions and catalog differences, and distinguish skipped and cancelled steps.
+- Page through desktop findings, filter CLI changes and review directory exclusions.

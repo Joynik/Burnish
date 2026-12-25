@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
-import { Seg } from "./fields";
+import { ConfirmAction, Seg } from "./fields";
 import { api, filterRows, type Finding, type Run, type Translate } from "./model";
 export function Results({ run: initial, t }: { run: Run; t: Translate }) {
     const [tab, view] = useState(0),
@@ -17,6 +17,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
     const [run, reload] = useState(initial),
         [mode, display] = useState(0),
         [sort, order] = useState(0),
+        [page, move] = useState(0),
         [message, notify] = useState(""),
         [exclusions, review] = useState<
             {
@@ -44,10 +45,12 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             t("File", "Файл"),
             t("Rule", "Правило"),
             t("Severity", "Важность"),
+            t("Tool", "Инструмент"),
+            t("Change", "Изменение"),
         ],
         [t],
     );
-    const rows = filterRows(
+    const visible = filterRows(
         mode === 3
             ? {
                   ...run,
@@ -62,8 +65,8 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                   ],
               }
             : run,
-        tool,
-        severity,
+        "",
+        "",
         q,
     ).filter((r) =>
         mode === 4
@@ -71,12 +74,34 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             : !r.excluded &&
               (mode === 1 ? r.change === "new" : mode === 2 ? r.change === "existing" : true),
     );
+    const byTool = visible.filter((r) => !tool || r.tool === tool);
+    const rows = byTool.filter((r) => !severity || r.severity === severity);
     if (sort) {
-        const field = (["tool", "file", "code", "severity"] as const)[sort];
-        rows.sort((a, b) => a[field].localeCompare(b[field]));
+        const field = (["tool", "file", "code", "severity", "tool", "change"] as const)[sort];
+        const ranks: Record<string, number> = { error: 0, warning: 1, info: 2 };
+        rows.sort((a, b) =>
+            field === "severity"
+                ? (ranks[a.severity] ?? 3) - (ranks[b.severity] ?? 3)
+                : (a[field] ?? "").localeCompare(b[field] ?? ""),
+        );
     }
+    const last = Math.max(0, Math.ceil(rows.length / 100) - 1);
+    const current = Math.min(page, last);
+    const items = rows.slice(current * 100, (current + 1) * 100);
+    function jump(n: number) {
+        return () => {
+            move(n);
+            open(0);
+        };
+    }
+    const sortBy = useEvent((n: number) => {
+        order(n);
+        move(0);
+        open(0);
+    });
     const changeMode = useEvent(async (v: number) => {
         display(v);
+        move(0);
         open(0);
         if (v === 4) {
             try {
@@ -106,6 +131,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
         };
     }
     function detail(r: Finding) {
+        const directory = r.file.split("/").slice(0, -1).join("/");
         return (
             <article>
                 <small>
@@ -119,6 +145,19 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                     <Button variant="outline" onClick={action("exclude", { ...r, id: run.id })}>
                         {t("Exclude this rule in this file", "Исключить правило в файле")}
                     </Button>
+                )}
+                {!r.excluded && mode !== 3 && r.code && directory && (
+                    <ConfirmAction
+                        t={t}
+                        label={t("Exclude in directory", "Исключить в папке")}
+                        message={directory + " · " + r.code + "?"}
+                        action={action("exclude", {
+                            ...r,
+                            file: directory,
+                            directory: true,
+                            id: run.id,
+                        })}
+                    />
                 )}
             </article>
         );
@@ -136,17 +175,20 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
     const layouts = React.useMemo(() => [t("Inline", "В списке"), t("Side by side", "Сбоку")], [t]);
     const searchText = React.useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         search(e.target.value);
+        move(0);
         open(0);
     }, []);
     function chooseTool(r: Run["reports"][number]) {
         return () => {
             select(tool === r.tool ? "" : r.tool);
+            move(0);
             open(0);
         };
     }
     function chooseSeverity(s: string) {
         return () => {
             filter(severity === s ? "" : s);
+            move(0);
             open(0);
         };
     }
@@ -166,7 +208,13 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                             aria-pressed={tool === r.tool}
                             onClick={chooseTool(r)}
                         >
-                            {r.tool} · {r.findings.length}
+                            {r.tool} ·{" "}
+                            {
+                                visible.filter(
+                                    (f) =>
+                                        f.tool === r.tool && (!severity || severity === f.severity),
+                                ).length
+                            }
                         </Button>
                     );
                 })}
@@ -196,7 +244,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                         </Button>
                     </div>
                     <div className="flexline">
-                        <Seg items={sorts} value={sort} set={order} />
+                        <Seg items={sorts} value={sort} set={sortBy} />
                         <small>
                             {run.compared_to
                                 ? "Δ #" + run.compared_to
@@ -231,7 +279,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                                         t("Info", "Информация"),
                                     ][i]
                                 }{" "}
-                                · {filterRows(run, tool, s, q).length}
+                                · {byTool.filter((r) => r.severity === s).length}
                             </Button>
                         );
                     })}
@@ -240,6 +288,23 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                         onChange={searchText}
                         placeholder={t("Search results", "Поиск по результатам")}
                     />
+                </div>
+            )}
+            {!tab && last > 0 && (
+                <div className="line">
+                    <Button variant="outline" onClick={jump(current - 1)} disabled={current === 0}>
+                        {t("Previous", "Назад")}
+                    </Button>
+                    <small>
+                        {current * 100 + 1}–{current * 100 + items.length} / {rows.length}
+                    </small>
+                    <Button
+                        variant="outline"
+                        onClick={jump(current + 1)}
+                        disabled={current === last}
+                    >
+                        {t("Next", "Далее")}
+                    </Button>
                 </div>
             )}
             {tab === 1 ? (
@@ -277,7 +342,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             ) : (
                 <div className={split ? "split" : ""}>
                     <div>
-                        {rows.map((r, i) => {
+                        {items.map((r, i) => {
                             return (
                                 <div key={JSON.stringify(r)}>
                                     <button
@@ -306,7 +371,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                             );
                         })}
                     </div>
-                    {!!split && detail(rows[index] ?? rows[0])}
+                    {!!split && detail(items[index] ?? items[0])}
                 </div>
             )}
         </>

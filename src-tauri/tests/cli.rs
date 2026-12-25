@@ -253,3 +253,51 @@ fn doctor_reports_removed_rules_without_mutating_settings() {
     assert!(steps[0]["notes"].to_string().contains("REMOVED101"));
     assert_eq!(before, fs::read(home.join("settings.toml")).unwrap());
 }
+
+#[test]
+fn filtered_results_track_exclusions_and_resolved_findings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    fs::create_dir_all(project.join("pkg")).unwrap();
+    let file = project.join("pkg/main.py");
+    fs::write(&file, "print(missing)\n").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", tmp.path().join("state"))
+            .current_dir(&project)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let check = || cli(&["check", "--level", "light", "--format", "json"]);
+    assert_eq!(check().status.code(), Some(1));
+    assert!(
+        cli(&[
+            "exclude",
+            "1",
+            "--tool",
+            "ruff",
+            "--path",
+            "pkg",
+            "--directory",
+            "--rule",
+            "F821",
+            "--reason",
+            "legacy"
+        ])
+        .status
+        .success()
+    );
+    let list = cli(&["exclusions"]);
+    assert!(String::from_utf8(list.stdout).unwrap().contains("Agent"));
+    assert_eq!(check().status.code(), Some(0));
+    fs::write(file, "print(1)\n").unwrap();
+    assert!(check().status.success());
+    let page = cli(&[
+        "results", "3", "--change", "resolved", "--search", "missing", "--sort", "severity",
+        "--format", "json",
+    ]);
+    assert!(page.status.success(), "{page:?}");
+    let data: serde_json::Value = serde_json::from_slice(&page.stdout).unwrap();
+    assert_eq!(data["findings"][0]["code"], "F821");
+}

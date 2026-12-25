@@ -64,3 +64,14 @@ missing tool, incomplete parse or cancelled step must never be interpreted as a 
 Use `burnish exclude 142 --tool ruff --rule F401 --path app.py --reason "Public re-export"` for a
 matching finding in run 142. Add `--directory` for a directory. CLI exclusions are marked Agent. Use
 `--include-excluded` to inspect them. Original streams always retain excluded records.
+
+## Investigate a comparison
+
+```sh
+burnish results 142 --change existing --sort severity --search auth
+burnish results 142 --change resolved --format json
+burnish exclusions --project .
+```
+
+Use `--change` with new, existing or resolved. Resolved results describe an earlier run. They do not
+count as active findings. Sort by severity, file, tool, rule or change before paging.

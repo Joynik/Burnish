@@ -124,7 +124,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 data["tool"].as_str().unwrap_or_default(),
                 data["code"].as_str().unwrap_or_default(),
                 data["file"].as_str().unwrap_or_default(),
-                false,
+                data["directory"] == true,
                 "Desktop",
             )?;
             tx.execute(
