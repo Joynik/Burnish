@@ -97,6 +97,7 @@ pub fn execute(req: &Request) -> Result<Run> {
     execute_from(req, crate::outcome::Source::Cli)
 }
 pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run> {
+    req.comparison.validate()?;
     let project = req.project.canonicalize()?;
     let root = home()?;
     ensure!(project.is_dir(), "invalid project");
@@ -104,6 +105,12 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     let guard = store::location_guard(&root, false)?;
     let settings = Settings::load_locked(&root)?;
     let mut plan = plan::build(req, &settings)?;
+    if req.comparison.save_as.is_some() || req.comparison.compare.is_some() {
+        ensure!(
+            !plan.iter().any(|s| s.settings.project_mode),
+            "external project settings cannot be compared"
+        );
+    }
     let mut targets = vec![];
     for target in &req.path {
         let path = project.join(target).canonicalize()?;
@@ -203,7 +210,7 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         plan,
         reports,
     };
-    crate::history::record(&db, &mut run, &settings)?;
+    crate::history::record_with(&db, &mut run, &settings, &req.comparison)?;
     if crate::maintenance::prune(&root, &settings).is_err() {
         crate::maintenance::log(&root, "errors", "cache cleanup failed")
     }

@@ -84,6 +84,8 @@ struct Input {
     output: Options,
     #[arg(long)]
     timeout: Option<u64>,
+    #[command(flatten)]
+    comparison: my_project::snapshots::Comparison,
 }
 fn run() -> anyhow::Result<u8> {
     let action = Cli::parse().command;
@@ -177,8 +179,13 @@ fn run() -> anyhow::Result<u8> {
         tool: a.output.tool.clone(),
         profile: a.profile,
         no_doctor: a.no_doctor,
+        comparison: a.comparison,
     };
     if !check {
+        anyhow::ensure!(
+            req.comparison.save_as.is_none() && req.comparison.compare.is_none(),
+            "snapshots require check"
+        );
         let mut steps = plan::build(&req, &Settings::load(&engine::home()?)?)?;
         if doctor {
             my_project::doctor::inspect(
@@ -217,13 +224,28 @@ fn main() -> ExitCode {
                 Action::Rule { format, .. } => format == "json",
                 _ => false,
             };
+            let budget = match &cli.command {
+                Action::Check(a) => a.output.max_bytes,
+                Action::Results { output, .. } => output.max_bytes,
+                _ => None,
+            }
+            .unwrap_or(usize::MAX);
             if json {
-                println!(
-                    "{}",
-                    serde_json::json!({"schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),"status":2,"error":format!("{e:#}")})
-                );
+                let body=serde_json::json!({"schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),"status":2,"error":format!("{e:#}")}).to_string();
+                let fallback = r#"{"status":2}"#;
+                if body.len() < budget {
+                    println!("{body}");
+                } else if fallback.len() <= budget {
+                    print!("{fallback}");
+                } else if budget > 0 {
+                    print!("2");
+                }
             } else {
-                eprintln!("burnish: {e:#}");
+                let body = format!("burnish: {e:#}\n");
+                eprint!(
+                    "{}",
+                    &body[..body.floor_char_boundary(budget.min(body.len()))]
+                );
             }
             2.into()
         }

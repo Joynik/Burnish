@@ -95,8 +95,20 @@ pub(crate) fn coverage(run: &Run) -> Result<Value> {
     Ok(json!([targets, plan]))
 }
 pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
+    record_with(db, run, s, &Default::default())
+}
+pub fn record_with(
+    db: &Connection,
+    run: &mut Run,
+    s: &Settings,
+    comparison: &crate::snapshots::Comparison,
+) -> Result<()> {
     let tx = db.unchecked_transaction()?;
-    if pin_blocker(run) == Some("external") {
+    if complete(run)
+        && let Some(before) = comparison.previous(&tx, run)?
+    {
+        crate::fingerprint::compare(run, before);
+    } else if pin_blocker(run) == Some("external") {
         run.warning
             .push_str(" Comparison unavailable for external project settings.");
     } else if complete(run) {
@@ -129,11 +141,14 @@ pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
         params![run.project, serde_json::to_string(&run)?],
     )?;
     run.id = tx.last_insert_rowid();
+    if complete(run) {
+        comparison.save(&tx, run)?;
+    }
     tx.execute(
-        "DELETE FROM runs WHERE pinned=0 AND id<>?1 AND created<unixepoch()-?2*86400",
+        "DELETE FROM runs WHERE pinned=0 AND id NOT IN (SELECT run FROM snapshots WHERE expires>unixepoch()) AND id<>?1 AND created<unixepoch()-?2*86400",
         params![run.id, s.history_days],
     )?;
-    tx.execute("DELETE FROM runs WHERE id<>?1 AND id IN (SELECT id FROM (SELECT id,sum(length(CAST(body AS BLOB))) OVER (ORDER BY id DESC) AS bytes FROM runs WHERE pinned=0) WHERE bytes>?2*1048576)",params![run.id,s.history_mb])?;
+    tx.execute("DELETE FROM runs WHERE id<>?1 AND id IN (SELECT id FROM (SELECT id,sum(length(CAST(body AS BLOB))) OVER (ORDER BY id DESC) AS bytes FROM runs WHERE pinned=0 AND id NOT IN (SELECT run FROM snapshots WHERE expires>unixepoch())) WHERE bytes>?2*1048576)",params![run.id,s.history_mb])?;
     crate::exclusions::apply(&tx, run, true)?;
     tx.commit()?;
     Ok(())

@@ -637,3 +637,64 @@ fn repeated_findings_follow_functions_and_report_ambiguity() {
     assert_eq!(filtered.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&filtered.stderr).contains("ambiguous"));
 }
+
+#[test]
+fn named_baselines_are_session_local_and_reject_mismatched_scope() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let call = |args: &[&str], expected| {
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", tmp.path().join("state"))
+            .current_dir(&project)
+            .args(["check", "--level", "light", "--format", "json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(expected), "{out:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    fs::write(project.join("a.py"), "print(missing)\n").unwrap();
+    let a = call(&["--session", "a", "--save-as", "before"], 1);
+    fs::write(project.join("a.py"), "print(42)\n").unwrap();
+    let b = call(&["--session", "b", "--save-as", "before"], 0);
+    let result = call(&["--session", "a", "--compare", "before"], 0);
+    assert_eq!(result["compared_to"], a["id"]);
+    assert_eq!(result["resolved"], 1);
+    assert_eq!(call(&["--compare", "2"], 0)["compared_to"], b["id"]);
+    call(&["--compare", "before"], 2);
+    call(
+        &["--session", "a", "--compare", "before", "--path", "a.py"],
+        2,
+    );
+}
+#[test]
+fn bounded_json_pages_preserve_utf8_and_continue_without_new_checks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("a.py"), "print(переменная)\n".repeat(24)).unwrap();
+    let call = |args: &[&str], limit: &str, expected| {
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", tmp.path().join("state"))
+            .current_dir(&project)
+            .args(args)
+            .args(["--format", "json", "--max-bytes", limit])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(expected), "{out:?}");
+        assert!(out.stdout.len() + out.stderr.len() <= limit.parse().unwrap());
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let first = call(&["check", "--level", "light"], "1600", 1);
+    let offset = first["next_offset"].as_u64().unwrap();
+    assert!(offset > 0 && offset < 24);
+    let next = call(
+        &["results", "1", "--offset", &offset.to_string()],
+        "1600",
+        1,
+    );
+    assert_eq!(next["findings"][0]["line"], offset + 1);
+    assert_eq!(call(&["results", "1"], "12", 2)["status"], 2);
+    assert_eq!(call(&["results", "9999"], "12", 2)["status"], 2);
+}

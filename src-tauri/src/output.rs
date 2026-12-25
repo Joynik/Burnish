@@ -43,6 +43,8 @@ pub struct Options {
     summary: bool,
     #[arg(long)]
     pub tool: Option<String>,
+    #[arg(long)]
+    pub max_bytes: Option<usize>,
 }
 #[derive(Clone, ValueEnum, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -95,7 +97,7 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
                 && o.severity.as_ref().is_none_or(|s| s == f.severity.as_str())
         })
         .collect();
-    if let Some(sort) = o.sort.as_deref() {
+    if let Some(sort) = o.sort.as_deref().or(o.max_bytes.map(|_| "severity")) {
         rows.sort_by_key(|r| match sort {
             "file" => r.file.as_str(),
             "rule" => &r.code,
@@ -114,7 +116,7 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
         .skip(o.offset)
         .take(if o.summary { 0 } else { o.limit })
         .collect();
-    let remaining = total.saturating_sub(o.offset.saturating_add(page.len()));
+
     let failed =
         reports.iter().any(|r| !r.status.complete()) || run.plan.len() != run.reports.len();
     let findings = (!resolved && total > 0)
@@ -133,71 +135,127 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
     let run_status = overall as u8;
     let code = overall.exit(selected);
 
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    match o.format {
-        Format::Compact => {
-            writeln!(
-                stdout,
-                "#{} total={} returned={} remaining={} resolved={}",
-                run.id,
-                total,
-                page.len(),
-                remaining,
-                run.resolved.len()
-            )?;
-            if run_status == 2 && !failed {
-                writeln!(stderr, "Incomplete run outside the selected tools")?;
-            }
-            if !run.warning.is_empty() {
-                writeln!(stderr, "{}", run.warning)?;
-            }
-            for r in &reports {
-                writeln!(stdout, "{} {}", r.tool, r.status)?;
-                if !r.status.complete() {
-                    writeln!(stderr, "{}", r.stderr)?;
+    let encode = |length: usize| -> anyhow::Result<Rendered> {
+        let page = &page[..length];
+        let remaining = total.saturating_sub(o.offset.saturating_add(length));
+        let next = (remaining > 0 && length > 0).then(|| o.offset.saturating_add(length));
+        let mut stdout = String::new();
+        let mut stderr = String::new();
+        match o.format {
+            Format::Compact => {
+                writeln!(
+                    stdout,
+                    "#{} total={} returned={} remaining={} resolved={}",
+                    run.id,
+                    total,
+                    page.len(),
+                    remaining,
+                    run.resolved.len()
+                )?;
+                if let Some(next) = next {
+                    writeln!(stdout, "next_offset={next}")?;
+                }
+                if run_status == 2 && !failed {
+                    writeln!(stderr, "Incomplete run outside the selected tools")?;
+                }
+                if !run.warning.is_empty() {
+                    writeln!(stderr, "{}", run.warning)?;
+                }
+                for r in &reports {
+                    writeln!(stdout, "{} {}", r.tool, r.status)?;
+                    if !r.status.complete() {
+                        writeln!(stderr, "{}", r.stderr)?;
+                    }
+                }
+                for finding in page {
+                    if finding.change == crate::outcome::Change::Ambiguous {
+                        write!(stdout, "[ambiguous] ")?;
+                    }
+                    writeln!(stdout, "{}", finding.compact())?;
                 }
             }
-            for finding in page {
-                if finding.change == crate::outcome::Change::Ambiguous {
-                    write!(stdout, "[ambiguous] ")?;
-                }
-                writeln!(stdout, "{}", finding.compact())?;
-            }
-        }
-        Format::Json => {
-            let steps: Vec<_> = reports
-                .iter()
-                .map(|r| {
-                    let step = run.plan.iter().find(|s| s.tool == r.tool);
-                    serde_json::json!({
-                        "tool":r.tool, "version":step.map(|s|&s.version),
-                        "coverage":step.and_then(|s|s.coverage.as_ref()),
-                        "status":r.status,
-                        "error":if r.status.complete(){""}else{&r.stderr}
+            Format::Json => {
+                let steps: Vec<_> = reports
+                    .iter()
+                    .map(|r| {
+                        let step = run.plan.iter().find(|s| s.tool == r.tool);
+                        serde_json::json!({
+                            "tool":r.tool, "version":step.map(|s|&s.version),
+                            "coverage":step.and_then(|s|s.coverage.as_ref()),
+                            "status":r.status,
+                            "error":if r.status.complete(){""}else{&r.stderr}
+                        })
                     })
-                })
-                .collect();
-            let data = serde_json::json!({
-                "schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
-                "id":run.id,"project":run.project,"status":status,"run_status":run_status,
-                "exit_code":code,"compared_to":run.compared_to,"warning":run.warning,
-                "resolved":run.resolved.len(),"total":total,"remaining":remaining,
-                "returned":page.len(),"findings":page,"steps":steps
-            });
-            writeln!(stdout, "{data}")?;
-        }
-        Format::Original => {
-            for report in reports {
-                stdout.push_str(&report.original);
-                stderr.push_str(&report.stderr);
+                    .collect();
+                let data = serde_json::json!({
+                    "schema_version":1,"burnish_version":env!("CARGO_PKG_VERSION"),
+                    "id":run.id,"project":run.project,"status":status,"run_status":run_status,
+                    "exit_code":code,"compared_to":run.compared_to,"warning":run.warning,
+                    "resolved":run.resolved.len(),"total":total,"remaining":remaining,
+                    "next_offset":next,"returned":page.len(),"findings":page,"steps":steps
+                });
+                writeln!(stdout, "{data}")?;
             }
+            Format::Original => {
+                for report in &reports {
+                    stdout.push_str(&report.original);
+                    stderr.push_str(&report.stderr);
+                }
+            }
+        }
+        Ok(Rendered {
+            stdout,
+            stderr,
+            code,
+            remaining,
+        })
+    };
+    let Some(budget) = o.max_bytes else {
+        return encode(page.len());
+    };
+    let fits = |r: &Rendered| r.stdout.len().saturating_add(r.stderr.len()) <= budget;
+    let mut low = 0;
+    let mut high = page.len();
+    let mut best = encode(0)?;
+    if !fits(&best) {
+        return Ok(budget_error(&o.format, budget, run.id));
+    }
+    while low < high {
+        let mid = low + (high - low).div_ceil(2);
+        let rendered = encode(mid)?;
+        if fits(&rendered) {
+            low = mid;
+            best = rendered;
+        } else {
+            high = mid - 1;
         }
     }
-    Ok(Rendered {
-        stdout,
-        stderr,
-        code,
-        remaining,
-    })
+    if low == 0 && !page.is_empty() {
+        return Ok(budget_error(&o.format, budget, run.id));
+    }
+    Ok(best)
+}
+
+fn budget_error(format: &Format, budget: usize, id: i64) -> Rendered {
+    let mut body=match format {
+        Format::Json=>serde_json::json!({"schema_version":1,"id":id,"status":2,"error":"increase --max-bytes"}).to_string(),
+        _=>format!("#{id} increase --max-bytes")
+    };
+    if body.len() > budget {
+        body = if matches!(format, Format::Json) && budget >= 12 {
+            r#"{"status":2}"#.into()
+        } else if matches!(format, Format::Json) && budget >= 2 {
+            "{}".into()
+        } else if matches!(format, Format::Json) && budget == 1 {
+            "2".into()
+        } else {
+            String::new()
+        };
+    }
+    Rendered {
+        stdout: body,
+        stderr: String::new(),
+        code: 2,
+        remaining: 0,
+    }
 }

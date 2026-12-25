@@ -17,6 +17,7 @@ pub struct Request {
     pub path: Vec<PathBuf>,
     pub timeout: Option<u64>,
     pub no_doctor: bool,
+    pub comparison: crate::snapshots::Comparison,
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Step {

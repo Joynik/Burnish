@@ -22,3 +22,7 @@ baselines. Never change or delete them automatically.
 Use `burnish capabilities --project .` to inspect tools, scopes and profiles. Use
 `burnish rule ruff F401 --format json` for an offline explanation. Check schema version 1 before
 interpreting result JSON. Treat unknown coverage as unverified and report catalog mismatches.
+
+For before/after checks use a task-specific `--session` with `--save-as before` and then
+`--compare before`. Keep the plan unchanged. Bound results with `--max-bytes 8000`, then request
+the same options with `results ID --offset NEXT` using the reported next offset.

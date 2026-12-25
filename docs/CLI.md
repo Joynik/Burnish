@@ -116,3 +116,20 @@ Use `exclude --expires-days 7` to limit an agent exclusion to one week. Omit the
 open-ended. Inspect `exclusions` for state, match count and last use. Disabled and expired rules no
 longer hide diagnostics. Missing paths and three consecutive misses on comparable full checks flag
 an exclusion for review. Burnish keeps the record until you explicitly remove it.
+
+## Compare work within an agent session
+
+```sh
+burnish check . --session feature-a --save-as before --level strict
+burnish check . --session feature-a --compare before --level strict --format json
+burnish check . --level strict --compare 142
+burnish results 143 --format json --max-bytes 8000 --offset 0
+```
+
+Names last seven days and protect runs from automatic pruning. Clearing history removes them.
+Saving the same name again replaces it only within that project and session. Omit `--session` for
+the shared default namespace. Numeric comparisons select a run ID. Incompatible plans return 2.
+
+A byte limit prioritizes severity unless an explicit sort is supplied. Repeat the same filter,
+sort and byte limit with `--offset` set to `next_offset`. Increase the budget if one complete finding
+cannot fit. Original streams are never truncated. A tiny budget can only return an error indicator.

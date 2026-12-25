@@ -25,6 +25,7 @@ pub mod plan;
 mod ruff;
 pub mod sandbox;
 pub mod settings;
+pub mod snapshots;
 pub mod store;
 pub mod sync;
 
