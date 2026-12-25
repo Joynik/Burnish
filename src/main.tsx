@@ -9,16 +9,11 @@ import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
 import { Explanation, ProjectSettings } from "./controls";
 import { useEvent } from "./event";
-import { ConfirmAction, Pick, Row } from "./fields";
+import { ConfirmAction, Help, Pick, Row } from "./fields";
 import { api, levels, pick, type Run, type Save, type Settings, translator } from "./model";
 import { Preferences, Tools } from "./pages";
+import { accent, colors } from "./palette";
 import { Results } from "./results";
-const colors = [
-    ["#285cc9", "#90b6ff"],
-    ["#bd3442", "#ff939d"],
-    ["#087354", "#62d9ad"],
-    ["#b4490d", "#ffad71"],
-];
 function App({ initial }: { initial: Settings }) {
     const [s, update] = useState(initial),
         [page, go] = useState(0),
@@ -37,7 +32,7 @@ function App({ initial }: { initial: Settings }) {
     useEffect(() => {
         document.documentElement.className = s.dark ? "dark" : "";
         document.documentElement.lang = s.language;
-        document.documentElement.style.setProperty("--primary", colors[s.color][Number(s.dark)]);
+        document.documentElement.style.setProperty("--primary", accent(s.color, s.dark));
     }, [s]);
     const dialog = useRef<HTMLDialogElement>(null);
     useEffect(() => {
@@ -226,79 +221,116 @@ function App({ initial }: { initial: Settings }) {
                 {page === 0 ? (
                     project ? (
                         <>
-                            <div className="flexline">
-                                <div>
-                                    <small>{project}</small>
-                                    <h1>{project.split("/").pop()}</h1>
+                            <section className="launch">
+                                <div className="flexline">
+                                    <div className="project-name">
+                                        <h1>{project.split("/").pop()}</h1>
+                                        <small title={project}>{project}</small>
+                                    </div>
+                                    <div className="line">
+                                        <Pick
+                                            label={all}
+                                            items={scopeOptions}
+                                            value={lang || all}
+                                            set={changeScope}
+                                        />
+                                        <Pick
+                                            label={t("Level", "Уровень")}
+                                            items={levels}
+                                            value={level}
+                                            set={setLevel}
+                                        />
+                                        <Button
+                                            variant="outline"
+                                            title={t(
+                                                "Effective configuration",
+                                                "Итоговые настройки",
+                                            )}
+                                            onClick={showPlan}
+                                        >
+                                            <Info />
+                                        </Button>
+                                        <Button disabled={busy} onClick={startCheck}>
+                                            <Play />
+                                            {busy
+                                                ? t("Checking…", "Проверка…")
+                                                : t("Run checks", "Запустить")}
+                                        </Button>
+                                    </div>
                                 </div>
-                                <div className="line">
-                                    <Pick
-                                        label={all}
-                                        items={scopeOptions}
-                                        value={lang || all}
-                                        set={changeScope}
-                                    />
-                                    <Pick
-                                        label={t("Level", "Уровень")}
-                                        items={levels}
-                                        value={level}
-                                        set={setLevel}
-                                    />
-                                    <Button
-                                        variant="outline"
-                                        title={t("Effective configuration", "Итоговые настройки")}
-                                        onClick={showPlan}
-                                    >
-                                        <Info />
-                                    </Button>
-                                    <Button disabled={busy} onClick={startCheck}>
-                                        <Play />
-                                        {busy
-                                            ? t("Checking…", "Проверка…")
-                                            : t("Run checks", "Запустить")}
-                                    </Button>
+                                <div className="options">
+                                    <div className="doctor">
+                                        <Switch
+                                            id="doctor"
+                                            checked={doctor}
+                                            onCheckedChange={toggle}
+                                        />
+                                        <label htmlFor="doctor">
+                                            {t(
+                                                "Doctor before checks",
+                                                "Диагностика перед запуском",
+                                            )}
+                                        </label>
+                                        <Help
+                                            text={t(
+                                                "Check tools, paths and settings first. This resets when you reopen Burnish.",
+                                                "Проверить инструменты, пути и настройки. При следующем открытии Burnish эта опция снова включится.",
+                                            )}
+                                        />
+                                    </div>
+                                    <details>
+                                        <summary>
+                                            {t(
+                                                "Target paths and explicit profile",
+                                                "Пути и выбор профиля",
+                                            )}
+                                        </summary>
+                                        <div className="line">
+                                            <Input
+                                                placeholder={t(
+                                                    "Paths separated by commas",
+                                                    "Пути через запятую",
+                                                )}
+                                                value={target}
+                                                onChange={editTarget}
+                                            />
+                                            <Pick
+                                                label={t("Explicit profile", "Явный профиль")}
+                                                items={profileList}
+                                                value={profile || "—"}
+                                                set={chooseProfile}
+                                            />
+                                        </div>
+                                    </details>
                                 </div>
-                            </div>
-                            <div className="line">
-                                <Switch id="doctor" checked={doctor} onCheckedChange={toggle} />
-                                <label htmlFor="doctor">
-                                    {t("Doctor before checks", "Диагностика перед запуском")}
-                                </label>
-                            </div>
-                            <details>
-                                <summary>
-                                    {t("Target paths and explicit profile", "Пути и выбор профиля")}
-                                </summary>
-                                <div className="line">
-                                    <Input
-                                        placeholder={t(
-                                            "Paths separated by commas",
-                                            "Пути через запятую",
-                                        )}
-                                        value={target}
-                                        onChange={editTarget}
-                                    />
-                                    <Pick
-                                        label={t("Explicit profile", "Явный профиль")}
-                                        items={profileList}
-                                        value={profile || "—"}
-                                        set={chooseProfile}
-                                    />
-                                </div>
-                            </details>
+                            </section>
                             {busy && <div className="progress" />}
+                            {!run && !busy && (
+                                <section className="ready">
+                                    <ScanLine />
+                                    <h3>{t("Ready to check", "Всё готово к проверке")}</h3>
+                                    <small>
+                                        {t(
+                                            "Run checks to see diagnostics for this project.",
+                                            "Запустите проверку, чтобы увидеть результаты для этого проекта.",
+                                        )}
+                                    </small>
+                                </section>
+                            )}
                             {run && <Results key={run.id} run={run} t={t} />}
                         </>
                     ) : (
-                        <Row
-                            title={t("Choose a project", "Выберите проект")}
-                            hint={t(
-                                "Select a trusted local folder to run offline checks.",
-                                "Выберите доверенную папку для локальной проверки.",
-                            )}
-                        >
+                        <section className="welcome">
+                            <Folder />
+                            <h1>{t("Choose a project", "Выберите проект")}</h1>
+                            <p>
+                                {t(
+                                    "Select a trusted local folder to run offline checks.",
+                                    "Выберите доверенную папку для локальной проверки.",
+                                )}
+                            </p>
                             {addButton}
-                        </Row>
+                        </section>
                     )
                 ) : page === 1 ? (
                     <>
@@ -308,23 +340,26 @@ function App({ initial }: { initial: Settings }) {
                         </div>
                         {projects.map((p) => {
                             return (
-                                <section key={p}>
-                                    <Row title={p} hint={s.projects[p].languages.join(", ")}>
+                                <section className="project-card" key={p}>
+                                    <Row
+                                        title={p.split("/").pop()}
+                                        hint={p + " · " + s.projects[p].languages.join(", ")}
+                                    >
                                         <Button variant="outline" onClick={openProject(p)}>
                                             {t("Open", "Открыть")}
                                         </Button>
+                                        {!busy && (
+                                            <ConfirmAction
+                                                t={t}
+                                                action={removeProject(p)}
+                                                label={t("Remove from list", "Убрать из списка")}
+                                                message={t(
+                                                    "Remove project settings? Files and history will stay.",
+                                                    "Удалить настройки проекта? Файлы и история сохранятся.",
+                                                )}
+                                            />
+                                        )}
                                     </Row>
-                                    {!busy && (
-                                        <ConfirmAction
-                                            t={t}
-                                            action={removeProject(p)}
-                                            label={t("Remove from list", "Убрать из списка")}
-                                            message={t(
-                                                "Remove project settings? Files and history will stay.",
-                                                "Удалить настройки проекта? Файлы и история сохранятся.",
-                                            )}
-                                        />
-                                    )}
                                     <ProjectSettings {...{ s, t, save }} path={p} />
                                 </section>
                             );

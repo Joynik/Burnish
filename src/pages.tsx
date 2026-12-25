@@ -1,3 +1,18 @@
+import {
+    Check,
+    Folder,
+    GitBranch,
+    HardDrive,
+    History,
+    Layers,
+    ListOrdered,
+    type LucideIcon,
+    Palette,
+    SlidersHorizontal,
+    SquarePen,
+    Terminal,
+    Wrench,
+} from "lucide-react";
 import * as React from "react";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -9,13 +24,23 @@ import { Switch } from "./components/ui/switch";
 import { Factory, Retention, StepEditor } from "./controls";
 import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
-import { ConfirmAction, Pick, Row, Seg } from "./fields";
+import { ConfirmAction, Help, Pick, Row, Seg } from "./fields";
 import { label } from "./labels";
 import { api, pick, type Run, type Save, type Settings, type Translate } from "./model";
 import { Repository } from "./repository";
 import { Variables } from "./variables";
 type Props = { s: Settings; save: Save; t: Translate };
-function Panel({ items, children }: { items: string[]; children: (n: number) => ReactNode }) {
+const toolIcons = [Wrench, SlidersHorizontal, Layers, ListOrdered, SquarePen];
+const preferencesIcons = [Palette, History, HardDrive, Folder, Terminal, GitBranch];
+function Panel({
+    icons,
+    items,
+    children,
+}: {
+    icons: LucideIcon[];
+    items: string[];
+    children: (n: number) => ReactNode;
+}) {
     const [page, set] = useState(0);
     function openSection(j: number) {
         return () => {
@@ -26,6 +51,7 @@ function Panel({ items, children }: { items: string[]; children: (n: number) => 
         <div className="panel">
             <aside>
                 {items.map((item, j) => {
+                    const Icon = icons[j];
                     return (
                         <Button
                             key={item}
@@ -33,6 +59,7 @@ function Panel({ items, children }: { items: string[]; children: (n: number) => 
                             aria-pressed={page === j}
                             onClick={openSection(j)}
                         >
+                            <Icon />
                             {item}
                         </Button>
                     );
@@ -87,21 +114,29 @@ export function Tools({ s, t, save }: Props) {
         };
     }
     return (
-        <Panel items={toolPages}>
+        <Panel icons={toolIcons} items={toolPages}>
             {(j) => {
                 return j === 0 ? (
-                    ["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise"].map(
-                        (k) => (
-                            <Row key={k} title={k}>
-                                <Input
-                                    aria-label={k}
-                                    placeholder={t("Auto", "Автоматически")}
-                                    defaultValue={s.paths[k] ?? ""}
-                                    onBlur={changePath(k)}
-                                />
-                            </Row>
-                        ),
-                    )
+                    <>
+                        <p className="description">
+                            {t(
+                                "Leave a path empty to detect the executable automatically. Use an absolute path to select a specific version.",
+                                "Оставьте поле пустым для автоматического поиска. Чтобы выбрать конкретную версию, укажите полный путь к файлу.",
+                            )}
+                        </p>
+                        {["ruff", "ty", "cargo", "clippy", "bunlint", "bunfmt", "uv", "mise"].map(
+                            (k) => (
+                                <Row key={k} title={k}>
+                                    <Input
+                                        aria-label={k}
+                                        placeholder={t("Auto", "Автоматически")}
+                                        defaultValue={s.paths[k] ?? ""}
+                                        onBlur={changePath(k)}
+                                    />
+                                </Row>
+                            ),
+                        )}
+                    </>
                 ) : j === 1 ? (
                     <>
                         <Pick
@@ -111,7 +146,19 @@ export function Tools({ s, t, save }: Props) {
                             set={select}
                         />
                         <StepEditor key={name} {...{ s, t, save, name, select }} />
-                        <Row title={t("Use project settings", "Использовать настройки проекта")}>
+                        <Row
+                            title={
+                                <>
+                                    {t("Use project settings", "Использовать настройки проекта")}{" "}
+                                    <Help
+                                        text={t(
+                                            "Use the tool’s project configuration instead of the rules in this preset.",
+                                            "Использовать конфигурацию инструмента из проекта вместо правил этого пресета.",
+                                        )}
+                                    />
+                                </>
+                            }
+                        >
                             <Switch
                                 aria-label={t(
                                     "Use project settings",
@@ -122,13 +169,28 @@ export function Tools({ s, t, save }: Props) {
                                 onCheckedChange={toggleProject}
                             />
                         </Row>
-                        <Row title={t("Preview rules", "Экспериментальные правила")}>
-                            <Switch
-                                aria-label={t("Preview rules", "Экспериментальные правила")}
-                                checked={p.preview}
-                                onCheckedChange={enablePreview}
-                            />
-                        </Row>
+                        {tool === "ruff" && (
+                            <Row
+                                title={
+                                    <>
+                                        {t("Preview rules", "Экспериментальные правила")}{" "}
+                                        <Help
+                                            text={t(
+                                                "Allow selected experimental Ruff rules. Their behavior can change between versions.",
+                                                "Разрешить выбранные экспериментальные правила Ruff. Их поведение может измениться в другой версии.",
+                                            )}
+                                        />
+                                    </>
+                                }
+                            >
+                                <Switch
+                                    aria-label={t("Preview rules", "Экспериментальные правила")}
+                                    checked={p.preview}
+                                    onCheckedChange={enablePreview}
+                                    disabled={p.project_mode}
+                                />
+                            </Row>
+                        )}
                         {(["rules", "ignore"] as const).map((k, i) => {
                             return (
                                 <Row
@@ -136,6 +198,9 @@ export function Tools({ s, t, save }: Props) {
                                     title={i ? t("Ignore", "Исключить") : t("Rules", "Правила")}
                                 >
                                     <Input
+                                        aria-label={
+                                            i ? t("Ignore", "Исключить") : t("Rules", "Правила")
+                                        }
                                         key={name + k + p[k].join(",")}
                                         defaultValue={p[k].join(", ")}
                                         onBlur={changeRules(k)}
@@ -197,9 +262,23 @@ function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; 
                 .catch((e) => fail(String(e)));
         };
     }
+    const total = history ? 0 : rows.reduce((sum, row) => sum + row[2], 0);
+    const size = (bytes: number) =>
+        (bytes / 1048576).toLocaleString(document.documentElement.lang, {
+            maximumFractionDigits: 2,
+        }) + t(" MB", " МБ");
     return (
         <>
-            {error || (!rows.length && t("No records", "Нет записей"))}
+            {error && <pre role="alert">{error}</pre>}
+            {!error && !rows.length && (
+                <small className="empty">{t("No records", "Нет записей")}</small>
+            )}
+            {!history && rows.length > 0 && (
+                <div className="capacity">
+                    <small>{t("Total disk usage", "Занято на диске")}</small>
+                    <b>{size(total)}</b>
+                </div>
+            )}
             {rows.map(([id, path, n, pin]) => {
                 return (
                     <Row
@@ -229,7 +308,15 @@ function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; 
                                 />
                             </span>
                         ) : (
-                            (n / 1048576).toFixed(2) + " MB"
+                            <div className="usage">
+                                <meter
+                                    aria-label={label(String(id), t)}
+                                    min={0}
+                                    max={total || 1}
+                                    value={n}
+                                />
+                                <b>{size(n)}</b>
+                            </div>
                         )}
                     </Row>
                 );
@@ -244,6 +331,13 @@ export function Preferences({
     open,
     colors,
 }: Props & { open: (r: Run) => void; colors: string[][] }) {
+    const accents = [
+        t("Blue", "Синий"),
+        t("Red", "Красный"),
+        t("Green", "Зелёный"),
+        t("Orange", "Оранжевый"),
+    ];
+    const [revision, refresh] = React.useReducer((n: number) => n + 1, 0);
     const themeNames = React.useMemo(() => [t("Light", "Светлая"), t("Dark", "Тёмная")], [t]);
     const localeNames = React.useMemo(() => ["English", "Русский"], []);
     const settingsPages = React.useMemo(
@@ -275,7 +369,7 @@ export function Preferences({
         };
     }
     return (
-        <Panel items={settingsPages}>
+        <Panel icons={preferencesIcons} items={settingsPages}>
             {(j) => {
                 return j === 0 ? (
                     <>
@@ -299,11 +393,13 @@ export function Preferences({
                                         <button
                                             key={pair[0]}
                                             className="dot"
-                                            aria-label={t("Color", "Цвет") + " " + (color + 1)}
+                                            aria-label={accents[color]}
+                                            title={accents[color]}
+                                            aria-pressed={s.color === color}
                                             style={swatch}
                                             onClick={changeAccent(color)}
                                         >
-                                            {s.color === color ? "✓" : ""}
+                                            {s.color === color ? <Check /> : null}
                                         </button>
                                     );
                                 })}
@@ -343,8 +439,8 @@ export function Preferences({
                     </>
                 ) : (
                     <>
-                        <Data key={j} history={j === 1} open={open} t={t} />
-                        {j === 2 && <Retention {...{ s, t, save }} />}
+                        <Data key={j + "-" + revision} history={j === 1} open={open} t={t} />
+                        {j === 2 && <Retention refresh={refresh} {...{ s, t, save }} />}
                     </>
                 );
             }}

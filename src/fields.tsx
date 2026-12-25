@@ -1,3 +1,5 @@
+import { CircleHelp } from "lucide-react";
+import { AlertDialog, Tooltip } from "radix-ui";
 import * as React from "react";
 import type { ReactNode } from "react";
 
@@ -24,7 +26,7 @@ export function Pick({
 }) {
     return (
         <Select value={value} onValueChange={set}>
-            <SelectTrigger aria-label={label}>
+            <SelectTrigger aria-label={label} title={label}>
                 <SelectValue placeholder={label} />
             </SelectTrigger>
             <SelectContent position="popper" sideOffset={5}>
@@ -97,24 +99,43 @@ export function ConfirmAction({
     t: import("./model").Translate;
     action: () => void;
 }) {
-    const [active, set] = React.useState(false);
-    const open = React.useCallback(() => set(true), []);
-    const cancel = React.useCallback(() => set(false), []);
-    const confirm = React.useCallback(() => {
-        set(false);
-        action();
-    }, [action]);
-    return active ? (
-        <span className="line">
-            <small>{message}</small>
-            <Button variant="outline" onClick={cancel}>
-                {t("Cancel", "Отмена")}
-            </Button>
-            <Button onClick={confirm}>{t("Confirm", "Подтвердить")}</Button>
-        </span>
-    ) : (
-        <Button variant="outline" onClick={open}>
-            {label}
-        </Button>
+    return (
+        <AlertDialog.Root>
+            <AlertDialog.Trigger asChild>
+                <Button variant="outline">{label}</Button>
+            </AlertDialog.Trigger>
+            <AlertDialog.Portal>
+                <AlertDialog.Overlay className="shade" />
+                <AlertDialog.Content className="confirm">
+                    <AlertDialog.Title>{label}</AlertDialog.Title>
+                    <AlertDialog.Description>{message}</AlertDialog.Description>
+                    <div className="line">
+                        <AlertDialog.Cancel asChild>
+                            <Button variant="outline">{t("Cancel", "Отмена")}</Button>
+                        </AlertDialog.Cancel>
+                        <AlertDialog.Action asChild>
+                            <Button onClick={action}>{t("Confirm", "Подтвердить")}</Button>
+                        </AlertDialog.Action>
+                    </div>
+                </AlertDialog.Content>
+            </AlertDialog.Portal>
+        </AlertDialog.Root>
+    );
+}
+
+export function Help({ text }: { text: string }) {
+    return (
+        <Tooltip.Provider delayDuration={250}>
+            <Tooltip.Root>
+                <Tooltip.Trigger className="help" aria-label={text}>
+                    <CircleHelp />
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                    <Tooltip.Content className="tip" collisionPadding={12} sideOffset={7}>
+                        {text}
+                    </Tooltip.Content>
+                </Tooltip.Portal>
+            </Tooltip.Root>
+        </Tooltip.Provider>
     );
 }

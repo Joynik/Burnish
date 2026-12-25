@@ -19,7 +19,7 @@ import {
 } from "./model";
 import { Variables } from "./variables";
 type Props = { s: Settings; save: Save; t: Translate };
-export function Retention({ s, t, save }: Props) {
+export function Retention({ s, t, save, refresh }: Props & { refresh: () => void }) {
     const [message, show] = useState("");
     function change(k: "history_days" | "history_mb" | "cache_mb") {
         return (e: React.FocusEvent<HTMLInputElement>) => {
@@ -31,7 +31,14 @@ export function Retention({ s, t, save }: Props) {
     const clean = useEvent(async () => {
         try {
             const n = await api<number>("clear_cache");
-            show(t("Removed ", "Удалено ") + (n / 1048576).toFixed(2) + " MB");
+            refresh();
+            show(
+                t("Removed ", "Удалено ") +
+                    (n / 1048576).toLocaleString(document.documentElement.lang, {
+                        maximumFractionDigits: 2,
+                    }) +
+                    t(" MB", " МБ"),
+            );
         } catch (e) {
             show(String(e));
         }
@@ -50,6 +57,13 @@ export function Retention({ s, t, save }: Props) {
                     key={k}
                 >
                     <Input
+                        aria-label={
+                            [
+                                t("History retention in days", "Срок хранения истории в днях"),
+                                t("History limit in MB", "Размер истории в МБ"),
+                                t("Cache limit in MB", "Размер кеша в МБ"),
+                            ][i]
+                        }
                         required
                         type="number"
                         min="1"

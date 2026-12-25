@@ -259,17 +259,37 @@ export function Editor({ s, save, t }: Props) {
                 />
             )}
             <div className="line">
-                <Input placeholder="ID" value={name} onChange={identify} />
-                <Input
-                    placeholder={t("Executable", "Исполняемый файл")}
-                    value={exe}
-                    onChange={command}
-                />
-                <Pick label={t("Language", "Язык")} value={language} items={languages} set={lang} />
+                <div className="field">
+                    <label htmlFor="tool-id">{t("Tool ID", "Код инструмента")}</label>
+                    <Input id="tool-id" placeholder="my-check" value={name} onChange={identify} />
+                </div>
+                <div className="field">
+                    <label htmlFor="tool-bin">{t("Executable", "Исполняемый файл")}</label>
+                    <Input
+                        id="tool-bin"
+                        placeholder="/usr/local/bin/my-check"
+                        value={exe}
+                        onChange={command}
+                    />
+                </div>
+                <div className="field">
+                    <small>{t("Language", "Язык")}</small>
+                    <Pick
+                        label={t("Language", "Язык")}
+                        value={language}
+                        items={languages}
+                        set={lang}
+                    />
+                </div>
             </div>
             {args.map((a, i) => (
                 <div className="line" key={keysForArgs[i]}>
-                    <Input value={a} onChange={edit(i)} />
+                    <code>{i + 1}</code>
+                    <Input
+                        aria-label={t("Argument", "Аргумент") + " " + (i + 1)}
+                        value={a}
+                        onChange={edit(i)}
+                    />
                     <Button
                         variant="outline"
                         aria-label={t("Move up", "Переместить выше") + " " + (i + 1)}
@@ -291,7 +311,9 @@ export function Editor({ s, save, t }: Props) {
                 <Plus />
                 {t("Argument", "Аргумент")}
             </Button>
-            <pre>{[exe, ...args].map((a) => JSON.stringify(a)).join(" ")}</pre>
+            <pre className="command-preview">
+                {[exe, ...args].map((a) => JSON.stringify(a)).join(" ")}
+            </pre>
             <Row
                 title={t("Parser", "Обработчик")}
                 hint={t(
@@ -301,7 +323,12 @@ export function Editor({ s, save, t }: Props) {
             >
                 <Pick label={t("Format", "Формат")} value={format} set={select} items={formats} />
             </Row>
-            <textarea value={sample} onChange={example} />
+            <textarea
+                aria-label={t("Sample output", "Пример вывода")}
+                rows={4}
+                value={sample}
+                onChange={example}
+            />
             <Button variant="outline" onClick={test}>
                 {t("Test parser", "Проверить обработчик")}
             </Button>
@@ -309,7 +336,12 @@ export function Editor({ s, save, t }: Props) {
                 <summary>
                     {t("Advanced · import / export JSON", "Дополнительно · импорт / экспорт JSON")}
                 </summary>
-                <textarea rows={12} value={advanced} onChange={settings} />
+                <textarea
+                    aria-label={t("Tool configuration", "Настройки инструмента")}
+                    rows={12}
+                    value={advanced}
+                    onChange={settings}
+                />
                 <div className="line">
                     <Button variant="outline" onClick={importText}>
                         {t("Import", "Импорт")}

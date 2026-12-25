@@ -1,11 +1,20 @@
-import { ChevronDown, ChevronRight, CircleAlert, TriangleAlert } from "lucide-react";
+import {
+    ArrowDownWideNarrow,
+    ChevronDown,
+    ChevronRight,
+    CircleAlert,
+    Info,
+    Pin,
+    Search,
+    TriangleAlert,
+} from "lucide-react";
 import * as React from "react";
 import { useState } from "react";
 
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
-import { ConfirmAction, Seg } from "./fields";
+import { ConfirmAction, Help, Pick, Seg } from "./fields";
 import { label, warning } from "./labels";
 import { api, filterRows, type Finding, type Run, type Translate } from "./model";
 export function Results({ run: initial, t }: { run: Run; t: Translate }) {
@@ -100,6 +109,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
         move(0);
         open(0);
     });
+    const selectSort = useEvent((v: string) => sortBy(sorts.indexOf(v)));
     const changeMode = useEvent(async (v: number) => {
         display(v);
         move(0);
@@ -230,7 +240,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                         {r.tool} · {label(r.status, t)} {r.stderr}
                     </pre>
                 ))}
-            <div className="flexline">
+            <div className="flexline views">
                 <Seg items={views} value={tab} set={view} />
                 {!tab && <Seg items={layouts} value={split} set={layout} />}
             </div>
@@ -240,17 +250,19 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                 <>
                     <div className="flexline">
                         <Seg items={modes} value={mode} set={changeMode} />
-                        <Button variant="outline" onClick={pin}>
-                            {t("Pin baseline", "Закрепить результат")}
-                        </Button>
-                    </div>
-                    <div className="flexline">
-                        <Seg items={sorts} value={sort} set={sortBy} />
-                        <small>
-                            {run.compared_to
-                                ? "Δ #" + run.compared_to
-                                : t("No comparable run", "Нет базы сравнения")}
-                        </small>
+                        <div className="baseline">
+                            {run.compared_to && <small>Δ #{run.compared_to}</small>}
+                            <Button variant="outline" onClick={pin}>
+                                <Pin />
+                                {t("Pin baseline", "Закрепить результат")}
+                            </Button>
+                            <Help
+                                text={t(
+                                    "Compare future checks with this run to track new and resolved issues.",
+                                    "Сравнивать следующие проверки с этой, чтобы видеть новые и исправленные проблемы.",
+                                )}
+                            />
+                        </div>
                     </div>
                 </>
             )}
@@ -267,11 +279,12 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                     </div>
                 ))}
             {tab !== 1 && (
-                <div className="line">
+                <div className="line filters">
                     {["error", "warning", "info"].map((s, i) => {
                         return (
                             <Button
                                 key={s}
+                                data-severity={s}
                                 variant="ghost"
                                 aria-pressed={severity === s}
                                 onClick={chooseSeverity(s)}
@@ -287,11 +300,26 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                             </Button>
                         );
                     })}
-                    <Input
-                        value={q}
-                        onChange={searchText}
-                        placeholder={t("Search results", "Поиск по результатам")}
-                    />
+                    <div className="search">
+                        <Search />
+                        <Input
+                            aria-label={t("Search results", "Поиск по результатам")}
+                            value={q}
+                            onChange={searchText}
+                            placeholder={t("Search results", "Поиск по результатам")}
+                        />
+                    </div>
+                    {!tab && (
+                        <div className="sort">
+                            <ArrowDownWideNarrow />
+                            <Pick
+                                label={t("Sort by", "Сортировка")}
+                                items={sorts}
+                                value={sorts[sort]}
+                                set={selectSort}
+                            />
+                        </div>
+                    )}
                 </div>
             )}
             {!tab && last > 0 && (
@@ -344,7 +372,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             ) : !rows.length ? (
                 <p>{t("No matching diagnostics", "Нет подходящих сообщений")}</p>
             ) : (
-                <div className={split ? "split" : ""}>
+                <div className={split ? "diagnostics split" : "diagnostics"}>
                     <div>
                         {items.map((r, i) => {
                             return (
@@ -356,8 +384,10 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                                     >
                                         {r.severity === "error" ? (
                                             <CircleAlert className="red" />
-                                        ) : (
+                                        ) : r.severity === "warning" ? (
                                             <TriangleAlert className="gold" />
+                                        ) : (
+                                            <Info />
                                         )}
                                         <div>
                                             <b>{r.message}</b>

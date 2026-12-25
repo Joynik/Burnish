@@ -1,3 +1,4 @@
+import { Info } from "lucide-react";
 import * as React from "react";
 import { useEffect, useState } from "react";
 
@@ -195,14 +196,16 @@ export function Catalog({
                             title={r.code + " · " + r.group + (r.preview ? " · " + filters[3] : "")}
                             hint={t(r.en, r.ru ?? r.en)}
                         >
-                            <details>
+                            <details className="rule-info">
                                 <summary
                                     aria-label={t("Official description", "Официальное описание")}
                                 >
-                                    ⓘ
+                                    <Info />
                                 </summary>
-                                <small>{r.en}</small>
-                                <code>{r.url}</code>
+                                <div>
+                                    <small>{r.en}</small>
+                                    <code>{r.url}</code>
+                                </div>
                             </details>
                             <Switch
                                 aria-label={r.code}
