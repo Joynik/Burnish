@@ -138,8 +138,11 @@ fn russian_resources_match_source_codes() {
             })
             .count();
         assert_eq!(map.as_object().unwrap().len(), n);
-        if name == "ty" {
-            assert_eq!(n, rules.len());
+        assert_eq!(n, rules.len(), "{name}: incomplete translations");
+        for rule in rules {
+            let code = rule["code"].as_str().unwrap();
+            assert_eq!(rule["ru"], map[code], "{name}: {code}");
+            assert_ne!(rule["ru"], rule["en"], "{name}: {code}");
         }
     }
 }

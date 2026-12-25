@@ -14,7 +14,7 @@ Cargo runs offline with a frozen lockfile and an isolated Cargo home. Dependenci
 environment cause a failed check. Cargo and Clippy can still read repository build settings. Only
 run checks on trusted projects.
 
-The built-in Russian summaries cover all 164 ty rules, 228 Ruff rules and 106 Clippy rules. Open the
+The built-in Russian summaries cover all 164 ty rules, 980 Ruff rules and 841 Clippy rules. Open the
 information control for the English description and documentation URL. The catalog keeps
 translations only while the rule ID and source description match. An updated pack can include its
 own `ru` field for any rule.
