@@ -16,6 +16,9 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     let settings = Settings::load(&root)?;
     match op {
+        "local_changes" => Ok(json!(my_project::sync::changed(&serde_json::from_value(
+            data
+        )?)?)),
         "git" => {
             let action = data["action"].as_str().unwrap_or_default();
             let expected = data["expected"].as_str().unwrap_or_default();

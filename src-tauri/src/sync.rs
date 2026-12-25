@@ -67,6 +67,25 @@ fn verify(dir: &Path) -> Result<()> {
     );
     Ok(())
 }
+/// Compare portable settings locally without calling Git or accessing a remote.
+pub fn changed(s: &Settings) -> Result<bool> {
+    let dir = Path::new(&s.repository);
+    ensure!(
+        dir.is_absolute() && dir.join(".git").is_dir(),
+        "choose a dedicated Git repository"
+    );
+    let file = dir.join(FILE);
+    ensure!(!file.is_symlink(), "refusing symbolic link");
+    if !file.try_exists()? {
+        return Ok(true);
+    }
+    ensure!(
+        file.is_file() && file.metadata()?.len() <= 8 * 1024 * 1024,
+        "invalid settings file"
+    );
+    Ok(fs::read_to_string(file)? != export(s)?)
+}
+
 pub fn action(s: &Settings, op: &str, expected: &str) -> Result<String> {
     let dir = Path::new(&s.repository);
     verify(dir)?;
@@ -153,4 +172,20 @@ fn local_review_excludes_private_data() {
     assert!(!dir.path().join(FILE).exists());
     fs::write(dir.path().join("unrelated"), "data").unwrap();
     assert!(verify(dir.path()).is_err())
+}
+
+#[test]
+fn status_compares_portable_fields_without_network() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q"]).unwrap();
+    let mut s = Settings {
+        repository: dir.path().display().to_string(),
+        ..Default::default()
+    };
+    assert!(changed(&s).unwrap());
+    fs::write(dir.path().join(FILE), export(&s).unwrap()).unwrap();
+    s.dark = true;
+    assert!(!changed(&s).unwrap());
+    s.presets.get_mut("ruff-light").unwrap().preview = true;
+    assert!(changed(&s).unwrap());
 }

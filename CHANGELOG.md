@@ -25,3 +25,4 @@
 - Recover abandoned temporary workspaces on the next check without removing active directories.
 - Test reviewed tool drafts in an isolated workspace before saving them.
 - Copy and verify the history database before switching locations. Keep the original for recovery.
+- Show whether portable profiles differ from the local Git copy without polling the remote.

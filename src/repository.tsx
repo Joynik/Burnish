@@ -10,6 +10,28 @@ export function Repository({ s, save, t }: { s: Settings; save: Save; t: Transla
         [next, step] = useState(""),
         [status, report] = useState(""),
         [busy, wait] = useState(false);
+    const [changed, mark] = useState<boolean>();
+    React.useEffect(() => {
+        let mounted = true;
+        if (!busy && s.repository) {
+            api<boolean>("local_changes", s)
+                .then((v) => {
+                    if (mounted) {
+                        mark(v);
+                    }
+                    return v;
+                })
+                .catch((e) => {
+                    if (mounted) {
+                        mark(undefined);
+                        report(String(e));
+                    }
+                });
+        }
+        return () => {
+            mounted = false;
+        };
+    }, [s, busy]);
     const choose = useEvent(async () => {
         const repository = await pick();
         if (repository) {
@@ -67,6 +89,19 @@ export function Repository({ s, save, t }: { s: Settings; save: Save; t: Transla
                         {t("Pull and review", "Получить и проверить")}
                     </Button>
                 </div>
+            )}
+            {s.repository && changed !== undefined && (
+                <small>
+                    {changed
+                        ? t(
+                              "Local settings differ from burnish.toml",
+                              "Локальные настройки отличаются от burnish.toml",
+                          )
+                        : t(
+                              "Local settings match burnish.toml",
+                              "Локальные настройки совпадают с burnish.toml",
+                          )}
+                </small>
             )}
             {status && <pre>{status}</pre>}
             {next && (
