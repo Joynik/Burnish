@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { ReactNode } from "react";
 
+import { Button } from "./components/ui/button";
 import {
     Select,
     SelectContent,
@@ -82,5 +83,38 @@ export function Seg({
                 ))}
             </TabsList>
         </Tabs>
+    );
+}
+
+export function ConfirmAction({
+    label,
+    message,
+    t,
+    action,
+}: {
+    label: string;
+    message: string;
+    t: import("./model").Translate;
+    action: () => void;
+}) {
+    const [active, set] = React.useState(false);
+    const open = React.useCallback(() => set(true), []);
+    const cancel = React.useCallback(() => set(false), []);
+    const confirm = React.useCallback(() => {
+        set(false);
+        action();
+    }, [action]);
+    return active ? (
+        <span className="line">
+            <small>{message}</small>
+            <Button variant="outline" onClick={cancel}>
+                {t("Cancel", "Отмена")}
+            </Button>
+            <Button onClick={confirm}>{t("Confirm", "Подтвердить")}</Button>
+        </span>
+    ) : (
+        <Button variant="outline" onClick={open}>
+            {label}
+        </Button>
     );
 }

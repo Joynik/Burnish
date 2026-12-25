@@ -45,3 +45,20 @@ test("bundled templates avoid fix and write switches", () => {
     expect(templates.bunfmt[2]).toContain("--check");
     expect(templates.bunlint[2]).toContain("--no-script");
 });
+
+test("every literal UI translation has English and Russian text", async () => {
+    const files = new Bun.Glob("*.tsx");
+    let count = 0;
+    for await (const file of files.scan({ cwd: import.meta.dir, absolute: true })) {
+        const source = await Bun.file(file).text();
+        const calls = source.match(/\bt\(\s*"/g) ?? [];
+        const translations = [...source.matchAll(/\bt\(\s*"([^"]+)"\s*,\s*"([^"]+)"/g)];
+        expect(translations.length).toBe(calls.length);
+        for (const [, en, ru] of translations) {
+            expect(en).toMatch(/[a-zA-Z]/);
+            expect(ru).toMatch(/[а-яё]/i);
+            count += 1;
+        }
+    }
+    expect(count).toBeGreaterThan(80);
+});

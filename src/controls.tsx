@@ -4,8 +4,9 @@ import { useState } from "react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
+import { Profiles } from "./editor";
 import { useEvent } from "./event";
-import { Pick, Row } from "./fields";
+import { ConfirmAction, Pick, Row } from "./fields";
 import { api, type Preset, type Project, type Save, type Settings, type Translate } from "./model";
 type Props = { s: Settings; save: Save; t: Translate };
 export function Retention({ s, t, save }: Props) {
@@ -19,14 +20,8 @@ export function Retention({ s, t, save }: Props) {
     }
     const clean = useEvent(async () => {
         try {
-            if (
-                window.confirm(
-                    t("Clear unused Burnish caches?", "Очистить неиспользуемые кеши Burnish?"),
-                )
-            ) {
-                const n = await api<number>("clear_cache");
-                show(t("Removed ", "Удалено ") + (n / 1048576).toFixed(2) + " MB");
-            }
+            const n = await api<number>("clear_cache");
+            show(t("Removed ", "Удалено ") + (n / 1048576).toFixed(2) + " MB");
         } catch (e) {
             show(String(e));
         }
@@ -55,9 +50,12 @@ export function Retention({ s, t, save }: Props) {
                 </Row>
             ))}
             <div className="line">
-                <Button variant="outline" onClick={clean}>
-                    {t("Clear cache", "Очистить кеш")}
-                </Button>
+                <ConfirmAction
+                    t={t}
+                    label={t("Clear cache", "Очистить кеш")}
+                    message={t("Clear unused caches?", "Очистить неиспользуемые кеши?")}
+                    action={clean}
+                />
                 {message}
             </div>
         </>
@@ -96,13 +94,20 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
         return (e: React.FocusEvent<HTMLInputElement>) =>
             patch({ paths: { ...p.paths, [key]: e.target.value } });
     }
-    const list = React.useMemo(() => ["—", ...Object.keys(s.profiles)], [s.profiles]);
+    const list = React.useMemo(
+        () => ["—", ...Object.keys({ ...s.profiles, ...p.profiles })],
+        [s.profiles, p.profiles],
+    );
     return (
         <details>
             <summary>{t("Project overrides", "Настройки проекта")}</summary>
             <Row title={t("Languages", "Языки")} hint="python, rust, javascript">
                 <Input defaultValue={p.languages.join(", ")} onBlur={edit} />
             </Row>
+            <details>
+                <summary>{t("Project profiles", "Профили проекта")}</summary>
+                <Profiles s={s} t={t} save={save} project={path} />
+            </details>
             {Object.entries(s.levels)
                 .filter(([k]) => p.languages.some((l) => k.startsWith(l + "-")))
                 .map(([k, v]) => (

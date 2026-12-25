@@ -274,20 +274,27 @@ export function Editor({ s, save, t }: Props) {
         </>
     );
 }
-export function Profiles({ s, t, save }: Props) {
+export function Profiles({ s, t, save, project }: Props & { project?: string }) {
+    const local = project ? s.projects[project] : undefined;
+    const profiles = local?.profiles ?? s.profiles;
     const [name, setName] = useState(""),
         [steps, set] = useState<string[]>([]);
     const rename = useEvent((e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value));
     const append = useEvent((v: string) => set([...steps, v]));
     const apply = useEvent(() => {
-        save({ profiles: { ...s.profiles, [name]: steps } });
+        const next = { ...profiles, [name.trim()]: steps };
+        if (local && project) {
+            save({ projects: { ...s.projects, [project]: { ...local, profiles: next } } });
+        } else {
+            save({ profiles: next });
+        }
         setName("");
         set([]);
     });
     function load(k: string) {
         return () => {
             setName(k);
-            set(s.profiles[k]);
+            set(profiles[k]);
         };
     }
     function move(i: number) {
@@ -309,7 +316,7 @@ export function Profiles({ s, t, save }: Props) {
     );
     return (
         <>
-            {Object.entries(s.profiles).map(([k, v]) => (
+            {Object.entries(profiles).map(([k, v]) => (
                 <Row key={k} title={k} hint={v.join(" → ")}>
                     <Button variant="outline" onClick={load(k)}>
                         {t("Edit", "Изменить")}
@@ -328,7 +335,7 @@ export function Profiles({ s, t, save }: Props) {
                     items={available}
                     set={append}
                 />
-                <Button disabled={!name || !steps.length} onClick={apply}>
+                <Button disabled={!name.trim() || !steps.length} onClick={apply}>
                     {t("Save", "Сохранить")}
                 </Button>
             </div>

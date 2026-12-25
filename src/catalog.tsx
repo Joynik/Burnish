@@ -35,6 +35,7 @@ export function Catalog({
     const [pack, load] = useState<Pack>(),
         [q, search] = useState(""),
         [group, select] = useState(""),
+        [state, setState] = useState(0),
         [page, move] = useState(0),
         [error, fail] = useState(""),
         [text, edit] = useState("");
@@ -57,6 +58,19 @@ export function Catalog({
         () => [all, ...new Set(pack?.rules.map((r) => r.group))],
         [pack, all],
     );
+    const filters = React.useMemo(
+        () => [
+            t("All rules", "Все правила"),
+            t("Selected", "Выбранные"),
+            t("Unselected", "Остальные"),
+            t("Preview", "Экспериментальные"),
+        ],
+        [t],
+    );
+    const filterState = useEvent((v: string) => {
+        setState(filters.indexOf(v));
+        move(0);
+    });
     const enabled = (r: Rule) =>
         p.rules.some(
             (x) =>
@@ -69,6 +83,7 @@ export function Catalog({
         pack?.rules.filter(
             (r) =>
                 (!group || r.group === group) &&
+                (!state || (state === 3 ? r.preview : enabled(r) === (state === 1))) &&
                 [r.code, r.en, r.ru, russian[r.code], r.group]
                     .join(" ")
                     .toLowerCase()
@@ -104,6 +119,22 @@ export function Catalog({
             }
         };
     }
+    function batch(on: boolean) {
+        return () => {
+            const keys = new Set(
+                filtered.filter((r) => !r.preview || p.preview).map((r) => r.code),
+            );
+            const rules = p.rules.filter((x) => !keys.has(x));
+            const ignore = p.ignore.filter((x) => !keys.has(x));
+            if (on) {
+                rules.push(...keys);
+            } else {
+                ignore.push(...keys);
+            }
+            change({ rules, ignore });
+            move(0);
+        };
+    }
     function toggle(r: Rule) {
         return (on: boolean) => {
             const rules = p.rules.filter((x) => x !== r.code),
@@ -133,12 +164,28 @@ export function Catalog({
                             placeholder={t("Search rules", "Поиск правил")}
                             onChange={updateSearch}
                         />
+                        <Pick
+                            label={filters[0]}
+                            items={filters}
+                            value={filters[state]}
+                            set={filterState}
+                        />
                         <Pick label={all} items={groups} value={group || all} set={pick} />
                     </div>
+                    {group && !p.project_mode && (
+                        <div className="line">
+                            <Button variant="outline" onClick={batch(true)}>
+                                {t("Select filtered rules", "Выбрать отфильтрованные правила")}
+                            </Button>
+                            <Button variant="outline" onClick={batch(false)}>
+                                {t("Ignore filtered rules", "Исключить отфильтрованные правила")}
+                            </Button>
+                        </div>
+                    )}
                     {filtered.slice(page * 30, page * 30 + 30).map((r) => (
                         <Row
                             key={r.code}
-                            title={r.code + " · " + r.group + (r.preview ? " · Preview" : "")}
+                            title={r.code + " · " + r.group + (r.preview ? " · " + filters[3] : "")}
                             hint={t(r.en, r.ru ?? russian[r.code] ?? r.en)}
                         >
                             <Switch

@@ -32,7 +32,8 @@ function App({ initial }: { initial: Settings }) {
         [plan, explain] = useState("");
     const t = translator(s),
         projects = Object.keys(s.projects),
-        queue = useRef(Promise.resolve());
+        queue = useRef(Promise.resolve()),
+        saveError = useRef("");
     useEffect(() => {
         document.documentElement.className = s.dark ? "dark" : "";
         document.documentElement.lang = s.language;
@@ -44,9 +45,13 @@ function App({ initial }: { initial: Settings }) {
         queue.current = queue.current
             .then(async () => {
                 await api("save", next);
+                saveError.current = "";
                 return fail("");
             })
-            .catch((e) => fail(String(e)));
+            .catch((e) => {
+                saveError.current = String(e);
+                fail(saveError.current);
+            });
     };
     function select(path: string) {
         choose(path);
@@ -77,6 +82,9 @@ function App({ initial }: { initial: Settings }) {
         fail("");
         try {
             await queue.current;
+            if (saveError.current) {
+                throw Error(saveError.current);
+            }
             const req = {
                 level,
                 project,
@@ -104,7 +112,10 @@ function App({ initial }: { initial: Settings }) {
     const [target, scope] = useState(""),
         [profile, chooseProfile] = useState("");
     const editTarget = useEvent((e: React.ChangeEvent<HTMLInputElement>) => scope(e.target.value));
-    const profileList = React.useMemo(() => ["—", ...Object.keys(s.profiles)], [s.profiles]);
+    const profileList = React.useMemo(
+        () => ["—", ...Object.keys({ ...s.profiles, ...s.projects[project]?.profiles })],
+        [s.profiles, s.projects, project],
+    );
     const names = [
         t("Checks", "Проверки"),
         t("Projects", "Проекты"),

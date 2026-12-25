@@ -9,7 +9,7 @@ import { Switch } from "./components/ui/switch";
 import { Retention, StepEditor } from "./controls";
 import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
-import { Pick, Row, Seg } from "./fields";
+import { ConfirmAction, Pick, Row, Seg } from "./fields";
 import { api, type Run, type Save, type Settings, type Translate } from "./model";
 import { Repository } from "./repository";
 type Props = { s: Settings; save: Save; t: Translate };
@@ -108,7 +108,11 @@ export function Tools({ s, t, save }: Props) {
                         />
                         <StepEditor key={name} {...{ s, t, save, name, select }} />
                         <Row title={t("Use project settings", "Использовать настройки проекта")}>
-                            <Switch checked={p.project_mode} onCheckedChange={toggleProject} />
+                            <Switch
+                                disabled={tool === "bunlint" || tool === "bunfmt"}
+                                checked={p.project_mode}
+                                onCheckedChange={toggleProject}
+                            />
                         </Row>
                         <Row title={t("Preview rules", "Экспериментальные правила")}>
                             <Switch checked={p.preview} onCheckedChange={enablePreview} />
@@ -163,22 +167,11 @@ function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; 
     }, [history]);
     function clear(path: string) {
         return async () => {
-            if (
-                window.confirm(
-                    t(
-                        "Delete all runs and pinned baselines for ",
-                        "Удалить все проверки и закреплённые результаты проекта ",
-                    ) +
-                        path +
-                        "?",
-                )
-            ) {
-                try {
-                    await api("clear_history", path);
-                    set(rows.filter((row) => row[1] !== path));
-                } catch (e) {
-                    fail(String(e));
-                }
+            try {
+                await api("clear_history", path);
+                set(rows.filter((row) => row[1] !== path));
+            } catch (e) {
+                fail(String(e));
             }
         };
     }
@@ -200,9 +193,19 @@ function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; 
                                 <Button variant="outline" onClick={loadRun(id)}>
                                     {new Date(n * 1000).toLocaleString()}
                                 </Button>
-                                <Button variant="outline" onClick={clear(path)}>
-                                    {t("Clear project history", "Очистить историю проекта")}
-                                </Button>
+                                <ConfirmAction
+                                    t={t}
+                                    action={clear(path)}
+                                    label={t("Clear project history", "Очистить историю проекта")}
+                                    message={
+                                        t(
+                                            "Delete all runs and pins for ",
+                                            "Удалить проверки и закреплённые результаты для ",
+                                        ) +
+                                        path +
+                                        "?"
+                                    }
+                                />
                             </span>
                         ) : (
                             (n / 1048576).toFixed(2) + " MB"

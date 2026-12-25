@@ -15,3 +15,4 @@
 - Start from tool templates and review portable settings before manual Git synchronization.
 - Inspect per-project overrides, inherit rule sets and limit external caches and history.
 - Run Bun lint and formatting checks, reuse cached Cargo dependencies and report CLI errors as JSON.
+- Edit project profiles, filter rule groups and confirm cleanup actions inside the desktop.

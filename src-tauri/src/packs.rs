@@ -10,9 +10,13 @@ pub fn builtin(tool: &str) -> Result<&'static str> {
     })
 }
 fn validate(tool: &str, text: &str) -> Result<Value> {
+    ensure!(text.len() <= 8 * 1024 * 1024, "catalog too large");
     let v: Value = serde_json::from_str(text)?;
     ensure!(
-        v["schema"] == 1 && v["tool"] == tool && v["version"].is_string(),
+        v["schema"] == 1
+            && v["tool"] == tool
+            && v["version"].as_str().is_some_and(|s| !s.trim().is_empty())
+            && v["upstream"].is_string(),
         "incompatible pack"
     );
     let rows = v["rules"].as_array().context("missing rules")?;
@@ -21,7 +25,14 @@ fn validate(tool: &str, text: &str) -> Result<Value> {
     for r in rows {
         let key = r["code"].as_str().context("missing rule")?;
         ensure!(
-            !key.is_empty() && seen.insert(key) && r["en"].is_string() && r["group"].is_string(),
+            !key.is_empty()
+                && seen.insert(key)
+                && r["en"].is_string()
+                && r["group"].is_string()
+                && r["preview"].is_boolean()
+                && r.get("ru")
+                    .is_none_or(|value| value.as_str().is_some_and(|s| !s.trim().is_empty()))
+                && r["url"].as_str().is_some_and(|s| s.starts_with("https://")),
             "invalid or duplicate rule {key}"
         );
     }
