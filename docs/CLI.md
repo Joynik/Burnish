@@ -55,11 +55,12 @@ counts. Requesting a different page does not rerun the check.
 
 Compare with a pinned baseline or the previous comparable run. Pinning replaces only the baseline
 with the same profile, effective plan and set of paths. Path order does not matter. Incomplete
-checks and checks with external project settings cannot be pinned. If any step uses project
-configuration (including the built-in Bun check), Burnish skips automatic comparison because
-external rules may have changed. Check comparison warnings before interpreting changes. Excluded
-findings remain available. Agent exclusions require a reason. A missing tool, incomplete parse or
-cancelled step must never be interpreted as a clean run.
+checks, text-only findings and external project settings prevent pinning. A severity change counts
+as a new finding and resolves the previous severity. If any step uses project configuration
+(including the built-in Bun check), Burnish skips automatic comparison because external rules may
+have changed. Check comparison warnings before interpreting changes. Excluded findings remain
+available. Agent exclusions require a reason. A missing tool, incomplete parse or cancelled step
+must never be interpreted as a clean run.
 
 ## Exit codes
 

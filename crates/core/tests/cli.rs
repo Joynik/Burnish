@@ -846,3 +846,55 @@ fn unavailable_cache_respects_combined_output_budget() {
     assert!(state.join("database/runs.sqlite").exists(), "{out:?}");
     assert!(out.stdout.len() + out.stderr.len() <= 12, "{out:?}");
 }
+
+#[test]
+fn plan_commands_reject_storage_before_creating_or_migrating_files() {
+    for action in ["doctor", "explain"] {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("state");
+        fs::create_dir(&home).unwrap();
+        fs::write(home.join("settings.toml"), "schema=0\n").unwrap();
+        fs::write(t.path().join("a.py"), "print(1)").unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", &home)
+            .current_dir(t.path())
+            .arg(action)
+            .output()
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(home.join("settings.toml")).unwrap(),
+            "schema=0\n"
+        );
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 1);
+        assert_eq!(out.status.code(), Some(2));
+    }
+}
+#[test]
+fn job_locks_preserve_unrelated_files_and_reject_redirected_directories() {
+    for redirect in [true, false] {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("state");
+        let project = t.path().join("project");
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("a.py"), "print(1)").unwrap();
+        let jobs = home.join("jobs");
+        if redirect {
+            std::os::unix::fs::symlink(&project, &jobs).unwrap()
+        } else {
+            fs::create_dir(&jobs).unwrap()
+        }
+        fs::write(jobs.join("1"), "keep").unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", &home)
+            .current_dir(&project)
+            .args(["check", "--level", "light"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(jobs.join("1")).as_deref().ok(),
+            Some("keep")
+        );
+        assert_eq!(out.status.code(), Some(2));
+    }
+}

@@ -310,10 +310,10 @@ impl Workspace {
         let (heading, hint) = if self.pending {
             (
                 l.t("Checking project", "Проверка проекта"),
-                self.job
+                self.progress
                     .as_ref()
-                    .map(|(_, step)| step.clone())
-                    .unwrap_or_default(),
+                    .map(|p| p.current.clone())
+                    .unwrap_or_else(|| l.t("Preparing check", "Подготовка проверки").into()),
             )
         } else {
             (l.t("Check a project","Проверка проекта"),l.t("Choose a trusted folder. Burnish reports issues without editing your code.",

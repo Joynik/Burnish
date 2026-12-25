@@ -148,6 +148,15 @@ pub fn execute_with_progress(
     source: crate::outcome::Source,
     progress: &dyn Fn(Progress<'_>),
 ) -> Result<Run> {
+    execute_tracked(req, source, |_| {}, progress)
+}
+/// Report the owned job id after registration, including time spent in the queue.
+pub fn execute_tracked(
+    req: &Request,
+    source: crate::outcome::Source,
+    registered: impl FnOnce(i64),
+    progress: &dyn Fn(Progress<'_>),
+) -> Result<Run> {
     let started = Instant::now();
     req.comparison.validate()?;
     let project = req.project.canonicalize()?;
@@ -170,7 +179,7 @@ pub fn execute_with_progress(
         ..Default::default()
     };
     let queued = Instant::now();
-    let job = crate::jobs::Job::start(&db, &root, &project, source)?;
+    let job = crate::jobs::Job::start_notifying(&db, &root, &project, source, registered)?;
     timings.queue_ms = elapsed(queued);
     drop(guard);
     ensure!(

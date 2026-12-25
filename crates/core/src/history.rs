@@ -351,6 +351,21 @@ mod tests {
         }
     }
     #[test]
+    fn strict_gate_detects_escalation_from_warning_to_error() {
+        let mut before = fixture();
+        before.id = 1;
+        before.reports[0].findings[0].severity = crate::outcome::Severity::Warning;
+        let mut now = fixture();
+        crate::fingerprint::compare(&mut now, before);
+        let q = crate::quality::Policy {
+            gate: Some("strict".into()),
+            ..Default::default()
+        }
+        .evaluate(&now);
+        assert_eq!(q.new_errors, 1);
+        assert_eq!(q.code, Some(1));
+    }
+    #[test]
     fn text_only_findings_cannot_be_reused_as_a_clean_baseline() {
         let tmp = tempfile::tempdir().unwrap();
         let s = Settings::default();

@@ -63,6 +63,12 @@ heading to reverse the order. Unchecked projects stay at the end. Select a folde
 gear to configure it, or the menu to reopen its last check or remove it from the list. Removal also
 discards project overrides. Burnish asks before removing them.
 
+## Custom tools
+
+New tools start without trust. Saving one creates a preset and leaves profiles unchanged. For a new
+trusted tool, the confirmation names the standard profile that will receive its preset. You can also
+add a saved preset manually in **Profiles**.
+
 ## Appearance
 
 The toolbar shows the current language and theme. Open **Settings → Appearance** to change either.

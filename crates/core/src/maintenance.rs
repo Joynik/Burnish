@@ -38,14 +38,19 @@ fn folder(dir: &Path) -> Result<PathBuf> {
     let p = dir.join("burnish-v1");
     ensure!(!p.is_symlink(), "invalid cache root");
     if !p.exists() {
-        match fs::create_dir(&p) {
-            Ok(()) => fs::write(p.join(".owned"), "Burnish cache v1")?,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(e) => return Err(e.into()),
+        // Publish the folder and marker together. A concurrent winner must pass the same checks.
+        let staging = tempfile::tempdir_in(dir)?;
+        fs::write(staging.path().join(".owned"), "Burnish cache v1")?;
+        if let Err(error) = fs::rename(staging.path(), &p)
+            && !p.is_dir()
+        {
+            return Err(error.into());
         }
     }
     ensure!(
-        fs::read_to_string(p.join(".owned"))? == "Burnish cache v1",
+        !p.is_symlink()
+            && !p.join(".owned").is_symlink()
+            && fs::read_to_string(p.join(".owned"))? == "Burnish cache v1",
         "unrecognized cache root"
     );
     Ok(p)
@@ -391,4 +396,20 @@ fn logging_never_follows_a_redirected_log_directory() {
     std::os::unix::fs::symlink(project.path(), root.path().join("logs")).unwrap();
     log(root.path(), "application", "check started");
     assert!(!project.path().join("application.log").exists());
+}
+
+#[test]
+fn simultaneous_first_cache_users_see_a_complete_marker() {
+    for _ in 0..8 {
+        let t = tempfile::tempdir().unwrap();
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    folder(t.path()).unwrap();
+                });
+            }
+        });
+    }
 }

@@ -13,16 +13,50 @@ thread_local! {static ACTIVE:RefCell<Option<(i64,Connection)>>=const{RefCell::ne
 pub struct Job<'a> {
     db: &'a Connection,
     id: i64,
-    _lock: File,
+    lock: JobLock,
 }
-fn lock(root: &Path, id: i64) -> Result<File> {
-    let dir = root.join("jobs");
-    fs::create_dir_all(&dir)?;
-    Ok(File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(id.to_string()))?)
+struct JobLock {
+    path: std::path::PathBuf,
+    file: File,
+}
+impl JobLock {
+    fn open(root: &Path, id: i64, create: bool) -> Result<Option<Self>> {
+        let dir = root.join("jobs");
+        ensure!(!dir.is_symlink(), "invalid jobs directory");
+        fs::create_dir_all(&dir)?;
+        let path = dir.join(id.to_string());
+        if !create {
+            match path.symlink_metadata() {
+                Ok(m) => ensure!(m.is_file() && m.len() == 0, "invalid job lock"),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let file = match File::options().create_new(create).write(true).open(&path) {
+            Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            other => other?,
+        };
+        Ok(Some(Self { path, file }))
+    }
+    fn remove(&self) {
+        if self.path.parent().is_none_or(Path::is_symlink) {
+            return;
+        }
+        let (Ok(current), Ok(held)) = (self.path.symlink_metadata(), self.file.metadata()) else {
+            return;
+        };
+        if !current.is_file() || current.len() != 0 || held.len() != 0 {
+            return;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if (current.dev(), current.ino()) != (held.dev(), held.ino()) {
+                return;
+            }
+        }
+        let _ = fs::remove_file(&self.path);
+    }
 }
 fn reap(db: &Connection, root: &Path) -> Result<()> {
     let mut stmt = db.prepare("SELECT id FROM jobs")?;
@@ -31,10 +65,12 @@ fn reap(db: &Connection, root: &Path) -> Result<()> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
     for id in ids {
-        let f = lock(root, id)?;
-        if f.try_lock().is_ok() {
+        let lock = JobLock::open(root, id, false)?;
+        if lock.as_ref().is_none_or(|l| l.file.try_lock().is_ok()) {
             db.execute("DELETE FROM jobs WHERE id=?", [id])?;
-            let _ = fs::remove_file(root.join("jobs").join(id.to_string()));
+            if let Some(lock) = lock {
+                lock.remove();
+            }
         }
     }
     Ok(())
@@ -46,6 +82,15 @@ impl<'a> Job<'a> {
         project: &Path,
         source: crate::outcome::Source,
     ) -> Result<Self> {
+        Self::start_notifying(db, root, project, source, |_| {})
+    }
+    pub(crate) fn start_notifying(
+        db: &'a Connection,
+        root: &Path,
+        project: &Path,
+        source: crate::outcome::Source,
+        registered: impl FnOnce(i64),
+    ) -> Result<Self> {
         reap(db, root)?;
         let tx = db.unchecked_transaction()?;
         tx.execute(
@@ -53,14 +98,18 @@ impl<'a> Job<'a> {
             params![project.display().to_string(), source.as_str()],
         )?;
         let id = tx.last_insert_rowid();
-        let file = lock(root, id)?;
-        file.lock()?;
-        tx.commit()?;
-        let job = Self {
-            db,
-            id,
-            _lock: file,
-        };
+        let lock =
+            JobLock::open(root, id, true)?.ok_or_else(|| anyhow::anyhow!("missing job lock"))?;
+        if let Err(e) = lock.file.lock() {
+            lock.remove();
+            return Err(e.into());
+        }
+        if let Err(e) = tx.commit() {
+            lock.remove();
+            return Err(e.into());
+        }
+        let job = Self { db, id, lock };
+        registered(id);
         loop {
             let (first,cancel):(i64,bool)=db.query_row("SELECT (SELECT min(id) FROM jobs WHERE project=j.project), cancelled FROM jobs j WHERE id=?",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
             ensure!(!cancel, "cancelled while queued");
@@ -94,9 +143,7 @@ impl Drop for Job<'_> {
     fn drop(&mut self) {
         ACTIVE.replace(None);
         let _ = self.db.execute("DELETE FROM jobs WHERE id=?", [self.id]);
-        if let Ok(home) = crate::engine::home() {
-            let _ = fs::remove_file(home.join("jobs").join(self.id.to_string()));
-        }
+        self.lock.remove();
     }
 }
 pub fn cancelled() -> Result<bool> {
@@ -162,4 +209,41 @@ fn polling_distinguishes_failures_and_requested_cancellation() {
     assert!(!state.observe(error()).unwrap());
     assert!(!state.observe(error()).unwrap());
     assert!(state.observe(error()).is_err());
+}
+
+#[test]
+fn registration_reports_the_queued_job_before_waiting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let project = Path::new("/project");
+    let source = crate::outcome::Source::Desktop;
+    let db = crate::store::open(root, project, &Default::default()).unwrap();
+    let running = Job::start(&db, root, project, source).unwrap();
+    let worker = crate::store::open(root, project, &Default::default()).unwrap();
+    std::thread::scope(|scope| {
+        let running_id = running.id;
+        scope.spawn(move || {
+            let result = Job::start_notifying(&worker, root, project, source, |id| {
+                assert_ne!(id, running_id);
+                let n = worker
+                    .execute(
+                        "UPDATE jobs SET cancelled=1 WHERE id=? AND step='queued'",
+                        [id],
+                    )
+                    .unwrap();
+                assert_eq!(n, 1);
+            });
+            assert!(
+                result
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains("cancelled while queued")
+            );
+        });
+    });
+    running.step("ruff").unwrap();
+    assert!(!cancelled().unwrap());
+    drop(running);
+    assert_eq!(root.join("jobs").read_dir().unwrap().count(), 0);
 }

@@ -71,20 +71,33 @@ impl Workspace {
         for k in ["rules", "ignore"] {
             self.put(k, join(&preset[k]), w, c)
         }
-        self.put("timeout", preset["timeout"].to_string(), w, c);
+        self.put("timeout", display(&preset["timeout"]), w, c);
         self.put("directory", string(&preset["directory"]), w, c);
         self.put("suffix", "", w, c);
         self.desk.data = Value::Null;
     }
-    pub fn candidate(&self, c: &App) -> Result<Value> {
+    pub fn keep_draft(&mut self, c: &App) {
+        let draft = self.form_values(c);
+        self.desk
+            .drafts
+            .insert(self.desk.preset.clone(), draft.clone());
+        self.desk.draft = draft;
+    }
+    fn form_values(&self, c: &App) -> Value {
         let mut v = self.desk.draft.clone();
         for k in ["rules", "ignore"] {
             v[k] = json!(csv(&self.read(k, c)))
         }
-        let n = self.read("timeout", c).trim().parse::<u64>()?;
+        v["timeout"] = json!(self.read("timeout", c));
+        v["directory"] = json!(self.read("directory", c));
+        v
+    }
+    pub fn candidate(&self, c: &App) -> Result<Value> {
+        let mut v = self.form_values(c);
+        let n = string(&v["timeout"]).trim().parse::<u64>()?;
         ensure!(n > 0, "timeout > 0");
         v["timeout"] = json!(n);
-        let dir = self.read("directory", c);
+        let dir = string(&v["directory"]);
         v["directory"] = if dir.is_empty() {
             json!(".")
         } else {
@@ -200,9 +213,7 @@ impl Workspace {
                 keys(&self.desk.settings["presets"]),
                 c,
                 |s, name, w, c| {
-                    if let Ok(v) = s.candidate(c) {
-                        s.desk.drafts.insert(s.desk.preset.clone(), v);
-                    }
+                    s.keep_draft(c);
                     s.edit_preset(name, w, c)
                 },
             ))
@@ -363,7 +374,7 @@ impl Workspace {
                     ),
             )
             .child(
-                line()
+                field_row()
                     .child(self.field("suffix", l.t("New suffix", "Новое имя"), c))
                     .child(act(
                         "duplicate",
@@ -398,6 +409,38 @@ mod tests {
         )
     }
 
+    #[gpui_kit::test]
+    async fn invalid_timeout_does_not_discard_other_unsaved_fields(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::{Page, Workspace};
+        use gpui_kit::{AppContext, WindowOptions};
+        cx.update(gpui_kit::init);
+        let (win, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(win, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.settings = json!(burnish::settings::Settings::default());
+                s.go(Page::Presets, w, c)
+            });
+            workspace.update(c, |s, c| {
+                s.put("timeout", "", w, c);
+                s.put("directory", "nested", w, c);
+                s.go(Page::Profiles, w, c);
+                s.go(Page::Presets, w, c);
+                assert_eq!(s.read("directory", c), "nested");
+                assert_eq!(s.read("timeout", c), "");
+                assert!(s.candidate(c).is_err());
+            })
+        })
+        .unwrap()
+    }
     #[gpui_kit::test]
     async fn preset_switches_edit_only_the_draft_until_applied(cx: &mut gpui_kit::TestAppContext) {
         use super::{Page, Workspace};

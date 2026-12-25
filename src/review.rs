@@ -15,7 +15,12 @@ pub fn collect(run: engine::Run, policy: Policy) -> Result<(Results, Value)> {
     Ok((Results::from(run), meta))
 }
 impl Workspace {
-    pub fn load_run(&mut self, id: i64, policy: Value, w: &mut Window, c: &mut Cx) {
+    pub fn load_run(&mut self, id: i64, w: &mut Window, c: &mut Cx) {
+        let policy = if self.desk.meta["id"] == id {
+            self.desk.meta["policy"].clone()
+        } else {
+            json!({})
+        };
         self.desk.busy = true;
         c.spawn_in(w, async move |this, c| {
             let result = c
@@ -48,7 +53,7 @@ impl Workspace {
     }
     fn refresh_run(&mut self, w: &mut Window, c: &mut Cx) {
         if let Some(id) = self.desk.meta["id"].as_i64() {
-            self.load_run(id, self.desk.meta["policy"].clone(), w, c)
+            self.load_run(id, w, c)
         }
     }
     pub fn timing(&self, c: &Cx) -> Div {

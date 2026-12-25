@@ -12,7 +12,7 @@ struct Finished {
 
 pub(super) struct Live {
     baseline: bool,
-    current: String,
+    pub(super) current: String,
     total: usize,
     done: usize,
     recent: Vec<Finished>,

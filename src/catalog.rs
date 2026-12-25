@@ -213,8 +213,7 @@ impl Workspace {
                 .disabled((page + 1) * 30 >= filtered.len()),
             );
         let mut body = stack().child(controls).child(
-            line()
-                .items_end()
+            field_row()
                 .child(self.field(
                     "query",
                     l.t("Rule, description or group", "Правило, описание или группа"),

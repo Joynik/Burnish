@@ -134,7 +134,8 @@ impl Workspace {
                 ),
         );
         for tool in self.tools() {
-            let mut group = line().child(div().w_24().child(tool.clone()));
+            let mut group =
+                field_row().child(div().w_24().h_8().flex().items_center().child(tool.clone()));
             for key in ["", "uv", "mise"] {
                 let tool = tool.clone();
                 let active = string(&p["runners"][&tool]) == key;
@@ -224,7 +225,7 @@ impl Workspace {
         let vars = &self.scoped()["variables"];
         let mut body = stack().child(
             card(c).child(
-                line()
+                field_row()
                     .child(self.field("var", l.t("Name", "Имя"), c))
                     .child(self.field("value", l.t("Value", "Значение"), c))
                     .child(act(
@@ -333,8 +334,7 @@ impl Workspace {
             })
             .collect();
         let mut edit = card(c).child(
-            line()
-                .items_end()
+            field_row()
                 .child(self.field("profile-name", l.t("Profile name", "Название профиля"), c))
                 .child(select(
                     "add-step",

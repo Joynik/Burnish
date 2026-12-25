@@ -206,7 +206,7 @@ impl Workspace {
             )
             .child(
                 card(c).child(
-                    line()
+                    field_row()
                         .child(self.field(
                             "history_days",
                             l.t("History · days", "История · дни"),
@@ -316,8 +316,7 @@ impl Workspace {
                 l.t("Manual", "Вручную")
             };
             body = body.child(
-                line()
-                    .items_end()
+                field_row()
                     .child(div().w_24().child(title(name)).child(hint(status, c)))
                     .child(self.field(&key, name, c))
                     .children([true, false].map(|manual| {

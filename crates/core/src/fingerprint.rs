@@ -95,11 +95,12 @@ pub fn capture(
     }
 }
 
-fn key(f: &Finding) -> (String, String, String, String) {
+fn key(f: &Finding) -> (String, String, String, String, String) {
     (
         f.tool.clone(),
         f.file.clone(),
         f.code.clone(),
+        f.severity.as_str().to_owned(),
         f.message.clone(),
     )
 }

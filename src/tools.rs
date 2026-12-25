@@ -58,6 +58,9 @@ fn register(mut next: Value, editing: &str, id: &str, lang: &str, d: Value) -> R
         if next["presets"][&key].is_null() {
             next["presets"][&key] = json!({"directory":".","timeout":120})
         }
+        if next["tools"][id]["trusted"] != true {
+            return Ok(next);
+        }
         let mut steps = rows(&next["profiles"][&profile]).to_vec();
         if !steps.contains(&json!(key)) {
             steps.push(json!(key))
@@ -177,6 +180,7 @@ impl Workspace {
                     &string(&data["language"]),
                     d.clone(),
                 )?;
+                let attach = data["editing"] != id && data["trusted"] == true;
                 let save = move |s: &mut Self, w: &mut Window, c: &mut Cx| {
                     s.call("save", next, w, c, move |s, v, w, c| {
                         s.desk.settings = v;
@@ -187,10 +191,19 @@ impl Workspace {
                 if data["trusted"] == true {
                     self.ask(
                         format!(
-                            "{}  {}  {}",
+                            "{}  {}  {}{}",
                             self.locale.t("Trust and save?", "Доверять и сохранить?"),
                             self.read("command", c),
-                            json!(self.args(c))
+                            json!(self.args(c)),
+                            if attach {
+                                format!(
+                                    "\n{} {}-standard",
+                                    self.locale.t("Add to profile", "Добавить в профиль"),
+                                    string(&data["language"])
+                                )
+                            } else {
+                                String::new()
+                            }
                         ),
                         save,
                     )
@@ -250,7 +263,7 @@ impl Workspace {
         );
         for i in 0..self.desk.data["count"].as_u64().unwrap_or_default() as usize {
             settings = settings.child(
-                line()
+                field_row()
                     .child(self.field(&format!("arg-{i}"), format!("argv · {}", i + 1), c))
                     .child(
                         act(format!("move-arg-{i}"), "↑", c, move |s, w, c| {
@@ -315,7 +328,26 @@ impl Workspace {
             .child(
                 settings
                     .child(bar)
-                    .child(hint(members.join("  ·  "), c))
+                    .child(hint(
+                        if string(&d["editing"]).is_empty() {
+                            if d["trusted"] == true {
+                                format!(
+                                    "{} {}-standard",
+                                    l.t("Add to profile", "Добавить в профиль"),
+                                    string(&d["language"])
+                                )
+                            } else {
+                                l.t(
+                                    "Save without adding to a profile",
+                                    "Сохранить без добавления в профиль",
+                                )
+                                .into()
+                            }
+                        } else {
+                            members.join("  ·  ")
+                        },
+                        c,
+                    ))
                     .child(
                         line()
                             .child(
@@ -368,7 +400,7 @@ impl Workspace {
                     )),
             )
             .child(
-                line()
+                field_row()
                     .child(select(
                         "project-test",
                         d["project"]
@@ -489,7 +521,7 @@ impl Workspace {
         )));
         if !catalog {
             pane = pane.child(
-                line()
+                field_row()
                     .child(select(
                         "kind",
                         string(&d["kind"]),
@@ -568,6 +600,23 @@ mod tests {
         assert_eq!(next["profiles"], settings["profiles"]);
     }
 
+    #[test]
+    fn untrusted_tools_stay_out_of_active_profiles() {
+        let settings = json!(burnish::settings::Settings::default());
+        let mut d = template("mypy");
+        let next = register(settings.clone(), "", "mypy", "python", d.clone()).unwrap();
+        assert!(next["presets"]["mypy-standard"].is_object());
+        assert_eq!(next["profiles"], settings["profiles"]);
+        assert_eq!(next["levels"], settings["levels"]);
+        d["trusted"] = json!(true);
+        let trusted = register(settings, "", "mypy", "python", d).unwrap();
+        assert!(
+            trusted["profiles"]["python-standard"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("mypy-standard"))
+        );
+    }
     #[test]
     fn custom_names_do_not_replace_builtin_or_existing_tools() {
         let s = json!(burnish::settings::Settings::default());

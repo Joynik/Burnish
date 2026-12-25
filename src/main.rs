@@ -172,6 +172,11 @@ fn menus(l: Locale, cx: &App) {
     ])]);
 }
 
+enum CheckEvent {
+    Queued(i64),
+    Step(status::Live),
+}
+
 struct Workspace {
     desk: Desk,
     accents: accent::Accents,
@@ -186,7 +191,7 @@ struct Workspace {
     _subscriptions: Vec<Subscription>,
     pending: bool,
     generation: u64,
-    job: Option<(i64, String)>,
+    job: Option<i64>,
     progress: Option<status::Live>,
     error: Option<String>,
     detail: Option<Result<Value, String>>,
@@ -363,10 +368,7 @@ impl Workspace {
     }
 
     fn check(&mut self, _: &RunCheck, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.project.clone() else {
-            return;
-        };
-        if self.pending || self.desk.busy || self.desk.confirm.is_some() {
+        if self.project.is_none() || self.pending || self.desk.busy || self.desk.confirm.is_some() {
             return;
         }
         let data = match self.request(cx) {
@@ -381,17 +383,23 @@ impl Workspace {
         self.reset(window, cx);
         self.pending = true;
         let (send, receive) = std::sync::mpsc::channel();
-        self.poll(project, receive, cx);
+        self.poll(receive, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     let mut request: Request = serde_json::from_value(data.clone())?;
                     let policy: Policy = serde_json::from_value(data["policy"].clone())?;
                     policy.prepare(&mut request)?;
-                    let run =
-                        engine::execute_with_progress(&request, Source::Desktop, &|snapshot| {
-                            let _ = send.send(status::Live::from(snapshot));
-                        })?;
+                    let run = engine::execute_tracked(
+                        &request,
+                        Source::Desktop,
+                        |id| {
+                            let _ = send.send(CheckEvent::Queued(id));
+                        },
+                        &|snapshot| {
+                            let _ = send.send(CheckEvent::Step(status::Live::from(snapshot)));
+                        },
+                    )?;
                     review::collect(run, policy)
                 })
                 .await;
@@ -416,42 +424,24 @@ impl Workspace {
         cx.notify();
     }
 
-    fn poll(
-        &self,
-        project: PathBuf,
-        progress: std::sync::mpsc::Receiver<status::Live>,
-        cx: &mut Context<Self>,
-    ) {
+    fn poll(&self, events: std::sync::mpsc::Receiver<CheckEvent>, cx: &mut Context<Self>) {
         let generation = self.generation;
-        let path = project.to_string_lossy().into_owned();
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(300))
-                    .await;
-                let path = path.clone();
-                let job = cx
-                    .background_spawn(async move {
-                        let list = jobs::list().ok()?;
-                        let row = list
-                            .as_array()?
-                            .iter()
-                            .find(|r| r[1] == path && r[2] == "Desktop")?;
-                        Some((row[0].as_i64()?, row[3].as_str()?.to_owned()))
-                    })
+                    .timer(std::time::Duration::from_millis(100))
                     .await;
                 if !this
-                    .update(cx, |this, cx| {
-                        if !this.pending || this.generation != generation {
+                    .update(cx, |s, c| {
+                        if !s.pending || s.generation != generation {
                             return false;
                         }
-                        if let Some(step) = progress.try_iter().last() {
-                            this.progress = Some(step);
-                            cx.notify();
-                        }
-                        if this.job != job {
-                            this.job = job;
-                            cx.notify();
+                        for event in events.try_iter() {
+                            match event {
+                                CheckEvent::Queued(id) => s.job = Some(id),
+                                CheckEvent::Step(step) => s.progress = Some(step),
+                            }
+                            c.notify()
                         }
                         true
                     })
@@ -465,7 +455,7 @@ impl Workspace {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
-        let Some((id, _)) = self.job.take() else {
+        let Some(id) = self.job.take() else {
             return;
         };
         let generation = self.generation;
@@ -473,6 +463,7 @@ impl Workspace {
             if let Err(err) = cx.background_spawn(async move { jobs::cancel(id) }).await {
                 this.update(cx, |this, cx| {
                     if this.pending && this.generation == generation {
+                        this.job = Some(id);
                         this.error = Some(err.to_string());
                         cx.notify();
                     }

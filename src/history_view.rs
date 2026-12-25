@@ -126,7 +126,7 @@ impl Workspace {
                     ),
             )
             .disabled(self.desk.busy || self.desk.confirm.is_some())
-            .on_click(c.listener(move |s, _, w, c| s.load_run(id, json!({}), w, c)))
+            .on_click(c.listener(move |s, _, w, c| s.load_run(id, w, c)))
     }
 
     pub fn history_view(&self, c: &Cx) -> Div {

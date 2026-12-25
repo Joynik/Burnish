@@ -30,6 +30,10 @@
 - Discard obsolete plans on project or mode changes. Confirm the exact custom editor command.
 - Reject stale exclusion edits and prevent text-only diagnostics from acting as a clean baseline.
 - Respect the Bun warning threshold, CLI output limit and Ruff cache quota.
+- Count severity changes in comparisons and report interrupted ty checks as failures.
+- Protect project files during job cleanup and planning. Publish new cache directories atomically.
+- Retain incomplete preset drafts and keep untrusted tools out of default profiles.
+- Cancel the exact queued check without repeatedly reading the job list.
 
 ## 0.2.0 — 2026-12-25
 

@@ -282,7 +282,7 @@ impl Workspace {
                                     choices,
                                     c,
                                     move |s, key, w, c| match key {
-                                        Some(id) => s.load_run(id, json!({}), w, c),
+                                        Some(id) => s.load_run(id, w, c),
                                         None => s.forget_project(remove.clone()),
                                     },
                                 )),

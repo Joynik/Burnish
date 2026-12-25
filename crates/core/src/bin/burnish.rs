@@ -250,9 +250,13 @@ fn run() -> anyhow::Result<u8> {
             req.comparison.save_as.is_none() && req.comparison.compare.is_none(),
             "snapshots require check"
         );
-        let mut steps = plan::build(&req, &Settings::load(&engine::home()?)?)?;
+        req.project = req.project.canonicalize()?;
+        let root = engine::home()?;
+        engine::validate_storage(&req.project, &root)?;
+        let settings = Settings::load(&root)?;
+        let mut steps = plan::build(&req, &settings)?;
         if doctor {
-            burnish::doctor::inspect(&mut steps, &Settings::load(&engine::home()?)?, &req.project)?;
+            burnish::doctor::inspect(&mut steps, &settings, &req.project)?;
         }
         println!("{}", serde_json::to_string_pretty(&steps)?);
         return Ok(if doctor && steps.iter().any(|s| !s.executable.is_file()) {

@@ -88,6 +88,9 @@ pub fn csv(value: &str) -> Vec<String> {
 pub fn line() -> Div {
     h_flex().gap_2().flex_wrap()
 }
+pub fn field_row() -> Div {
+    line().items_end()
+}
 pub fn stack() -> Div {
     v_flex().gap_3().min_w_0()
 }
@@ -291,11 +294,8 @@ impl Workspace {
         })
     }
     pub fn enter(&mut self, page: Page, local: String, w: &mut Window, c: &mut Cx) {
-        if self.desk.page == Page::Presets
-            && let Ok(v) = self.candidate(c)
-        {
-            self.desk.draft = v.clone();
-            self.desk.drafts.insert(self.desk.preset.clone(), v);
+        if self.desk.page == Page::Presets {
+            self.keep_draft(c);
         }
         self.desk.watch = None;
         self.desk.notice.clear();

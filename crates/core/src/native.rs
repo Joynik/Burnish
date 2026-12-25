@@ -151,7 +151,7 @@ pub(crate) fn parse(
                     })
                 }
             }
-            r.status = if !built || (!ty && !out.status.success()) {
+            r.status = if !built || !(out.status.success() || ty && out.status.code() == Some(1)) {
                 StepStatus::Failed
             } else if bad > 0 {
                 StepStatus::Partial
@@ -182,4 +182,28 @@ fn incomplete_build_is_not_clean() {
             .0
             .is_empty()
     )
+}
+
+#[cfg(unix)]
+#[test]
+fn ty_crash_with_valid_diagnostics_is_still_a_failure() {
+    use std::os::unix::process::ExitStatusExt;
+    let t = tempfile::tempdir().unwrap();
+    std::fs::write(t.path().join("a.py"), "print(a)").unwrap();
+    let step:Step=serde_json::from_value(serde_json::json!({"tool":"ty","executable":"ty","source":"global","profile":"a","profile_source":"global","preset":"a","settings":{},"directory":t.path()})).unwrap();
+    let doc = serde_json::json!({"runs":[{"results":[{"level":"error","ruleId":"missing","message":{"text":"name"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"a.py"},"region":{"startLine":1,"startColumn":1}}}]}]}]});
+    for (code, expected) in [
+        (256, StepStatus::Findings),
+        (512, StepStatus::Failed),
+        (9, StepStatus::Failed),
+    ] {
+        let out = std::process::Output {
+            status: std::process::ExitStatus::from_raw(code),
+            stdout: serde_json::to_vec(&doc).unwrap(),
+            stderr: vec![],
+        };
+        let r = parse(&step, t.path(), &[], out).unwrap();
+        assert_eq!(r.findings.len(), 1);
+        assert_eq!(r.status, expected);
+    }
 }
