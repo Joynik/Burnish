@@ -49,7 +49,7 @@ impl Workspace {
             colors.ring = colors.primary;
         });
     }
-    fn theme(&mut self, _: &ToggleTheme, w: &mut Window, c: &mut Cx) {
+    pub(super) fn theme(&mut self, _: &ToggleTheme, w: &mut Window, c: &mut Cx) {
         if self.desk.busy || self.pending || self.desk.confirm.is_some() {
             return;
         }
@@ -90,6 +90,28 @@ impl Workspace {
                 l.t("Tools", "Инструменты"),
                 Page::Presets,
                 IconName::Settings2,
+                c,
+            ))
+            .child(self.destination(
+                "history",
+                l.t("History", "История"),
+                Page::History,
+                IconName::Calendar,
+                c,
+            ))
+            .child(div().flex_1())
+            .child(self.destination(
+                "agent-links",
+                l.t("Agents", "Агенты"),
+                Page::Agents,
+                IconName::Bot,
+                c,
+            ))
+            .child(self.destination(
+                "settings",
+                l.t("Settings", "Настройки"),
+                Page::Settings,
+                IconName::Settings,
                 c,
             ))
     }
@@ -554,25 +576,39 @@ impl Workspace {
                     if let Some(text) = detail["example"].as_str() {
                         body = body.child(text.to_owned());
                     }
-                    body = body.child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!(
-                                "{}  ·  {}",
-                                detail["preset"].as_str().unwrap_or(""),
-                                format!(
-                                    "{}   ·   {} ({})   ·   {}   ·   {}   ·   {}   {}",
-                                    string(&detail["version"]),
-                                    string(&detail["profile"]),
-                                    string(&detail["profile_source"]),
-                                    string(&detail["definition_source"]),
-                                    string(&detail["severity_source"]),
-                                    detail["selectors"],
-                                    string(&detail["rule"]["url"])
-                                )
-                            )),
-                    );
+                    let mut sources = stack()
+                        .gap_1()
+                        .pt_3()
+                        .border_t_1()
+                        .border_color(cx.theme().border);
+                    for (label, key) in [
+                        (l.t("Profile", "Профиль"), "profile"),
+                        (l.t("Preset", "Пресет"), "preset"),
+                        (l.t("Version", "Версия"), "version"),
+                        (l.t("Profile source", "Источник профиля"), "profile_source"),
+                        (l.t("Definition", "Определение"), "definition_source"),
+                        (l.t("Severity", "Важность"), "severity_source"),
+                    ] {
+                        let value = string(&detail[key]);
+                        if !value.is_empty() {
+                            sources = sources.child(
+                                line()
+                                    .child(hint(label, cx).text_xs())
+                                    .child(div().flex_1())
+                                    .child(code(value, cx)),
+                            )
+                        }
+                    }
+                    for selector in rows(&detail["selectors"]) {
+                        sources = sources.child(code(
+                            format!("{}   ←   {}", string(&selector[0]), join(&selector[1])),
+                            cx,
+                        ))
+                    }
+                    if let Some(url) = detail["rule"]["url"].as_str() {
+                        sources = sources.child(hint(url.to_owned(), cx).text_xs())
+                    }
+                    body = body.child(sources);
                 }
             }
         } else {

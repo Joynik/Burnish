@@ -1,4 +1,6 @@
 mod catalog;
+mod integrations;
+mod preferences;
 mod presets;
 mod projects;
 mod tools;
@@ -241,6 +243,9 @@ impl Workspace {
         if self.pending || self.desk.busy || self.desk.confirm.is_some() {
             return;
         }
+        self.browse(None, window, cx)
+    }
+    fn browse(&mut self, kind: Option<&'static str>, window: &mut Window, cx: &mut Cx) {
         let picker = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -256,7 +261,10 @@ impl Workspace {
                 match picked {
                     Ok(Some(paths)) => {
                         if let Some(path) = paths.into_iter().next() {
-                            this.choose(path, window, cx);
+                            match kind {
+                                None => this.choose(path, window, cx),
+                                Some(k) => this.folder(k, path.display().to_string(), window, cx),
+                            }
                         }
                     }
                     Err(e) => {

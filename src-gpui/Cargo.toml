@@ -12,6 +12,7 @@ burnish = { package = "my-project", path = "../src-tauri", default-features = fa
 gpui-kit = "=1.0.0"
 serde_json = "1.0.157"
 regex = "1.13.2"
+jiff = "0.2.46"
 
 [features]
 driver = ["gpui-kit/driver"]

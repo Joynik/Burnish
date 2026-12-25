@@ -24,6 +24,12 @@ pub enum Page {
     Output,
     Editor,
     Exclusions,
+    History,
+    Locations,
+    Storage,
+    Agents,
+    Repository,
+    Settings,
 }
 #[derive(Default)]
 pub struct Desk {
@@ -34,6 +40,7 @@ pub struct Desk {
     pub drafts: HashMap<String, Value>,
     pub target: Option<PathBuf>,
     pub persistent: bool,
+    pub watch: Option<Task<()>>,
     pub busy: bool,
     pub page: Page,
     pub options: Value,
@@ -206,12 +213,18 @@ impl Workspace {
             self.desk.draft = v.clone();
             self.desk.drafts.insert(self.desk.preset.clone(), v);
         }
+        self.desk.watch = None;
         self.desk.page = page;
         self.desk.data = Value::Null;
         self.error = None;
         match page {
             Page::Catalog => self.load_catalog(w, c),
             Page::Tools => self.init_tool(w, c),
+            Page::Agents => self.watch_jobs(c),
+            Page::Repository => self.check_repo(w, c),
+            Page::Locations => self.locate(w, c),
+            Page::Storage => self.init_storage(w, c),
+            Page::History => self.call("history", Value::Null, w, c, |s, v, _, _| s.desk.data = v),
             Page::Project => self.prepare_project(w, c),
             Page::Presets => {
                 let name = if self.desk.settings["presets"][&self.desk.preset].is_null() {
@@ -263,6 +276,12 @@ impl Workspace {
             Page::Levels => (l.t("Levels", "Уровни"), self.levels(c)),
             Page::Tools => (l.t("Tool editor", "Конструктор"), self.tool_editor(c)),
             Page::Catalog => (l.t("Rule catalog", "Каталог правил"), self.catalog(c)),
+            Page::History => (l.t("History", "История"), self.history_view(c)),
+            Page::Settings => (l.t("Settings", "Настройки"), self.preferences(c)),
+            Page::Locations => (l.t("Executables", "Программы"), self.locations(c)),
+            Page::Agents => (l.t("Agents", "Агенты"), self.agents(c)),
+            Page::Repository => ("Git", self.repository(c)),
+            Page::Storage => (l.t("Storage", "Хранилище"), self.storage(c)),
             Page::Check => unreachable!(),
         };
         div()

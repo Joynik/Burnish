@@ -29,6 +29,7 @@ impl Workspace {
         let l = self.locale;
         line().children(
             [
+                ("paths", Page::Locations, l.t("Executables", "Программы")),
                 ("presets", Page::Presets, l.t("Presets", "Пресеты")),
                 ("profiles", Page::Profiles, l.t("Profiles", "Профили")),
                 ("levels", Page::Levels, l.t("Levels", "Уровни")),
