@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Edit rule selection and execution options in separate sections of the preset form.
 - Search saved projects by path, language or last tool and sort by the latest run.
 - Inspect the reported token, navigate filtered findings and expand rules or sources on demand.
 - Review the selected project’s check plan and latest run before starting a new check.

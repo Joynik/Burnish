@@ -165,35 +165,59 @@ impl Workspace {
         let name = &self.desk.preset;
         let p = &self.desk.draft;
         let target = self.desk.target.as_ref().or(self.project.as_ref());
-        let mut body = stack().child(
-            line()
-                .child(select(
-                    "preset",
-                    name.clone(),
-                    keys(&self.desk.settings["presets"]),
-                    c,
-                    |s, name, w, c| {
-                        if let Ok(v) = s.candidate(c) {
-                            s.desk.drafts.insert(s.desk.preset.clone(), v);
-                        }
-                        s.edit_preset(name, w, c)
-                    },
-                ))
-                .child(hint(string(&p["parent"]), c))
-                .child(
-                    nav(
-                        "catalog",
-                        l.t("Rule catalog", "Каталог правил"),
-                        Page::Catalog,
-                        c,
-                    )
-                    .disabled(!matches!(
-                        self.catalog_tool().as_str(),
-                        "ruff" | "ty" | "clippy"
-                    )),
+        let tool = self.catalog_tool();
+        let base = rgb(self.accents.get(c.theme().is_dark())).into();
+        let switch = |k: &'static str, label: &'static str| {
+            gpui_kit::component::switch::Switch::new(SharedString::from(format!("preset-{k}")))
+                .small()
+                .label(label)
+                .checked(p[k] == true)
+                .disabled(
+                    self.desk.busy
+                        || self.desk.confirm.is_some()
+                        || (k == "project_mode" && name.starts_with("bun")),
                 )
-                .child(div().flex_1())
-                .child(act(
+                .on_change(c.listener(move |s, v: &bool, _, c| {
+                    s.desk.draft[k] = json!(*v);
+                    c.notify()
+                }))
+        };
+        let header = line()
+            .child(
+                div()
+                    .text_base()
+                    .child(crate::report_bar::tool_name(&tool).to_owned()),
+            )
+            .child(select(
+                "preset",
+                name.clone(),
+                keys(&self.desk.settings["presets"]),
+                c,
+                |s, name, w, c| {
+                    if let Ok(v) = s.candidate(c) {
+                        s.desk.drafts.insert(s.desk.preset.clone(), v);
+                    }
+                    s.edit_preset(name, w, c)
+                },
+            ))
+            .child(
+                hint(
+                    if p["parent"] == "" {
+                        l.t("Global", "Глобальный").to_owned()
+                    } else {
+                        format!("{} · {}", l.t("Parent", "Основа"), string(&p["parent"]))
+                    },
+                    c,
+                )
+                .text_xs()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .bg(c.theme().sidebar),
+            )
+            .child(div().flex_1())
+            .child(
+                act(
                     "discard",
                     l.t("Discard", "Сбросить"),
                     c,
@@ -201,60 +225,106 @@ impl Workspace {
                         s.desk.drafts.remove(&s.desk.preset);
                         s.edit_preset(s.desk.preset.clone(), w, c)
                     },
-                ))
-                .child(
-                    act("apply", l.t("Apply", "Применить"), c, |s, w, c| {
-                        s.stage("save", w, c)
-                    })
-                    .primary(),
-                ),
-        );
-        let mut toggles = line();
-        for (k, label) in [
-            ("disabled", l.t("Disable step", "Отключить шаг")),
-            ("stop_on_error", l.t("Stop on error", "Стоп при сбое")),
-            (
-                "stop_on_findings",
-                l.t("Stop on findings", "Стоп при замечаниях"),
-            ),
-            ("preview", l.t("Preview rules", "Экспериментальные правила")),
-            ("project_mode", l.t("Project config", "Настройки проекта")),
-            ("errors_only", l.t("Errors only", "Только ошибки")),
-        ] {
-            if k == "preview" && !name.starts_with("ruff-") {
-                continue;
-            }
-            toggles = toggles.child(
-                act(format!("preset-{k}"), label, c, move |s, _, _| {
-                    s.desk.draft[k] = json!(s.desk.draft[k] != true)
+                )
+                .ghost(),
+            )
+            .child(
+                act("apply", l.t("Apply", "Применить"), c, |s, w, c| {
+                    s.stage("save", w, c)
                 })
-                .selected(p[k] == true)
-                .disabled(k == "project_mode" && name.starts_with("bun")),
-            )
-        }
-        body = body
-            .child(
-                card(c)
-                    .child(
-                        line()
-                            .child(self.field(
-                                "directory",
-                                l.t("Working directory", "Рабочая папка"),
-                                c,
-                            ))
-                            .child(self.field("timeout", l.t("Timeout · s", "Тайм-аут · с"), c)),
+                .icon(gpui_kit::component::IconName::Check)
+                .primary()
+                .bg(base)
+                .text_color(accent::ink(base)),
+            );
+        let group = |title: &'static str, control| {
+            v_flex()
+                .rounded_lg()
+                .overflow_hidden()
+                .border_1()
+                .border_color(c.theme().border)
+                .child(
+                    h_flex()
+                        .px_3()
+                        .py_2()
+                        .bg(c.theme().sidebar)
+                        .child(div().text_base().child(title))
+                        .child(div().flex_1())
+                        .child(control),
+                )
+        };
+        let rules = group(
+            l.t("Rules", "Правила"),
+            switch("project_mode", l.t("Project config", "Настройки проекта")),
+        )
+        .child(
+            h_flex()
+                .items_end()
+                .gap_3()
+                .p_3()
+                .child(self.field("rules", l.t("Include", "Включить"), c))
+                .child(self.field("ignore", l.t("Ignore", "Исключить"), c))
+                .child(
+                    nav(
+                        "catalog",
+                        l.t("Rule catalog", "Каталог правил"),
+                        Page::Catalog,
+                        c,
                     )
-                    .child(toggles)
-                    .child(
-                        line()
-                            .child(self.field("rules", l.t("Rules", "Правила"), c))
-                            .child(self.field("ignore", l.t("Ignore", "Исключить"), c)),
-                    ),
-            )
+                    .disabled(!matches!(tool.as_str(), "ruff" | "ty" | "clippy")),
+                ),
+        )
+        .child(
+            line()
+                .px_3()
+                .pb_3()
+                .child(switch("errors_only", l.t("Errors only", "Только ошибки")))
+                .when(tool == "ruff", |r| {
+                    r.child(div().flex_1()).child(switch(
+                        "preview",
+                        l.t("Preview rules", "Экспериментальные правила"),
+                    ))
+                }),
+        );
+        let run = group(
+            l.t("Execution", "Запуск"),
+            switch("disabled", l.t("Disable step", "Отключить шаг")),
+        )
+        .child(
+            h_flex()
+                .p_3()
+                .gap_3()
+                .child(self.field("directory", l.t("Working directory", "Рабочая папка"), c))
+                .child(h_flex().w_32().child(self.field(
+                    "timeout",
+                    l.t("Timeout · s", "Тайм-аут · с"),
+                    c,
+                ))),
+        )
+        .child(
+            line()
+                .px_3()
+                .pb_3()
+                .child(switch(
+                    "stop_on_error",
+                    l.t("Stop on error", "Стоп при сбое"),
+                ))
+                .child(div().flex_1())
+                .child(switch(
+                    "stop_on_findings",
+                    l.t("Stop on findings", "Стоп при замечаниях"),
+                )),
+        );
+        stack()
+            .child(header)
+            .child(rules)
+            .child(run)
             .child(
                 card(c)
+                    .p_3()
                     .child(
                         line()
+                            .child(hint(l.t("Draft", "Черновик"), c))
                             .child(select(
                                 "preset-project",
                                 target
@@ -268,6 +338,7 @@ impl Workspace {
                                     s.desk.data = Value::Null
                                 },
                             ))
+                            .child(div().flex_1())
                             .child(act(
                                 "impact",
                                 l.t("Impact", "Влияние"),
@@ -308,8 +379,7 @@ impl Workspace {
                         )
                         .disabled(p["parent"] != ""),
                     ),
-            );
-        body
+            )
     }
 }
 #[cfg(test)]
@@ -325,5 +395,40 @@ mod tests {
             old["presets"]["ruff-light-copy1"],
             new["presets"]["ruff-light-copy1"]
         )
+    }
+
+    #[gpui_kit::test]
+    async fn preset_switches_edit_only_the_draft_until_applied(cx: &mut gpui_kit::TestAppContext) {
+        use super::{Page, Workspace};
+        use gpui_kit::{AppContext, WindowOptions, test::TestWindowExt};
+        cx.update(gpui_kit::init);
+        let (win, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(win, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.settings = json!(burnish::settings::Settings::default());
+                s.go(Page::Presets, w, c)
+            });
+            w.render_frame(c);
+            let before = workspace.read(c).candidate(c).unwrap();
+            for key in ["preview", "stop_on_findings"] {
+                w.click(gpui_kit::SharedString::from(format!("preset-{key}")), c);
+                let s = workspace.read(c);
+                assert_eq!(s.candidate(c).unwrap()[key], before[key] != true);
+                assert_eq!(
+                    s.desk.settings["presets"]["ruff-standard"][key],
+                    before[key]
+                );
+            }
+            w.click("discard", c);
+            assert_eq!(workspace.read(c).candidate(c).unwrap(), before);
+        })
+        .unwrap()
     }
 }
