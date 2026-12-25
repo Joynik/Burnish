@@ -24,3 +24,4 @@
 - Preview project cache usage, reset local results and revoke agent exclusions separately.
 - Recover abandoned temporary workspaces on the next check without removing active directories.
 - Test reviewed tool drafts in an isolated workspace before saving them.
+- Copy and verify the history database before switching locations. Keep the original for recovery.

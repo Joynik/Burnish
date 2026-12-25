@@ -10,7 +10,7 @@ import { Factory, Retention, StepEditor } from "./controls";
 import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row, Seg } from "./fields";
-import { api, type Run, type Save, type Settings, type Translate } from "./model";
+import { api, pick, type Run, type Save, type Settings, type Translate } from "./model";
 import { Repository } from "./repository";
 type Props = { s: Settings; save: Save; t: Translate };
 function Panel({ items, children }: { items: string[]; children: (n: number) => ReactNode }) {
@@ -299,6 +299,9 @@ export function Preferences({
                     <Agents s={s} t={t} />
                 ) : j === 3 ? (
                     (["cache", "database", "temporary"] as const).map((k, i) => {
+                        if (k === "database") {
+                            return <DatabasePath key={k} s={s} t={t} save={save} />;
+                        }
                         return (
                             <Row
                                 key={k}
@@ -331,4 +334,56 @@ export function Preferences({
 
 function colorStyle(background: string) {
     return { background };
+}
+
+function DatabasePath({ s, save, t }: Props) {
+    const [target, choose] = useState(""),
+        [error, fail] = useState("");
+    const select = useEvent(async () => {
+        try {
+            choose((await pick()) ?? "");
+            fail("");
+        } catch (e) {
+            fail(String(e));
+        }
+    });
+    const migrate = useEvent(async () => {
+        try {
+            const next = await api<Settings>("relocate", target);
+            save(next);
+            choose("");
+            fail("");
+        } catch (e) {
+            fail(String(e));
+        }
+    });
+    return (
+        <>
+            <Row
+                title={t("Database", "База данных")}
+                hint={s.database || "~/.config/.burnish/database"}
+            >
+                <Button variant="outline" onClick={select}>
+                    {t("Choose new folder", "Выбрать новую папку")}
+                </Button>
+            </Row>
+            {target && (
+                <Row
+                    title={target}
+                    hint={t(
+                        "The original remains as a backup. Choose a folder without runs.sqlite.",
+                        "Старая база останется резервной копией. Выберите папку без runs.sqlite.",
+                    )}
+                >
+                    <ConfirmAction
+                        label={t("Copy and verify", "Скопировать и проверить")}
+                        message={t("Switch to the verified copy?", "Перейти на проверенную копию?")}
+                        t={t}
+                        action={migrate}
+                    />
+                </Row>
+            )}
+            {error && <pre>{error}</pre>}
+        </>
+    );
 }

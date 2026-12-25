@@ -40,3 +40,9 @@ start sandbox-exec. Integration tests require Ruff, ty, Bun and a rustup toolcha
 - [Custom tools](docs/TOOLS.md)
 - [Parser templates](docs/PARSERS.md)
 - [Offline catalogs](docs/CATALOGS.md)
+
+## Move history
+
+Use Settings → Paths → Database. Choose a folder without an existing `runs.sqlite`. Finish all
+checks before confirming. Burnish verifies the new copy before switching and keeps the original. If
+an external database is unavailable, reconnect the volume. Burnish will not create a replacement.

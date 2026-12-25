@@ -4,8 +4,19 @@ use rusqlite::Connection;
 use std::path::Path;
 pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
     let dir = s.directory(root, "database")?;
+
+    let path = dir.join("runs.sqlite");
+    ensure!(!path.is_symlink(), "invalid database link");
+    ensure!(
+        s.database.is_empty() || path.is_file(),
+        "configured database unavailable"
+    );
     engine::storage(project, &dir)?;
-    let db = Connection::open(dir.join("runs.sqlite"))?;
+    let db = if s.database.is_empty() {
+        Connection::open(path)?
+    } else {
+        Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?
+    };
     let version: u32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     ensure!(version <= 1, "unsupported history database");
     if version == 0 {
@@ -17,4 +28,73 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS exclusions(id INTEGER PRIMARY KEY,project TEXT,tool TEXT,rule TEXT,path TEXT,directory INTEGER,author TEXT,reason TEXT,run INTEGER,created INTEGER DEFAULT(unixepoch()),UNIQUE(project,tool,rule,path,directory));")?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,source TEXT,step TEXT,cancelled INTEGER DEFAULT 0);")?;
     Ok(db)
+}
+
+/// Preserve the original database as a rollback copy. Never replace an existing destination.
+pub fn relocate(root: &Path, current: &Settings, next: &Settings) -> Result<()> {
+    ensure!(
+        next.database != current.database,
+        "database location unchanged"
+    );
+    let destination = next.directory(root, "database")?;
+    for project in next.projects.keys() {
+        let path = Path::new(project);
+        if let Ok(canonical) = path.canonicalize() {
+            engine::validate_storage(&canonical, &destination)?;
+        }
+    }
+    engine::storage(Path::new("/__burnish_unused__"), &destination)?;
+    let path = destination.join("runs.sqlite");
+    ensure!(
+        !path.try_exists()? && !path.is_symlink(),
+        "destination already contains a database"
+    );
+    let mut source = open(root, Path::new("/__burnish_unused__"), current)?;
+    let tx = source.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let active: i64 = tx.query_row("SELECT count(*) FROM jobs", [], |r| r.get(0))?;
+    ensure!(active == 0, "wait for active checks to finish");
+    let mode: String = tx.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    ensure!(mode == "delete", "database must use rollback journaling");
+    let file = tempfile::NamedTempFile::new_in(&destination)?;
+    let mut from = std::fs::File::open(current.directory(root, "database")?.join("runs.sqlite"))?;
+    std::io::copy(&mut from, &mut file.as_file())?;
+    file.as_file().sync_all()?;
+    {
+        let copy =
+            Connection::open_with_flags(file.path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let check: String = copy.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        ensure!(check == "ok", "database verification failed");
+    }
+    file.persist_noclobber(path)?;
+    next.save(root)?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[test]
+fn verified_relocation_keeps_original_and_refuses_overwrite() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let current = Settings::default();
+    let project = Path::new("/project");
+    let db = open(root, project, &current).unwrap();
+    db.execute("INSERT INTO runs(project,body) VALUES('saved','{}')", [])
+        .unwrap();
+    let next = Settings {
+        database: root.join("external").display().to_string(),
+        ..current.clone()
+    };
+    db.execute("INSERT INTO jobs(project) VALUES('saved')", [])
+        .unwrap();
+    assert!(relocate(root, &current, &next).is_err());
+    db.execute("DELETE FROM jobs", []).unwrap();
+    relocate(root, &current, &next).unwrap();
+    assert_eq!(Settings::load(root).unwrap().database, next.database);
+    let copy = open(root, project, &next).unwrap();
+    let saved: String = copy
+        .query_row("SELECT project FROM runs", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(saved, "saved");
+    assert!(root.join("database/runs.sqlite").exists());
+    assert!(relocate(root, &next, &current).is_err());
 }

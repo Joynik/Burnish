@@ -38,6 +38,11 @@ pub fn home() -> Result<PathBuf> {
     Ok(root)
 }
 pub fn storage(project: &Path, path: &Path) -> Result<()> {
+    validate_storage(project, path)?;
+    fs::create_dir_all(path)?;
+    Ok(())
+}
+pub fn validate_storage(project: &Path, path: &Path) -> Result<()> {
     ensure!(
         path.is_absolute()
             && !path
@@ -59,7 +64,6 @@ pub fn storage(project: &Path, path: &Path) -> Result<()> {
             "storage contains the project"
         );
     }
-    fs::create_dir_all(path)?;
     Ok(())
 }
 use crate::{

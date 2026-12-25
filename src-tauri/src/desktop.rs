@@ -63,8 +63,21 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         }
         "factory" => Ok(json!(Settings::default())),
         "load" => Ok(json!(settings)),
+        "relocate" => {
+            let mut next = settings.clone();
+            next.database = data
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("choose a directory"))?
+                .to_owned();
+            my_project::store::relocate(&root, &settings, &next)?;
+            Ok(json!(next))
+        }
         "save" => {
             let s: Settings = serde_json::from_value(data)?;
+            anyhow::ensure!(
+                s.database == settings.database,
+                "use verified database relocation"
+            );
             s.save(&root)?;
             Ok(json!(s))
         }
