@@ -12,6 +12,7 @@ pub mod jobs;
 pub mod links;
 pub mod maintenance;
 pub mod native;
+pub mod output;
 pub mod packs;
 pub mod parser;
 pub mod plan;

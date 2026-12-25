@@ -8,6 +8,7 @@ import { Switch } from "./components/ui/switch";
 import { useEvent } from "./event";
 import { ConfirmAction, Pick, Row } from "./fields";
 import { api, type Preset, type Translate } from "./model";
+import { selection } from "./rule-selection";
 import { topicNames, topics } from "./topics";
 type Rule = { code: string; group: string; en: string; ru?: string; url: string; preview: boolean };
 type Diff = {
@@ -24,11 +25,13 @@ type Pack = { upstream: string; version: string; rules: Rule[] };
 export function Catalog({
     tool,
     p,
+    parent,
     t,
     change,
 }: {
     tool: string;
     p: Preset;
+    parent?: Preset;
     t: Translate;
     change: (patch: Partial<Preset>) => void;
 }) {
@@ -89,14 +92,7 @@ export function Catalog({
         setState(filters.indexOf(v));
         move(0);
     });
-    const enabled = (r: Rule) =>
-        p.rules.some(
-            (x) =>
-                x === r.code ||
-                x === "all" ||
-                (tool === "ruff" && r.code.startsWith(x)) ||
-                x === r.group,
-        ) && !p.ignore.includes(r.code);
+    const enabled = selection(tool, p, parent);
     const filtered =
         byTopic.filter(
             (r) =>
@@ -149,7 +145,9 @@ export function Catalog({
     function batch(on: boolean) {
         return () => {
             const keys = new Set(
-                filtered.filter((r) => !r.preview || p.preview).map((r) => r.code),
+                filtered
+                    .filter((r) => (!r.preview || p.preview) && !parent?.ignore.includes(r.code))
+                    .map((r) => r.code),
             );
             const rules = p.rules.filter((x) => !keys.has(x));
             const ignore = p.ignore.filter((x) => !keys.has(x));
@@ -256,7 +254,11 @@ export function Catalog({
                             <Switch
                                 aria-label={r.code}
                                 checked={enabled(r)}
-                                disabled={p.project_mode || (r.preview && !p.preview)}
+                                disabled={
+                                    p.project_mode ||
+                                    (r.preview && !p.preview) ||
+                                    parent?.ignore.includes(r.code)
+                                }
                                 onCheckedChange={toggle(r)}
                             />
                         </Row>

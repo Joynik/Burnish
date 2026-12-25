@@ -11,21 +11,29 @@ import {
 import * as React from "react";
 import { useState } from "react";
 
+import { AgentPreview } from "./agent-preview";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { useEvent } from "./event";
 import { ConfirmAction, Help, Pick, Seg } from "./fields";
 import { label, warning } from "./labels";
 import { api, filterRows, type Finding, type Run, type Translate, unstructured } from "./model";
-export function Results({ run: initial, t }: { run: Run; t: Translate }) {
+export function Results({
+    run,
+    t,
+    refresh,
+}: {
+    run: Run;
+    t: Translate;
+    refresh: (r: Run) => void;
+}) {
     const [tab, view] = useState(0),
         [split, layout] = useState(0),
         [tool, select] = useState(""),
         [severity, filter] = useState(""),
         [q, search] = useState(""),
         [index, open] = useState(0);
-    const [run, reload] = useState(initial),
-        [mode, display] = useState(0),
+    const [humanMode, display] = useState(0),
         [sort, order] = useState(0),
         [page, move] = useState(0),
         [message, notify] = useState(""),
@@ -39,6 +47,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                 reason: string;
             }[]
         >([]);
+    const mode = tab === 0 ? humanMode : 0;
     const modes = React.useMemo(
         () => [
             t("Active", "Активные"),
@@ -84,7 +93,8 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
             : !r.excluded &&
               (mode === 1 ? r.change === "new" : mode === 2 ? r.change === "existing" : true),
     );
-    const raw = run.reports.filter((r) => unstructured(r) && (!tool || tool === r.tool));
+    const raw =
+        mode === 0 ? run.reports.filter((r) => unstructured(r) && (!tool || tool === r.tool)) : [];
     const byTool = visible.filter((r) => !tool || r.tool === tool);
     const rows = byTool.filter((r) => !severity || r.severity === severity);
     if (sort) {
@@ -135,7 +145,7 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
         return async () => {
             try {
                 await api(op, data);
-                reload(await api("results", run.id));
+                refresh(await api<Run>("results", run.id));
                 await changeMode(mode);
             } catch (e) {
                 notify(String(e));
@@ -364,29 +374,16 @@ export function Results({ run: initial, t }: { run: Run; t: Translate }) {
                         )
                         .join("\n")}
                 </pre>
-            ) : tab === 2 ? (
-                <pre>
-                    {rows
-                        .map(
-                            (r) =>
-                                r.file +
-                                ":" +
-                                r.line +
-                                ":" +
-                                r.column +
-                                " " +
-                                r.severity +
-                                " " +
-                                r.tool +
-                                " " +
-                                r.code +
-                                " " +
-                                r.message,
-                        )
-                        .join("\n")}
-                </pre>
-            ) : tab === 3 ? (
-                <pre>{JSON.stringify(rows, null, 2)}</pre>
+            ) : tab === 2 || tab === 3 ? (
+                <AgentPreview
+                    key={JSON.stringify([run.id, tab, tool, severity, q])}
+                    id={run.id}
+                    json={tab === 3}
+                    search={q}
+                    tool={tool}
+                    severity={severity}
+                    t={t}
+                />
             ) : !rows.length ? (
                 raw.length ? null : (
                     <p>{t("No matching diagnostics", "Нет подходящих сообщений")}</p>

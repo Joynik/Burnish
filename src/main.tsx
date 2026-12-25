@@ -172,6 +172,14 @@ function App({ initial }: { initial: Settings }) {
     const startCheck = useEvent(() => {
         return check();
     });
+    const refreshRun = useEvent((next: Run) =>
+        show((previous) =>
+            previous?.id === next.id && previous.project === next.project ? next : previous,
+        ),
+    );
+    const invalidate = useEvent((path: string) =>
+        show((previous) => (previous?.project === path ? undefined : previous)),
+    );
     const openSavedRun = useEvent((r: Run) => {
         select(r.project);
         show(r);
@@ -363,7 +371,7 @@ function App({ initial }: { initial: Settings }) {
                                     </small>
                                 </section>
                             )}
-                            {run && <Results key={run.id} run={run} t={t} />}
+                            {run && <Results refresh={refreshRun} key={run.id} run={run} t={t} />}
                         </>
                     ) : (
                         <section className="welcome">
@@ -408,7 +416,11 @@ function App({ initial }: { initial: Settings }) {
                                             />
                                         )}
                                     </Row>
-                                    <ProjectSettings {...{ s, t, save }} path={p} />
+                                    <ProjectSettings
+                                        invalidate={invalidate}
+                                        {...{ s, t, save }}
+                                        path={p}
+                                    />
                                 </section>
                             );
                         })}
@@ -416,7 +428,11 @@ function App({ initial }: { initial: Settings }) {
                 ) : page === 2 ? (
                     <Tools {...{ s, t, save }} />
                 ) : (
-                    <Preferences {...{ s, t, save, colors }} open={openSavedRun} />
+                    <Preferences
+                        invalidate={invalidate}
+                        {...{ s, t, save, colors }}
+                        open={openSavedRun}
+                    />
                 )}
                 {plan && (
                     <dialog

@@ -36,3 +36,12 @@
 - Preview rule additions, removals and changes before manually activating a local catalog.
 - Resolve rustfmt from the installed default Rust toolchain in an isolated home.
 - Localize runtime labels and warnings and keep keyboard focus inside the configuration dialog.
+
+### Fixed
+
+- Keep results tied to the selected project and refresh them after exclusion or history changes.
+- Use the same Compact and JSON output in both clients. Keep comparison filters in Human view.
+- Preserve profile mappings and show inherited rules. Report missing mappings and unsafe
+  comparisons.
+- Protect active checks during database moves and count only Burnish-owned cache and temporary data.
+- Preserve diagnostic paths, numeric rule codes and execution warnings across tools.

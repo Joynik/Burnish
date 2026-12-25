@@ -150,6 +150,12 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
             }
         }
         "history" => history::list(&history::connection()?),
+        "render" => {
+            let id = serde_json::from_value(data["id"].clone())?;
+            let run = history::read(&history::connection()?, id)?;
+            let options = serde_json::from_value(data["options"].clone())?;
+            Ok(json!(my_project::output::render(&run, options)?))
+        }
         "results" => Ok(json!(history::read(
             &history::connection()?,
             data.as_i64().unwrap_or_default()
@@ -285,6 +291,18 @@ mod tests {
         assert_eq!(dispatch("history", Value::Null).unwrap(), json!([]));
         let result = dispatch("check", req).unwrap();
         let id = result["id"].clone();
+        let preview = dispatch("render", json!({"id":id,"options":{"format":"json"}})).unwrap();
+        let output: Value = serde_json::from_str(preview["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(output["status"], 1);
+        assert_eq!(output["steps"][0]["tool"], "ruff");
+        assert_eq!(output["findings"][0]["code"], "F821");
+        let compact = dispatch(
+            "render",
+            json!({"id":id,"options":{"format":"compact","limit":0}}),
+        )
+        .unwrap();
+        assert_eq!(compact["remaining"], 1);
+        assert!(compact["stdout"].as_str().unwrap().contains("returned=0"));
         let mut finding = result["reports"][0]["findings"][0].clone();
         assert_eq!(finding["code"], "F821");
         finding["id"] = id.clone();

@@ -21,8 +21,8 @@ report identifies any filtering after a full scan.
 Choose a level (`light`, `standard`, `strict`) or an explicit profile. Each language can map a level
 to a different profile. Use `--lang python,typescript` for a subset. TypeScript uses the JavaScript
 profile unless mapped separately. An explicit profile takes precedence. Omit the language filter to
-include all configured languages. The same settings apply in the desktop and CLI. Registration is
-optional.
+include all configured languages. A missing level mapping fails the request even in this mode. The
+same settings apply in the desktop and CLI. Registration is optional.
 
 ## Inspect before launch
 
@@ -53,9 +53,11 @@ Compact is the default. JSON preserves structured fields and run status. Origina
 tool output. Diagnostic filters require parsed records. A page reports total, returned and remaining
 counts. Requesting a different page does not rerun the check.
 
-Compare with a pinned baseline or the previous comparable run. Check comparison warnings before
-interpreting changes. Excluded findings remain available. Agent exclusions require a reason. A
-missing tool, incomplete parse or cancelled step must never be interpreted as a clean run.
+Compare with a pinned baseline or the previous comparable run. If any step uses project
+configuration (including the built-in Bun check), Burnish skips automatic comparison because
+external rules may have changed. Check comparison warnings before interpreting changes. Excluded
+findings remain available. Agent exclusions require a reason. A missing tool, incomplete parse or
+cancelled step must never be interpreted as a clean run.
 
 ## Exit codes
 

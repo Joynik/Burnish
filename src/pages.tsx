@@ -196,7 +196,11 @@ export function Tools({ s, t, save }: Props) {
                             );
                         })}
                         {["ruff", "ty", "clippy"].includes(tool) && (
-                            <Catalog key={name} {...{ tool, p, t, change }} />
+                            <Catalog
+                                parent={s.presets[p.parent]}
+                                key={name}
+                                {...{ tool, p, t, change }}
+                            />
                         )}
                     </>
                 ) : j === 2 ? (
@@ -224,7 +228,17 @@ export function Tools({ s, t, save }: Props) {
         </Panel>
     );
 }
-function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; t: Translate }) {
+function Data({
+    history,
+    open,
+    t,
+    invalidate,
+}: {
+    invalidate: (path: string) => void;
+    history: boolean;
+    open: (r: Run) => void;
+    t: Translate;
+}) {
     const [rows, set] = useState<[number | string, string, number, boolean][]>([]),
         [error, fail] = useState("");
     useEffect(() => {
@@ -236,6 +250,7 @@ function Data({ history, open, t }: { history: boolean; open: (r: Run) => void; 
         return async () => {
             try {
                 await api("clear_history", path);
+                invalidate(path);
                 set(rows.filter((row) => row[1] !== path));
             } catch (e) {
                 fail(String(e));
@@ -317,7 +332,8 @@ export function Preferences({
     save,
     open,
     colors,
-}: Props & { open: (r: Run) => void; colors: string[][] }) {
+    invalidate,
+}: Props & { invalidate: (path: string) => void; open: (r: Run) => void; colors: string[][] }) {
     const accents = [
         t("Blue", "Синий"),
         t("Red", "Красный"),
@@ -407,7 +423,13 @@ export function Preferences({
                     </>
                 ) : (
                     <>
-                        <Data key={j + "-" + revision} history={j === 1} open={open} t={t} />
+                        <Data
+                            invalidate={invalidate}
+                            key={j + "-" + revision}
+                            history={j === 1}
+                            open={open}
+                            t={t}
+                        />
                         {j === 2 && <Retention refresh={refresh} {...{ s, t, save }} />}
                     </>
                 );

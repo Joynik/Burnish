@@ -85,7 +85,13 @@ export function Retention({ s, t, save, refresh }: Props & { refresh: () => void
         </>
     );
 }
-export function ProjectSettings({ s, t, save, path }: { path: string } & Props) {
+export function ProjectSettings({
+    s,
+    t,
+    save,
+    path,
+    invalidate,
+}: { path: string; invalidate: (path: string) => void } & Props) {
     const p = s.projects[path];
     function patch(v: Partial<Project>) {
         save({ projects: { ...s.projects, [path]: { ...p, ...v } } });
@@ -132,7 +138,7 @@ export function ProjectSettings({ s, t, save, path }: { path: string } & Props) 
         <details>
             <summary>{t("Project overrides", "Настройки проекта")}</summary>
             <Variables values={p.variables} t={t} change={variablesChanged} />
-            <ProjectData t={t} path={path} />
+            <ProjectData t={t} invalidate={invalidate} path={path} />
             <Row title={t("Languages", "Языки")} hint="python, rust, javascript">
                 <Input defaultValue={p.languages.join(", ")} onBlur={edit} />
             </Row>
@@ -385,7 +391,15 @@ export function Factory({ s, t, save }: Props) {
     );
 }
 
-function ProjectData({ t, path }: { t: Translate; path: string }) {
+function ProjectData({
+    t,
+    path,
+    invalidate,
+}: {
+    t: Translate;
+    path: string;
+    invalidate: (path: string) => void;
+}) {
     const [usage, show] = useState<{
             runs: number;
             exclusions: number;
@@ -398,6 +412,7 @@ function ProjectData({ t, path }: { t: Translate; path: string }) {
                 fail("");
                 if (op !== "project_data") {
                     await api(op, path);
+                    invalidate(path);
                 }
                 show(await api("project_data", path));
             } catch (e) {
