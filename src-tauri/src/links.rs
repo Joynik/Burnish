@@ -80,3 +80,29 @@ mod tests {
         assert_eq!(fs::read_to_string(path).unwrap(), "user")
     }
 }
+
+#[cfg(all(test, unix))]
+#[test]
+fn skill_scopes_are_independent() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let project = dir.path().join("project");
+    let target = dir.path().join("skill");
+    for path in [&home, &project, &target] {
+        fs::create_dir(path).unwrap();
+    }
+    fs::write(target.join("SKILL.md"), "fixture").unwrap();
+    for (kind, folder) in [("agents", ".agents"), ("claude", ".claude")] {
+        for scope in [None, Some(project.as_path())] {
+            update(&home, scope, &target, kind, true).unwrap();
+            let link = scope.unwrap_or(&home).join(folder).join("skills/burnish");
+            assert_eq!(
+                fs::read_to_string(link.join("SKILL.md")).unwrap(),
+                "fixture"
+            );
+        }
+        update(&home, Some(&project), &target, kind, false).unwrap();
+        assert!(home.join(folder).join("skills/burnish").exists());
+        update(&home, None, &target, kind, false).unwrap();
+    }
+}

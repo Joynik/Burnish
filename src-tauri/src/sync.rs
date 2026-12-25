@@ -189,3 +189,51 @@ fn status_compares_portable_fields_without_network() {
     s.presets.get_mut("ruff-light").unwrap().preview = true;
     assert!(changed(&s).unwrap());
 }
+
+#[test]
+fn fast_forward_requires_review_before_import() {
+    let root = tempfile::tempdir().unwrap();
+    let upstream = root.path().join("upstream");
+    fs::create_dir(&upstream).unwrap();
+    git(&upstream, &["init", "-q"]).unwrap();
+    let commit = |settings: &Settings| {
+        fs::write(upstream.join(FILE), export(settings).unwrap()).unwrap();
+        git(&upstream, &["add", FILE]).unwrap();
+        git(
+            &upstream,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "--no-gpg-sign",
+                "-qm",
+                "Fixture",
+            ],
+        )
+        .unwrap();
+    };
+    let mut settings = Settings {
+        repository: root.path().join("local").display().to_string(),
+        ..Default::default()
+    };
+    commit(&settings);
+    git(
+        root.path(),
+        &["clone", "--quiet", "--no-local", "upstream", "local"],
+    )
+    .unwrap();
+    let before = action(&settings, "preview", "").unwrap();
+    let mut remote = Settings::default();
+    remote
+        .profiles
+        .insert("sample".into(), vec!["ruff-standard".into()]);
+    commit(&remote);
+    let after = action(&settings, "pull", "").unwrap();
+    assert!(import(&mut settings, &before).is_err());
+    assert!(!settings.profiles.contains_key("sample"));
+    import(&mut settings, &after).unwrap();
+    assert_eq!(settings.profiles["sample"], ["ruff-standard"]);
+    assert!(!changed(&settings).unwrap());
+}
