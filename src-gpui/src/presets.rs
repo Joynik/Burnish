@@ -25,35 +25,9 @@ fn duplicate(s: &Value, factory: &Value, name: &str) -> Value {
     next
 }
 impl Workspace {
-    pub fn tool_tabs(&self, c: &Cx) -> Div {
-        let l = self.locale;
-        line().children(
-            [
-                ("paths", Page::Locations, l.t("Executables", "Программы")),
-                ("presets", Page::Presets, l.t("Presets", "Пресеты")),
-                ("profiles", Page::Profiles, l.t("Profiles", "Профили")),
-                ("levels", Page::Levels, l.t("Levels", "Уровни")),
-                ("factory", Page::Factory, l.t("Factory", "Заводские")),
-                (
-                    "tools-editor",
-                    Page::Tools,
-                    l.t("Tool editor", "Конструктор"),
-                ),
-                ("vars", Page::Variables, l.t("Variables", "Переменные")),
-            ]
-            .map(|(id, page, label)| {
-                act(id, label, c, move |s, w, c| {
-                    s.desk.local.clear();
-                    s.go(page, w, c)
-                })
-                .ghost()
-                .selected(self.desk.page == page)
-            }),
-        )
-    }
     pub fn factory(&self, c: &Cx) -> Div {
         let l = self.locale;
-        let mut body = stack().child(self.tool_tabs(c)).child(hint(
+        let mut body = stack().child(hint(
             l.t(
                 "Copy a built-in profile and all its presets.",
                 "Копия заводского профиля получит отдельные пресеты.",
@@ -191,7 +165,7 @@ impl Workspace {
         let name = &self.desk.preset;
         let p = &self.desk.draft;
         let target = self.desk.target.as_ref().or(self.project.as_ref());
-        let mut body = stack().child(self.tool_tabs(c)).child(
+        let mut body = stack().child(
             line()
                 .child(select(
                     "preset",

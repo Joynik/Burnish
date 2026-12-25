@@ -8,6 +8,13 @@
   list or a sortable table, edit project and tool settings, manage history and preview Git changes.
   Each app has its own settings, history and bundled CLI.
 
+### Changed
+
+- Navigate GPUI settings and tools in place and return to the previous page with ⌘[.
+- Show the selected check mode, language, theme and accent. Use the logo red for new GPUI setups.
+- Fit diagnostic columns to the available width. Match desktop searches by location and sort errors
+  before warnings and informational findings.
+
 ## 0.2.0 — 2026-12-25
 
 ### Added

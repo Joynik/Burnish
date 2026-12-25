@@ -3,6 +3,7 @@ mod checks;
 mod desk;
 mod feed;
 mod integrations;
+mod navigation;
 mod preferences;
 mod presentation;
 mod presets;
@@ -42,6 +43,7 @@ use serde_json::{Value, json};
 gpui_kit::actions!(
     burnish_ui,
     [
+        Back,
         PickProject,
         RunCheck,
         Search,
@@ -89,13 +91,14 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| json!({"args":["{file}:{line}:{column}"]}));
     let mut settings = dispatch("load", Value::Null)?;
     if !root.join("settings.toml").exists() {
-        settings["color"] = json!(3)
+        settings["color"] = json!(view::LOGO_RED)
     }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             cx.bind_keys([
+                KeyBinding::new("cmd-[", Back, None),
                 KeyBinding::new("cmd-o", PickProject, None),
                 KeyBinding::new("cmd-enter", RunCheck, None),
                 KeyBinding::new("cmd-f", Search, None),
@@ -125,8 +128,11 @@ fn main() -> Result<()> {
                     s.put("editor-args", editor["args"].to_string(), window, cx);
                     s.desk.editor = editor;
                     s.apply_theme(window, cx);
-                    if s.desk.settings["language"] == "ru" {
-                        s.language(&ToggleLocale, window, cx)
+                    if let Some(l) = Locale::OPTIONS
+                        .into_iter()
+                        .find(|l| s.desk.settings["language"] == l.language())
+                    {
+                        s.set_language(l, window, cx)
                     }
                     s.desk.persistent = true;
                     if let Some(path) = project.or_else(|| {
@@ -323,6 +329,7 @@ impl Workspace {
     }
 
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.desk.trail.retain(|v| !v.page.run_specific());
         self.generation += 1;
         self.copied = false;
         self.desk.meta = Value::Null;
@@ -506,6 +513,9 @@ impl Workspace {
                 match result {
                     Ok(v) => {
                         s.desk.editor = v;
+                        if s.desk.page == Page::Editor {
+                            s.desk.trail.pop();
+                        }
                         s.desk.page = Page::Check
                     }
                     Err(e) => s.error = Some(format!("{e:#}")),
@@ -556,8 +566,14 @@ impl Workspace {
         if self.desk.busy || self.pending || self.desk.confirm.is_some() {
             return;
         }
-        self.locale.0 = !self.locale.0;
-        let l = self.locale;
+        self.set_language(self.locale.next(), window, cx)
+    }
+
+    fn set_language(&mut self, l: Locale, window: &mut Window, cx: &mut Cx) {
+        if l == self.locale {
+            return;
+        }
+        self.locale = l;
         gpui_kit::component::set_locale(l.language());
         menus(l, cx);
         self.input.update(cx, |input, cx| {
@@ -660,6 +676,100 @@ mod request_tests {
                 s.put("errors", "-1", w, c);
                 assert!(s.request(c).is_err());
             })
+        })
+        .unwrap();
+    }
+}
+
+#[cfg(all(test, feature = "driver"))]
+mod navigation_tests {
+    use super::{AppContext, Page, WindowOptions, Workspace};
+    use gpui_kit::{TestAppContext, test::TestWindowExt};
+    #[gpui_kit::test]
+    async fn project_navigation_cannot_leak_local_overrides_into_tools(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle,|_,w,c|workspace.update(c,|s,c|{
+            s.desk.settings=serde_json::json!({"projects":{"/test":{"variables":{"key":"project"}}},"variables":{"key":"global"}});
+            s.visit(Page::Project,"/test".into(),w,c);
+            s.go(Page::Variables,w,c);
+            assert_eq!(s.section(),Page::Projects);
+            assert_eq!(s.scoped()["variables"]["key"],"project");
+            s.go(Page::Presets,w,c);
+            s.go(Page::Variables,w,c);
+            assert_eq!(s.section(),Page::Presets);
+            assert_eq!(s.scoped()["variables"]["key"],"global");
+            s.back(w,c);
+            s.back(w,c);
+            assert_eq!(s.scoped()["variables"]["key"],"project");
+            s.go(Page::Settings,w,c);
+            s.desk.settings["projects"]=serde_json::json!({});
+            s.back(w,c);
+            assert_eq!(s.desk.page,Page::Check);
+        })).unwrap();
+    }
+
+    #[gpui_kit::test]
+    async fn appearance_selects_current_values_and_uses_logo_red_by_default(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            w.render_frame(c);
+            assert_eq!(workspace.read(c).accent(), super::view::LOGO_RED);
+            w.click("settings", c);
+            w.click("pref-dark", c);
+            assert_eq!(w.find("theme").label(), Some("Dark"));
+            w.click("accent-2", c);
+            assert_eq!(workspace.read(c).accent(), 2);
+            w.click("pref-light", c);
+            assert_eq!(w.find("theme").label(), Some("Light"));
+            assert_eq!(workspace.read(c).accent(), 2);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    async fn sidebar_back_restores_the_previous_section_and_language(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            w.render_frame(c);
+            assert_eq!(w.find("language").label(), Some("EN"));
+            w.click("settings", c);
+            w.click("language", c);
+            assert_eq!(w.find("language").label(), Some("RU"));
+            assert_eq!(w.find("pref-language").label(), Some("Русский"));
+            w.click("tools", c);
+            w.click("profiles", c);
+            w.click("back", c);
+            assert_eq!(workspace.read(c).desk.page, Page::Presets);
+            w.click("back", c);
+            assert_eq!(workspace.read(c).desk.page, Page::Settings);
+            w.click("back", c);
+            assert_eq!(workspace.read(c).desk.page, Page::Check);
         })
         .unwrap();
     }

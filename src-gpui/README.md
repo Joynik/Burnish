@@ -22,6 +22,7 @@ For development, run `mise run start` and `mise run start:gpui` in separate term
 
 | Shortcut | Action |
 | --- | --- |
+| ⌘[ | Return to the previous page |
 | ⌘O | Choose a trusted folder |
 | ⌘Return | Run the selected level |
 | ⌘F | Search the report |
@@ -53,6 +54,15 @@ Each row groups ten actions for comparing the clients. Some controls have differ
 | Tools | Edit a tool, order arguments, test a parser, preview a command, search the catalog, filter by topic and group, select rules in batches, update or restore a catalog, load templates, manage signed packages |
 | Settings | Open or clear history, manage storage and limits, set global executables, change appearance and language, cancel jobs, link the CLI, link Skills, compare Git settings, review and send exports, pull and import profiles |
 
-Select **Table** for sortable columns. The list and table render visible rows on demand. They keep
-the complete run in memory. Select the elapsed time for timings and baseline actions. Open **Scope**
-for Git, incremental checks, quality gates and Doctor.
+Use the left rail for **Checks**, **Projects**, **Tools**, **History**, **Agents** and **Settings**.
+The next panel lists the sections for settings, tools or a configured project. The back arrow
+retraces your steps. The path above the page links to its parent.
+
+The toolbar shows the current language and theme. In **Settings → Appearance**, select a language,
+theme or accent. New GPUI installations use the logo red. Existing selections stay in place.
+
+Select **Table** for sortable columns. The table sizes columns from their headers and a sample of up
+to 256 filtered findings. Drag a divider to adjust it or double-click to fit its contents. The table
+recalculates widths when the panel, language or filter changes. The list and table render visible
+rows on demand. They keep the complete run in memory. Select the elapsed time for timings and
+baseline actions. Open **Scope** for Git, incremental checks, quality gates and Doctor.

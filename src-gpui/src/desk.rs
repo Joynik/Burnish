@@ -43,6 +43,7 @@ pub struct Desk {
     pub watch: Option<Task<()>>,
     pub busy: bool,
     pub page: Page,
+    pub trail: Vec<crate::navigation::Visit>,
     pub options: Value,
     pub data: Value,
     pub meta: Value,
@@ -110,6 +111,8 @@ pub fn act(
 ) -> Button {
     Button::new(id.into())
         .small()
+        .px_3()
+        .h_8()
         .outline()
         .label(label)
         .on_click(cx.listener(move |s, _, w, c| {
@@ -234,7 +237,7 @@ impl Workspace {
             s.desk.notice = s.locale.t("Saved", "Сохранено").into();
         })
     }
-    pub fn go(&mut self, page: Page, w: &mut Window, c: &mut Cx) {
+    pub fn enter(&mut self, page: Page, local: String, w: &mut Window, c: &mut Cx) {
         if self.desk.page == Page::Presets
             && let Ok(v) = self.candidate(c)
         {
@@ -244,9 +247,11 @@ impl Workspace {
         self.desk.watch = None;
         self.desk.notice.clear();
         self.desk.page = page;
+        self.desk.local = local;
         self.desk.data = Value::Null;
         self.error = None;
         match page {
+            Page::Exclusions => self.exclusions(w, c),
             Page::Catalog => self.load_catalog(w, c),
             Page::Tools => self.init_tool(w, c),
             Page::Agents => self.watch_jobs(c),
@@ -254,6 +259,7 @@ impl Workspace {
             Page::Locations => self.locate(w, c),
             Page::Storage => self.init_storage(w, c),
             Page::History => self.call("history", Value::Null, w, c, |s, v, _, _| s.desk.data = v),
+            Page::Usage => self.usage(w, c),
             Page::Project => self.prepare_project(w, c),
             Page::Presets => {
                 let name = if self.desk.settings["presets"][&self.desk.preset].is_null() {
@@ -306,35 +312,31 @@ impl Workspace {
             Page::Tools => (l.t("Tool editor", "Конструктор"), self.tool_editor(c)),
             Page::Catalog => (l.t("Rule catalog", "Каталог правил"), self.catalog(c)),
             Page::History => (l.t("History", "История"), self.history_view(c)),
-            Page::Settings => (l.t("Settings", "Настройки"), self.preferences(c)),
+            Page::Settings => (l.t("Appearance", "Внешний вид"), self.preferences(c)),
             Page::Locations => (l.t("Executables", "Программы"), self.locations(c)),
             Page::Agents => (l.t("Agents", "Агенты"), self.agents(c)),
             Page::Repository => ("Git", self.repository(c)),
             Page::Storage => (l.t("Storage", "Хранилище"), self.storage(c)),
             Page::Check => unreachable!(),
         };
-        div()
+        let body = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(stack().p_5().child(content))
+            .overflow_y_scrollbar()
+            .id(SharedString::from(format!("page-{:?}", self.desk.page)));
+        v_flex()
             .flex_1()
             .min_h_0()
+            .child(self.breadcrumbs(heading, c))
             .child(
-                stack()
-                    .px_8()
-                    .py_5()
-                    .child(
-                        line()
-                            .child(title(heading))
-                            .child(div().flex_1())
-                            .child(nav(
-                                "back",
-                                l.t("Back to checks", "К проверкам"),
-                                Page::Check,
-                                c,
-                            )),
-                    )
-                    .child(content),
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .children(self.sections(c))
+                    .child(body),
             )
-            .overflow_y_scrollbar()
-            .id(SharedString::from(format!("page-{:?}", self.desk.page)))
             .into_any_element()
     }
     pub fn messages(&self, c: &Cx) -> Div {

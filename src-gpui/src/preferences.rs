@@ -19,112 +19,128 @@ fn limit(s: &str) -> Result<u32> {
 }
 impl Workspace {
     pub fn preferences(&self, c: &Cx) -> Div {
+        use gpui_kit::component::{Icon, IconName as I};
         let l = self.locale;
-        let s = &self.desk.settings;
-        let mut body = stack().child(
-            card(c)
-                .child(
-                    line()
-                        .child(title(l.t("Appearance", "Внешний вид")))
-                        .child(div().flex_1())
-                        .child(act(
-                            "pref-language",
-                            l.t("Русский", "English"),
-                            c,
-                            |s, w, c| s.language(&ToggleLocale, w, c),
-                        ))
-                        .child(act(
-                            "pref-theme",
-                            if c.theme().is_dark() {
-                                l.t("Light", "Светлая")
-                            } else {
-                                l.t("Dark", "Тёмная")
-                            },
-                            c,
-                            |s, w, c| s.theme(&ToggleTheme, w, c),
-                        )),
-                )
-                .child(
-                    line().child(hint(l.t("Accent", "Акцент"), c)).children(
-                        [
-                            l.t("Blue", "Синий"),
-                            l.t("Red", "Красный"),
-                            l.t("Green", "Зелёный"),
-                            l.t("Amber", "Оранжевый"),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, label)| {
-                            act(format!("accent-{i}"), label, c, move |s, w, c| {
-                                s.desk.settings["color"] = json!(i);
-                                s.apply_theme(w, c);
-                                s.save(s.desk.settings.clone(), w, c)
-                            })
-                            .selected(s["color"] == i)
-                        }),
-                    ),
-                ),
-        );
-        for (page, id, label, desc) in [
-            (
-                Page::History,
-                "history-settings",
-                l.t("History", "История"),
-                l.t(
-                    "Saved runs and pinned baselines",
-                    "Проверки и закреплённые результаты",
-                ),
-            ),
-            (
-                Page::Storage,
-                "storage",
-                l.t("Storage", "Хранилище"),
-                l.t(
-                    "Folders, retention, database and cache",
-                    "Папки, сроки хранения, база данных и кеш",
-                ),
-            ),
-            (
-                Page::Locations,
-                "locations",
-                l.t("Executables", "Программы"),
-                l.t("Global paths and detection", "Общие пути и автопоиск"),
-            ),
-            (
-                Page::Agents,
-                "agents",
-                l.t("Agents", "Агенты"),
-                l.t(
-                    "CLI, Skills and running checks",
-                    "CLI, навыки и активные проверки",
-                ),
-            ),
-            (
-                Page::Repository,
-                "repository",
-                "Git",
-                l.t(
-                    "Sync profiles with a dedicated repository",
-                    "Синхронизация профилей с отдельным репозиторием",
-                ),
-            ),
-        ] {
-            body = body
-                .child(card(c).child(line().child(nav(id, label, page, c)).child(hint(desc, c))))
-        }
-        body
-    }
-    pub fn settings_back(&self, c: &Cx) -> Div {
-        line().child(nav(
-            "settings-back",
-            self.locale.t("Settings", "Настройки"),
-            Page::Settings,
+        let dark = c.theme().is_dark();
+        let language = select(
+            "pref-language",
+            l.name(),
+            Locale::OPTIONS.map(|item| item.name().to_string()).to_vec(),
             c,
-        ))
+            |s, name, w, c| {
+                if let Some(language) = Locale::OPTIONS.into_iter().find(|l| l.name() == name) {
+                    s.set_language(language, w, c);
+                }
+            },
+        );
+        let choice = |button: Button, active: bool| {
+            button
+                .h(px(40.))
+                .px_3()
+                .rounded_lg()
+                .selected(active)
+                .bg(c.theme().background)
+                .border_1()
+                .border_color(c.theme().border)
+                .when(active, |b| {
+                    b.border_color(c.theme().primary)
+                        .bg(c.theme().primary.opacity(0.14))
+                        .text_color(c.theme().primary)
+                        .font_weight(FontWeight::SEMIBOLD)
+                })
+        };
+        let themes = line().children(
+            [
+                ("pref-light", false, I::Sun, l.t("Light", "Светлая")),
+                ("pref-dark", true, I::Moon, l.t("Dark", "Тёмная")),
+            ]
+            .map(|(id, value, icon, label)| {
+                choice(
+                    act(id, label, c, move |s, w, c| {
+                        if c.theme().is_dark() != value {
+                            s.theme(&ToggleTheme, w, c)
+                        }
+                    })
+                    .icon(icon),
+                    value == dark,
+                )
+                .child(Icon::new(I::Check).small().opacity(if value == dark {
+                    1.
+                } else {
+                    0.
+                }))
+            }),
+        );
+        let accents = line().children(
+            [
+                l.t("Indigo", "Индиго"),
+                l.t("Red", "Красный"),
+                l.t("Teal", "Бирюзовый"),
+                l.t("Amber", "Янтарный"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let active = self.accent() == i;
+                let color = view::swatch(dark, i);
+                let dot = h_flex()
+                    .justify_center()
+                    .size_5()
+                    .rounded_full()
+                    .bg(color)
+                    .when(active, |v| {
+                        v.child(Icon::new(I::Check).small().text_color(
+                            if dark || i == view::LOGO_RED {
+                                rgb(0x09090c)
+                            } else {
+                                rgb(0xffffff)
+                            },
+                        ))
+                    });
+                choice(
+                    act(format!("accent-{i}"), label, c, move |s, w, c| {
+                        if s.accent() == i {
+                            return;
+                        }
+                        s.desk.settings["color"] = json!(i);
+                        s.apply_theme(w, c);
+                        if s.desk.persistent {
+                            s.save(s.desk.settings.clone(), w, c)
+                        }
+                    }),
+                    active,
+                )
+                .child(dot)
+            }),
+        );
+        let row = |label: &'static str, content: AnyElement| {
+            h_flex()
+                .gap_3()
+                .py_2()
+                .child(
+                    div()
+                        .w(px(110.))
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().child(content))
+        };
+        let rule = || div().h(px(1.)).w_full().bg(c.theme().border);
+        card(c)
+            .p_5()
+            .child(row(
+                l.t("Language", "Язык"),
+                div().w(px(176.)).child(language).into_any_element(),
+            ))
+            .child(rule())
+            .child(row(l.t("Theme", "Тема"), themes.into_any_element()))
+            .child(rule())
+            .child(row(l.t("Accent", "Акцент"), accents.into_any_element()))
     }
     pub fn history_view(&self, c: &Cx) -> Div {
         let l = self.locale;
-        let mut body = stack().child(self.settings_back(c));
+        let mut body = stack();
         if rows(&self.desk.data).is_empty() {
             return body.child(hint(l.t("No saved runs", "Пока нет проверок"), c));
         }
@@ -230,7 +246,7 @@ impl Workspace {
         let total = records.iter().filter_map(|r| r[2].as_u64()).sum::<u64>();
         let mut body = stack()
             .child(
-                self.settings_back(c)
+                line()
                     .child(title(bytes(total)))
                     .child(div().flex_1())
                     .child(act(
@@ -346,15 +362,13 @@ impl Workspace {
     }
     pub fn locations(&self, c: &Cx) -> Div {
         let l = self.locale;
-        let mut body = stack()
-            .child(self.tool_tabs(c))
-            .child(self.settings_back(c).child(hint(
-                l.t(
-                    "Project paths take priority.",
-                    "Пути проекта имеют приоритет.",
-                ),
-                c,
-            )));
+        let mut body = stack().child(line().child(hint(
+            l.t(
+                "Project paths take priority.",
+                "Пути проекта имеют приоритет.",
+            ),
+            c,
+        )));
         for name in burnish::adapters::names().chain(["uv", "mise"]) {
             let key = format!("global-{name}");
             let status = if !self.desk.data["tools"][name].is_string() {

@@ -303,11 +303,13 @@ impl Workspace {
                         ),
                         c,
                     ))
-                    .child(div().flex_1().child(string(if l.0 && r["ru"].is_string() {
-                        &r["ru"]
-                    } else {
-                        &r["en"]
-                    }))),
+                    .child(div().flex_1().child(string(
+                        if l == Locale::Russian && r["ru"].is_string() {
+                            &r["ru"]
+                        } else {
+                            &r["en"]
+                        },
+                    ))),
             )
         }
         body

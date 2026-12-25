@@ -10,11 +10,30 @@ use gpui_kit::{
 };
 
 #[derive(Clone, Copy, Default, PartialEq)]
-pub(crate) struct Locale(pub(crate) bool);
+pub(crate) enum Locale {
+    #[default]
+    English,
+    Russian,
+}
 
 impl Locale {
+    pub(crate) const OPTIONS: [Self; 2] = [Self::Russian, Self::English];
+    pub(crate) fn name(self) -> &'static str {
+        self.t("English", "Русский")
+    }
+    pub(crate) fn next(self) -> Self {
+        let current = Self::OPTIONS
+            .iter()
+            .position(|l| *l == self)
+            .unwrap_or_default();
+        Self::OPTIONS[(current + 1) % Self::OPTIONS.len()]
+    }
+
     pub(crate) fn t(self, en: &'static str, ru: &'static str) -> &'static str {
-        if self.0 { ru } else { en }
+        match self {
+            Self::Russian => ru,
+            Self::English => en,
+        }
     }
 
     pub(crate) fn language(self) -> &'static str {
@@ -114,6 +133,17 @@ pub(crate) struct Diagnostics {
     grid: Option<Grid>,
 }
 
+// Match the order used by the core when it serves a sorted desktop page.
+fn priority(f: &Finding) -> u8 {
+    use burnish::outcome::Severity;
+    match f.severity {
+        Severity::Error => 0,
+        Severity::Warning => 1,
+        Severity::Info => 2,
+        Severity::Custom(_) => 3,
+    }
+}
+
 impl Diagnostics {
     pub(crate) fn count(&self) -> usize {
         self.visible.len()
@@ -139,11 +169,7 @@ impl Diagnostics {
             {
                 continue;
             }
-            if self.query.is_empty()
-                || [&f.code, &f.message, &f.file, &f.tool]
-                    .iter()
-                    .any(|s| s.to_lowercase().contains(&self.query))
-            {
+            if self.query.is_empty() || f.compact().to_lowercase().contains(&self.query) {
                 self.visible.push(ix);
             }
         }
@@ -154,7 +180,7 @@ impl Diagnostics {
                     0 => x.code.cmp(&y.code),
                     1 => (&x.file, x.line, x.column).cmp(&(&y.file, y.line, y.column)),
                     2 => x.message.cmp(&y.message),
-                    4 => x.severity.as_str().cmp(y.severity.as_str()),
+                    4 => priority(x).cmp(&priority(y)),
                     5 => x.change.as_str().cmp(y.change.as_str()),
                     _ => x.tool.cmp(&y.tool),
                 };
@@ -466,6 +492,31 @@ mod tests {
     }
 
     #[test]
+    fn search_matches_the_desktop_location_and_severity_string() {
+        let mut d = sample();
+        d.query = "demo.py:12:1 warning ruff f401".into();
+        assert_eq!(d.filter(None), Some(0));
+        assert_eq!(d.count(), 1);
+        assert_eq!(d.row(0).unwrap().0, 2);
+    }
+
+    #[test]
+    fn severity_sort_uses_diagnostic_priority_instead_of_alphabetical_order() {
+        let mut d = sample();
+        let rows = &mut Arc::get_mut(d.run.as_mut().unwrap()).unwrap().findings;
+        rows.push(finding("I", 4, Severity::Info, false));
+        rows.push(finding(
+            "Other",
+            5,
+            Severity::Custom("advice".into()),
+            false,
+        ));
+        d.sort = Some((4, false));
+        d.filter(None);
+        assert_eq!(d.visible, vec![2, 1, 3, 4]);
+    }
+
+    #[test]
     fn filters_intersect_and_preserve_the_stored_finding_number() {
         let mut d = sample();
         d.query = "demo".into();
@@ -514,11 +565,14 @@ mod tests {
             ("warning", "Warnings", "Предупреждения"),
             ("info", "Info", "Сведения"),
         ] {
-            assert_eq!(Locale(false).severity(key), en);
-            assert_eq!(Locale(true).severity(key), ru);
+            assert_eq!(Locale::English.severity(key), en);
+            assert_eq!(Locale::Russian.severity(key), ru);
         }
-        assert_eq!(Locale(true).status(StepStatus::TimedOut), "Время истекло");
-        assert_eq!(Locale(false).status(StepStatus::Cancelled), "Cancelled");
+        assert_eq!(
+            Locale::Russian.status(StepStatus::TimedOut),
+            "Время истекло"
+        );
+        assert_eq!(Locale::English.status(StepStatus::Cancelled), "Cancelled");
     }
 }
 
@@ -532,7 +586,7 @@ mod grid_tests {
     ) {
         cx.update(gpui_kit::init);
         cx.update(|c| {
-            for locale in [Locale(false), Locale(true)] {
+            for locale in [Locale::English, Locale::Russian] {
                 let d = Diagnostics {
                     locale,
                     ..Default::default()

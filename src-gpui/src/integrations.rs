@@ -51,7 +51,7 @@ impl Workspace {
         let l = self.locale;
         let path = string(&self.desk.settings["repository"]);
         let d = &self.desk.data;
-        let mut body=stack().child(self.settings_back(c)).child(card(c).child(title(l.t("Dedicated Git repository","Отдельный репозиторий Git")))
+        let mut body=stack().child(card(c).child(title(l.t("Dedicated Git repository","Отдельный репозиторий Git")))
         .child(hint(l.t("Use a trusted repository containing only burnish.toml. Review before pushing to origin.","Выберите доверенный репозиторий только с burnish.toml. Проверьте файл перед отправкой в origin."),c))
         .child(line().child(code(path.clone(),c)).child(act("choose-repo",l.t("Choose…","Выбрать…"),c,|s,w,c|s.browse(Some("repository"),w,c)))));
         if path.is_empty() {
@@ -152,7 +152,7 @@ impl Workspace {
             p.parent()
                 .is_some_and(|dir| dir.ends_with("Contents/MacOS") && dir.join("burnish").is_file())
         });
-        let mut body = stack().child(self.settings_back(c)).child(
+        let mut body = stack().child(
             line()
                 .child(title(l.t("Skill scope", "Область навыка")))
                 .child(select(

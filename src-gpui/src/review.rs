@@ -123,13 +123,18 @@ impl Workspace {
                     })
                     .ghost()
                     .selected(key == d.mode)
+                    .when(key == d.mode, |b| {
+                        b.bg(c.theme().accent)
+                            .text_color(c.theme().primary)
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
                 }),
         );
         tabs = tabs.child(div().flex_1()).child(act(
             "exclusions",
             l.t("Exclusions", "Исключения"),
             c,
-            |s, w, c| s.exclusions(w, c),
+            |s, w, c| s.go(Page::Exclusions, w, c),
         ));
         for (key, label) in [
             ("original", l.t("Raw", "Исходный")),
@@ -292,9 +297,8 @@ impl Workspace {
         }
         b
     }
-    fn exclusions(&mut self, w: &mut Window, c: &mut Cx) {
-        self.call("exclusions", json!(self.path()), w, c, |s, v, w, c| {
-            s.go(Page::Exclusions, w, c);
+    pub fn exclusions(&mut self, w: &mut Window, c: &mut Cx) {
+        self.call("exclusions", json!(self.path()), w, c, |s, v, _, _| {
             s.desk.data = v
         })
     }

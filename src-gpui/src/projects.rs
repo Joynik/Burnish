@@ -9,28 +9,35 @@ pub fn select(
     c: &Cx,
     choose: impl Fn(&mut Workspace, String, &mut Window, &mut Cx) + 'static,
 ) -> AnyElement {
+    let label = label.into();
     let owner = c.weak_entity();
     let choose = Rc::new(choose);
     Button::new(id.into())
         .small()
+        .h_8()
+        .px_3()
         .outline()
-        .label(label)
+        .label(label.clone())
         .icon(gpui_kit::component::IconName::ChevronDown)
         .dropdown_menu(move |mut menu, _, _| {
             for name in &items {
                 let name = name.clone();
                 let owner = owner.clone();
                 let choose = choose.clone();
-                menu = menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, w, c| {
-                    owner
-                        .update(c, |s, c| {
-                            if !s.desk.busy && !s.pending && s.desk.confirm.is_none() {
-                                choose(s, name.clone(), w, c);
-                                c.notify()
-                            }
-                        })
-                        .ok();
-                }))
+                menu = menu.item(
+                    PopupMenuItem::new(name.clone())
+                        .checked(name == label.as_ref())
+                        .on_click(move |_, w, c| {
+                            owner
+                                .update(c, |s, c| {
+                                    if !s.desk.busy && !s.pending && s.desk.confirm.is_none() {
+                                        choose(s, name.clone(), w, c);
+                                        c.notify()
+                                    }
+                                })
+                                .ok();
+                        }),
+                )
             }
             menu
         })
@@ -120,10 +127,7 @@ impl Workspace {
                                 format!("edit-{i}"),
                                 l.t("Configure", "Настроить"),
                                 c,
-                                move |s, w, c| {
-                                    s.desk.local = b.clone();
-                                    s.go(Page::Project, w, c)
-                                },
+                                move |s, w, c| s.visit(Page::Project, b.clone(), w, c),
                             ))
                             .child(act(
                                 format!("forget-{i}"),
@@ -179,83 +183,48 @@ impl Workspace {
     pub fn project_config(&self, c: &Cx) -> Div {
         let l = self.locale;
         let p = &self.desk.data;
-        let mut body = stack()
-            .child(title(self.desk.local.clone()))
-            .child(
-                line()
-                    .child(nav(
-                        "projects-back",
-                        l.t("Projects", "Проекты"),
-                        Page::Projects,
-                        c,
-                    ))
-                    .child(nav(
-                        "local-vars",
-                        l.t("Variables", "Переменные"),
-                        Page::Variables,
-                        c,
-                    ))
-                    .child(nav(
-                        "local-profiles",
-                        l.t("Profiles", "Профили"),
-                        Page::Profiles,
-                        c,
-                    ))
-                    .child(nav(
-                        "local-levels",
-                        l.t("Levels", "Уровни"),
-                        Page::Levels,
-                        c,
-                    ))
-                    .child(act(
-                        "usage",
-                        l.t("Project data", "Данные проекта"),
-                        c,
-                        |s, w, c| s.usage(w, c),
-                    )),
-            )
-            .child(
-                card(c)
-                    .child(self.field(
-                        "languages",
-                        l.t(
-                            "Languages · python, rust, javascript",
-                            "Языки · python, rust, javascript",
-                        ),
-                        c,
-                    ))
-                    .child(
-                        line().child(
-                            act(
-                                "save-project",
-                                l.t("Save languages and tools", "Сохранить языки и инструменты"),
-                                c,
-                                move |s, _, c| {
-                                    let mut next = s.desk.settings.clone();
-                                    let draft = &mut next["projects"][&s.desk.local];
-                                    draft["languages"] = json!(csv(&s.read("languages", c)));
-                                    draft["runners"] = s.desk.data["runners"].clone();
-                                    for tool in s.tools() {
-                                        let path = s.read(&format!("path-{tool}"), c);
-                                        if path.is_empty() {
-                                            remove(&mut draft["paths"], &tool)
-                                        } else {
-                                            draft["paths"][&tool] = path.into()
-                                        }
-                                    }
-                                    s.ask(
-                                        l.t(
-                                            "Trust these executable paths and runners?",
-                                            "Доверять этим программам и способам запуска?",
-                                        ),
-                                        move |s, w, c| s.save(next, w, c),
-                                    )
-                                },
-                            )
-                            .primary(),
-                        ),
+        let mut body = stack().child(
+            card(c)
+                .child(self.field(
+                    "languages",
+                    l.t(
+                        "Languages · python, rust, javascript",
+                        "Языки · python, rust, javascript",
                     ),
-            );
+                    c,
+                ))
+                .child(
+                    line().child(
+                        act(
+                            "save-project",
+                            l.t("Save languages and tools", "Сохранить языки и инструменты"),
+                            c,
+                            move |s, _, c| {
+                                let mut next = s.desk.settings.clone();
+                                let draft = &mut next["projects"][&s.desk.local];
+                                draft["languages"] = json!(csv(&s.read("languages", c)));
+                                draft["runners"] = s.desk.data["runners"].clone();
+                                for tool in s.tools() {
+                                    let path = s.read(&format!("path-{tool}"), c);
+                                    if path.is_empty() {
+                                        remove(&mut draft["paths"], &tool)
+                                    } else {
+                                        draft["paths"][&tool] = path.into()
+                                    }
+                                }
+                                s.ask(
+                                    l.t(
+                                        "Trust these executable paths and runners?",
+                                        "Доверять этим программам и способам запуска?",
+                                    ),
+                                    move |s, w, c| s.save(next, w, c),
+                                )
+                            },
+                        )
+                        .primary(),
+                    ),
+                ),
+        );
         for tool in self.tools() {
             let mut group = line().child(div().w_24().child(tool.clone()));
             for key in ["", "uv", "mise"] {
@@ -283,22 +252,19 @@ impl Workspace {
         }
         body
     }
-    fn usage(&mut self, w: &mut Window, c: &mut Cx) {
+    pub fn usage(&mut self, w: &mut Window, c: &mut Cx) {
         self.call(
             "project_data",
             json!(self.desk.local),
             w,
             c,
-            |s, v, w, c| {
-                s.go(Page::Usage, w, c);
-                s.desk.data = v
-            },
+            |s, v, _, _| s.desk.data = v,
         )
     }
     pub fn usage_view(&self, c: &Cx) -> Div {
         let l = self.locale;
         let data = &self.desk.data;
-        let mut body = stack().child(self.local_back(c)).child(title(format!(
+        let mut body = stack().child(title(format!(
             "{}   {}    ·    {}   {}",
             data["runs"],
             l.t("runs", "проверок"),
@@ -338,19 +304,6 @@ impl Workspace {
             ),
         )
     }
-    pub fn local_back(&self, c: &Cx) -> Div {
-        if self.desk.local.is_empty() {
-            return self.tool_tabs(c);
-        }
-        line()
-            .child(nav(
-                "project-back",
-                self.locale.t("Project", "Проект"),
-                Page::Project,
-                c,
-            ))
-            .child(hint(self.desk.local.clone(), c))
-    }
     pub fn scoped(&self) -> &Value {
         if self.desk.local.is_empty() {
             &self.desk.settings
@@ -361,7 +314,7 @@ impl Workspace {
     pub fn variables(&self, c: &Cx) -> Div {
         let l = self.locale;
         let vars = &self.scoped()["variables"];
-        let mut body = stack().child(self.local_back(c)).child(
+        let mut body = stack().child(
             card(c).child(
                 line()
                     .child(self.field("var", l.t("Name", "Имя"), c))
@@ -424,7 +377,7 @@ impl Workspace {
         body
     }
     pub fn levels(&self, c: &Cx) -> Div {
-        let mut body = stack().child(self.local_back(c));
+        let mut body = stack();
         let mut profiles = keys(&self.desk.settings["profiles"]);
         if !self.desk.local.is_empty() {
             profiles.extend(keys(&self.scoped()["profiles"]));
@@ -521,7 +474,7 @@ impl Workspace {
                     })),
             )
         }
-        let mut body = stack().child(self.local_back(c)).child(edit);
+        let mut body = stack().child(edit);
         for name in keys(profiles) {
             let steps = profiles[&name].clone();
             body = body.child(

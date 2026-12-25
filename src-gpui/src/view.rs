@@ -21,10 +21,26 @@ pub(super) fn example() -> PathBuf {
     })
 }
 
+pub(super) const LOGO_RED: usize = 1;
+pub(super) fn swatch(dark: bool, index: usize) -> Hsla {
+    let palette = if dark {
+        [0x8588ff, 0xf43206, 0x16cfbd, 0xffa81a]
+    } else {
+        [0x5445e7, 0xf43206, 0x007872, 0xb65500]
+    };
+    rgb(palette[index]).into()
+}
+
 impl Workspace {
+    pub(super) fn accent(&self) -> usize {
+        self.desk.settings["color"]
+            .as_u64()
+            .filter(|&i| i < 4)
+            .map_or(LOGO_RED, |i| i as usize)
+    }
     pub(super) fn apply_theme(&self, w: &mut Window, c: &mut Cx) {
         let dark = self.desk.settings["dark"] == true;
-        let i = self.desk.settings["color"].as_u64().unwrap_or(0).min(3) as usize;
+        let i = self.accent();
         Theme::change(
             if dark {
                 ThemeMode::Dark
@@ -35,18 +51,25 @@ impl Workspace {
             c,
         );
         Theme::update(c, |t| {
-            let palette = if dark {
-                [0x96baff, 0xff93ab, 0x70dcbb, 0xffaf77]
-            } else {
-                [0x334ed3, 0xbc264c, 0x057657, 0xbc480e]
-            };
             let colors = &mut t.colors;
-            colors.primary = rgb(palette[i]).into();
-            colors.primary_foreground = rgb(if dark { 0x171720 } else { 0xffffff }).into();
+            // Use a lighter or darker shade for small text on a neutral surface.
+            colors.primary = if i == LOGO_RED {
+                rgb(if dark { 0xff6949 } else { 0xc12804 }).into()
+            } else {
+                swatch(dark, i)
+            };
+            colors.primary_foreground = rgb(if dark { 0x14141c } else { 0xffffff }).into();
             colors.background = rgb(if dark { 0x191921 } else { 0xfffefd }).into();
             colors.sidebar = rgb(if dark { 0x22222d } else { 0xf5f5f9 }).into();
             colors.accent = colors.primary.opacity(0.12);
             colors.ring = colors.primary;
+            colors.table = colors.background;
+            colors.table_head = colors.sidebar;
+            colors.table_head_foreground = rgb(if dark { 0xcecedb } else { 0x535362 }).into();
+            colors.table_active = colors.primary.opacity(0.13);
+            colors.table_active_border = colors.primary.opacity(0.45);
+            colors.table_hover = colors.primary.opacity(0.07);
+            colors.table_row_border = colors.border.opacity(0.65);
         });
     }
     pub(super) fn theme(&mut self, _: &ToggleTheme, w: &mut Window, c: &mut Cx) {
@@ -65,6 +88,9 @@ impl Workspace {
         v_flex()
             .h_full()
             .w_16()
+            .flex_shrink_0()
+            .border_r_1()
+            .border_color(c.theme().border)
             .items_center()
             .py_4()
             .gap_3()
@@ -128,7 +154,7 @@ impl Workspace {
             .icon(icon)
             .tooltip(label)
             .accessibility_label(label)
-            .when(self.desk.page == page, |b| {
+            .when(self.section() == page, |b| {
                 b.custom(
                     gpui_kit::component::button::ButtonCustomVariant::new(c)
                         .color(c.theme().primary)
@@ -152,19 +178,17 @@ impl Workspace {
                     .into_owned()
             })
             .unwrap_or_else(|| l.t("No project selected", "Проект не выбран").into());
-        let theme = if cx.theme().is_dark() {
-            IconName::Sun
-        } else {
-            IconName::Moon
-        };
-        let switch = l.t("Switch theme", "Сменить тему");
         h_flex()
             .px_4()
             .py_3()
-            .gap_3()
+            .gap_2()
             .flex_shrink_0()
             .border_b_1()
             .border_color(cx.theme().border)
+            .when(
+                !self.desk.trail.is_empty() && self.desk.page == Page::Check,
+                |bar| bar.child(self.previous(cx)),
+            )
             .child(
                 Button::new("open")
                     .outline()
@@ -201,13 +225,33 @@ impl Workspace {
             )
             .child(
                 h_flex()
-                    .gap_1()
+                    .gap(px(3.))
+                    .p_1()
+                    .rounded_xl()
+                    .flex_shrink_0()
+                    .bg(if cx.theme().is_dark() {
+                        rgb(0x111118)
+                    } else {
+                        rgb(0xeeeef4)
+                    })
                     .children(["light", "standard", "strict"].map(|level| {
                         Button::new(level)
                             .ghost()
                             .small()
                             .label(l.level(level))
+                            .h(px(34.))
+                            .px_4()
+                            .rounded_lg()
                             .selected(level == self.level)
+                            .when(level == self.level, |b| {
+                                b.bg(swatch(cx.theme().is_dark(), self.accent()))
+                                    .text_color(if self.accent() == LOGO_RED {
+                                        rgb(0x0c0908).into()
+                                    } else {
+                                        cx.theme().primary_foreground
+                                    })
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
                             .disabled(self.pending || self.desk.busy || self.desk.confirm.is_some())
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 if !this.pending && this.level != level {
@@ -245,20 +289,36 @@ impl Workspace {
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.check(&RunCheck, w, cx)))
             })
+            .child(self.quick_settings(cx))
+    }
+
+    pub(super) fn quick_settings(&self, c: &Cx) -> Div {
+        let l = self.locale;
+        let (icon, theme) = if c.theme().is_dark() {
+            (IconName::Moon, l.t("Dark", "Тёмная"))
+        } else {
+            (IconName::Sun, l.t("Light", "Светлая"))
+        };
+        let disabled = self.pending || self.desk.busy || self.desk.confirm.is_some();
+        h_flex()
+            .gap_1()
+            .flex_shrink_0()
             .child(
                 Button::new("language")
                     .ghost()
-                    .label(l.t("RU", "EN"))
-                    .tooltip(l.t("Русский", "English"))
-                    .on_click(cx.listener(|this, _, w, cx| this.language(&ToggleLocale, w, cx))),
+                    .label(l.language().to_uppercase())
+                    .tooltip(format!("{}   ⇧⌘L", l.name()))
+                    .disabled(disabled)
+                    .on_click(c.listener(|s, _, w, c| s.language(&ToggleLocale, w, c))),
             )
             .child(
                 Button::new("theme")
                     .ghost()
-                    .icon(theme)
-                    .accessibility_label(switch)
-                    .tooltip(switch)
-                    .on_click(cx.listener(|this, _, w, cx| this.theme(&ToggleTheme, w, cx))),
+                    .icon(icon)
+                    .accessibility_label(theme)
+                    .tooltip(format!("{theme}   ⇧⌘D"))
+                    .disabled(disabled)
+                    .on_click(c.listener(|s, _, w, c| s.theme(&ToggleTheme, w, c))),
             )
     }
 
@@ -823,6 +883,7 @@ impl Render for Workspace {
             .text_color(cx.theme().foreground)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::move_selection))
+            .on_action(cx.listener(|s, _: &Back, w, c| s.back(w, c)))
             .on_action(cx.listener(Self::pick))
             .on_action(cx.listener(Self::check))
             .on_action(cx.listener(Self::language))
@@ -848,7 +909,10 @@ impl Render for Workspace {
                         .flex_1()
                         .min_w_0()
                         .h_full()
-                        .child(self.toolbar(cx))
+                        .when(
+                            matches!(self.desk.page, Page::Check | Page::Scope | Page::Plan),
+                            |v| v.child(self.toolbar(cx)),
+                        )
                         .child(self.messages(cx))
                         .child(if self.desk.page != Page::Check {
                             self.panel(cx)

@@ -204,7 +204,7 @@ impl Workspace {
     pub fn tool_editor(&self, c: &Cx) -> Div {
         let l = self.locale;
         let d = &self.desk.data;
-        let mut body = stack().child(self.tool_tabs(c)).child(
+        let mut body = stack().child(
             line()
                 .child(select(
                     "templates",

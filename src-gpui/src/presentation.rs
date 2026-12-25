@@ -1,7 +1,7 @@
 use super::*;
 impl Locale {
     pub fn label(self, key: &str) -> String {
-        if !self.0 {
+        if self != Self::Russian {
             return key.into();
         }
         match key {
@@ -50,7 +50,7 @@ impl Locale {
     }
     pub fn warning(self, message: &str) -> String {
         let mut text = message.to_owned();
-        if self.0 {
+        if self == Self::Russian {
             for (en, ru) in [
                 (
                     "External cache unavailable. Using local cache.",
