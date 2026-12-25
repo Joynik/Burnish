@@ -2,7 +2,7 @@
 
 use super::Backend;
 use std::ffi::{OsStr, OsString};
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 use std::process::Command;
 
@@ -43,9 +43,20 @@ impl Backend for Seatbelt {
             .arg(param)
             .arg("-D")
             .arg(external)
-            .args(["-p", include_str!("macos.sb")])
-            .arg(executable)
-            .args(args);
+            .args(["-p", include_str!("macos.sb")]);
+        // Resolve the interpreter without inheriting the caller's search path.
+        const HEADER: &[u8; 20] = b"#!/usr/bin/env node\n";
+        let mut bytes = [0; HEADER.len()];
+        if executable.is_file()
+            && std::fs::File::open(executable)
+                .and_then(|mut file| file.read_exact(&mut bytes))
+                .is_ok()
+            && bytes == *HEADER
+        {
+            let node = crate::engine::resolve("node").map_err(io::Error::other)?;
+            command.arg(node).arg("--");
+        }
+        command.arg(executable).args(args);
         Ok(command)
     }
 }

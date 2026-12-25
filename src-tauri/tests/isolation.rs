@@ -174,3 +174,23 @@ fn timeout_stops_the_tool() {
     .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::TimedOut);
 }
+
+#[test]
+fn node_scripts_run_with_restricted_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let script = f.project().join("check.js");
+    fs::write(
+        &script,
+        "#!/usr/bin/env node\nconsole.log(process.env.PATH, process.argv[2]);",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = run(&f.project(), &f.work(), &script, &["example".as_ref()]).unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "/usr/bin:/bin example",
+        "{output:?}"
+    );
+    success(output);
+}
