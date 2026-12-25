@@ -6,6 +6,7 @@ import { Catalog } from "./catalog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
+import { Retention, StepEditor } from "./controls";
 import { Editor, Profiles } from "./editor";
 import { useEvent } from "./event";
 import { Pick, Row, Seg } from "./fields";
@@ -105,6 +106,7 @@ export function Tools({ s, t, save }: Props) {
                             value={name}
                             set={select}
                         />
+                        <StepEditor key={name} {...{ s, t, save, name, select }} />
                         <Row title={t("Use project settings", "Использовать настройки проекта")}>
                             <Switch checked={p.project_mode} onCheckedChange={toggleProject} />
                         </Row>
@@ -309,7 +311,10 @@ export function Preferences({
                         );
                     })
                 ) : (
-                    <Data key={j} history={j === 1} open={open} t={t} />
+                    <>
+                        <Data key={j} history={j === 1} open={open} t={t} />
+                        {j === 2 && <Retention {...{ s, t, save }} />}
+                    </>
                 );
             }}
         </Panel>

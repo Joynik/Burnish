@@ -101,10 +101,17 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
     if !req.no_doctor {
         plan::doctor(&plan, &settings)?;
     }
+    let cache = settings.directory(&root, "cache")?;
+    let mut warning = String::new();
+    if !settings.cache.is_empty() && cache != Path::new(&settings.cache) {
+        warning = "External cache unavailable. Using local cache.".into()
+    }
+    crate::maintenance::log(&root, "application", "check started");
     let mut reports = vec![];
     for step in &plan {
         job.step(&step.tool)?;
-        let res = run_step(step, &temp, &project, &targets, &settings);
+        let lease = crate::maintenance::Cache::for_tool(&project, &cache, &step.tool)?;
+        let res = run_step(step, &temp, &project, &targets, &settings, &lease.path);
         let report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
             status: "failed".into(),
@@ -114,6 +121,15 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
         });
         let stop = (report.status == "failed" && step.settings.stop_on_error)
             || (report.status == "findings" && step.settings.stop_on_findings);
+        crate::maintenance::log(
+            &root,
+            if matches!(report.status.as_str(), "passed" | "findings") {
+                "runner"
+            } else {
+                "errors"
+            },
+            &report.status,
+        );
         reports.push(report);
         if stop {
             break;
@@ -124,12 +140,15 @@ pub fn execute_from(req: &Request, source: &str) -> Result<Run> {
         targets,
         compared_to: None,
         resolved: vec![],
-        warning: String::new(),
+        warning,
         project: project.display().to_string(),
         plan,
         reports,
     };
     crate::history::record(&db, &mut run, &settings)?;
+    if crate::maintenance::prune(&root, &settings).is_err() {
+        crate::maintenance::log(&root, "errors", "cache cleanup failed")
+    }
     Ok(run)
 }
 fn run_step(
@@ -138,6 +157,7 @@ fn run_step(
     project: &Path,
     targets: &[String],
     settings: &Settings,
+    cache: &Path,
 ) -> Result<Report> {
     ensure!(
         step.executable.is_absolute() && step.executable.is_file(),
@@ -148,10 +168,10 @@ fn run_step(
     let work = tempfile::tempdir_in(temp)?;
     if let Some(value) = settings.tools.get(&step.tool) {
         let tool: crate::custom::Tool = serde_json::from_value(value.clone())?;
-        return tool.run(step, project, work.path(), targets, settings);
+        return tool.run(step, project, work.path(), targets, settings, cache);
     }
     if matches!(step.tool.as_str(), "cargo" | "clippy" | "ty") {
-        return crate::native::run(step, work.path(), project, targets);
+        return crate::native::run(step, work.path(), project, targets, cache);
     }
     ensure!(step.tool == "ruff", "unsupported tool");
     let p = &step.settings;
@@ -176,12 +196,13 @@ fn run_step(
     if targets.is_empty() {
         args.push(".".into())
     }
-    let output = sandbox::timed(
+    let output = sandbox::cached(
         &step.directory,
         work.path(),
         &step.executable,
         &args.iter().map(|s| s.as_ref()).collect::<Vec<_>>(),
         p.timeout,
+        cache,
     )?;
     let original = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();

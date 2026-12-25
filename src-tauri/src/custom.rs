@@ -23,6 +23,7 @@ impl Tool {
         work: &Path,
         targets: &[String],
         s: &Settings,
+        cache: &Path,
     ) -> Result<Report> {
         ensure!(self.trusted, "review and trust the tool before use");
         ensure!(
@@ -38,7 +39,7 @@ impl Tool {
         for (key, path) in [
             ("config", file.clone()),
             ("temp", work.join("tmp")),
-            ("cache", work.join("cache")),
+            ("cache", cache.to_path_buf()),
             ("project", project.into()),
             ("venv", project.join(".venv")),
             ("python", project.join(".venv/bin/python")),
@@ -70,12 +71,13 @@ impl Tool {
                 args.push(expand(arg)?)
             }
         }
-        let out = sandbox::timed(
+        let out = sandbox::cached(
             &step.directory,
             work,
             &step.executable,
             &args.iter().map(|x| x.as_ref()).collect::<Vec<_>>(),
             step.settings.timeout,
+            cache,
         )?;
         let code = out.status.code().context("terminated by signal")?;
         let mut report = Report {

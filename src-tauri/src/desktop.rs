@@ -12,23 +12,6 @@ use tauri_plugin_dialog::DialogExt;
 async fn pick(app: tauri::AppHandle) -> Option<PathBuf> {
     app.dialog().file().blocking_pick_folder()?.into_path().ok()
 }
-fn usage(p: &Path) -> u64 {
-    let Ok(m) = p.symlink_metadata() else {
-        return 0;
-    };
-    if m.is_symlink() {
-        0
-    } else if m.is_dir() {
-        p.read_dir()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| usage(&e.path()))
-            .sum()
-    } else {
-        m.len()
-    }
-}
 fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     let settings = Settings::load(&root)?;
@@ -81,6 +64,11 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         "languages" => Ok(json!(plan::languages(Path::new(
             data.as_str().unwrap_or_default()
         )))),
+        "clear_cache" => Ok(json!(my_project::maintenance::clean(
+            &settings.directory(&root, "cache")?,
+            0,
+            0
+        )?)),
         "storage" => {
             let mut rows = vec![];
             for k in ["database", "cache", "temporary", "logs", "backups"] {
@@ -89,7 +77,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 } else {
                     settings.directory(&root, k)?
                 };
-                rows.push(json!([k, dir, usage(&dir)]))
+                rows.push(json!([k, dir, my_project::maintenance::bytes(&dir)]))
             }
             Ok(json!(rows))
         }

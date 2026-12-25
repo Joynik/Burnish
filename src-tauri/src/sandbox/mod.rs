@@ -14,7 +14,13 @@ mod macos;
 /// a mutable command that could bypass the selected platform policy.
 trait Backend {
     fn search_path(&self) -> &OsStr;
-    fn launcher(&self, work: &Path, executable: &Path, args: &[&OsStr]) -> io::Result<Command>;
+    fn launcher(
+        &self,
+        work: &Path,
+        cache: &Path,
+        executable: &Path,
+        args: &[&OsStr],
+    ) -> io::Result<Command>;
 }
 
 #[cfg(target_os = "macos")]
@@ -45,7 +51,25 @@ pub fn timed(
     args: &[&OsStr],
     seconds: u64,
 ) -> io::Result<Output> {
-    run_with(native()?, project, work, executable, args, seconds)
+    run_with(native()?, project, work, executable, args, seconds, None)
+}
+pub fn cached(
+    project: &Path,
+    work: &Path,
+    executable: &Path,
+    args: &[&OsStr],
+    seconds: u64,
+    cache: &Path,
+) -> io::Result<Output> {
+    run_with(
+        native()?,
+        project,
+        work,
+        executable,
+        args,
+        seconds,
+        Some(cache),
+    )
 }
 
 fn run_with(
@@ -55,6 +79,7 @@ fn run_with(
     executable: &Path,
     args: &[&OsStr],
     seconds: u64,
+    external: Option<&Path>,
 ) -> io::Result<Output> {
     let project = project.canonicalize()?;
     let work = work.canonicalize()?;
@@ -69,10 +94,20 @@ fn run_with(
             "invalid isolation paths",
         ));
     }
-    let mut command = backend.launcher(&work, executable, args)?;
-    let cache = work.join("cache");
+    let cache = if let Some(external) = external {
+        let dir = external.canonicalize()?;
+        if dir.starts_with(&project) || project.starts_with(&dir) || !dir.is_dir() {
+            return Err(io::Error::other("invalid cache root"));
+        }
+        dir
+    } else {
+        work.join("cache")
+    };
+    let mut command = backend.launcher(&work, &cache, executable, args)?;
     let temp = work.join("tmp");
-    fs::create_dir(&cache)?;
+    if external.is_none() {
+        fs::create_dir(&cache)?;
+    }
     fs::create_dir(&temp)?;
     command
         .current_dir(project)
@@ -98,10 +133,10 @@ fn run_with(
             .env("RUSTC", bin.join("rustc"))
             .env("CARGO", bin.join("cargo"));
     }
-    supervise(command, seconds)
+    supervise(command, seconds, &work)
 }
 
-fn supervise(mut command: Command, seconds: u64) -> io::Result<Output> {
+fn supervise(mut command: Command, seconds: u64, work: &Path) -> io::Result<Output> {
     use std::{
         io::{Read, Seek},
         thread,
@@ -112,8 +147,8 @@ fn supervise(mut command: Command, seconds: u64) -> io::Result<Output> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let mut stdout = tempfile::tempfile()?;
-    let mut stderr = tempfile::tempfile()?;
+    let mut stdout = tempfile::tempfile_in(work)?;
+    let mut stderr = tempfile::tempfile_in(work)?;
     let mut child = command
         .stdout(stdout.try_clone()?)
         .stderr(stderr.try_clone()?)
@@ -180,7 +215,7 @@ mod tests {
             OsStr::new("")
         }
 
-        fn launcher(&self, _: &Path, _: &Path, _: &[&OsStr]) -> io::Result<Command> {
+        fn launcher(&self, _: &Path, _: &Path, _: &Path, _: &[&OsStr]) -> io::Result<Command> {
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "sandbox unavailable",
@@ -203,6 +238,7 @@ mod tests {
             &std::env::current_exe().unwrap(),
             &["--list".as_ref()],
             1,
+            None,
         );
         let empty = fs::read_dir(&work).unwrap().next().is_none();
         fs::remove_dir_all(root).unwrap();

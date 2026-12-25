@@ -13,3 +13,4 @@
 - Pin comparable runs, page through stored findings and review project exclusions by author.
 - Queue checks per project, cancel jobs and install optional CLI and Skill links.
 - Start from tool templates and review portable settings before manual Git synchronization.
+- Inspect per-project overrides, inherit rule sets and limit external caches and history.

@@ -5,7 +5,9 @@ import { createRoot } from "react-dom/client";
 
 import { Jobs } from "./agents";
 import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
+import { Explanation, ProjectSettings } from "./controls";
 import { useEvent } from "./event";
 import { Pick, Row } from "./fields";
 import { api, levels, pick, type Run, type Save, type Settings, translator } from "./model";
@@ -48,6 +50,8 @@ function App({ initial }: { initial: Settings }) {
     };
     function select(path: string) {
         choose(path);
+        scope("");
+        chooseProfile("");
         language("");
         show(undefined);
         go(0);
@@ -73,7 +77,19 @@ function App({ initial }: { initial: Settings }) {
         fail("");
         try {
             await queue.current;
-            const req = { level, project, lang: lang || null, no_doctor: !doctor };
+            const req = {
+                level,
+                project,
+                lang: lang || null,
+                no_doctor: !doctor,
+                path: target
+                    ? target
+                          .split(",")
+                          .map((v) => v.trim())
+                          .filter(Boolean)
+                    : [],
+                profile: profile && profile !== "—" ? profile : null,
+            };
             if (preview) {
                 explain(JSON.stringify(await api("explain", req), null, 2));
             } else {
@@ -85,6 +101,10 @@ function App({ initial }: { initial: Settings }) {
             pending(false);
         }
     }
+    const [target, scope] = useState(""),
+        [profile, chooseProfile] = useState("");
+    const editTarget = useEvent((e: React.ChangeEvent<HTMLInputElement>) => scope(e.target.value));
+    const profileList = React.useMemo(() => ["—", ...Object.keys(s.profiles)], [s.profiles]);
     const names = [
         t("Checks", "Проверки"),
         t("Projects", "Проекты"),
@@ -198,6 +218,27 @@ function App({ initial }: { initial: Settings }) {
                                     {t("Doctor before checks", "Диагностика перед запуском")}
                                 </label>
                             </div>
+                            <details>
+                                <summary>
+                                    {t("Target paths and explicit profile", "Пути и выбор профиля")}
+                                </summary>
+                                <div className="line">
+                                    <Input
+                                        placeholder={t(
+                                            "Paths separated by commas",
+                                            "Пути через запятую",
+                                        )}
+                                        value={target}
+                                        onChange={editTarget}
+                                    />
+                                    <Pick
+                                        label={t("Explicit profile", "Явный профиль")}
+                                        items={profileList}
+                                        value={profile || "—"}
+                                        set={chooseProfile}
+                                    />
+                                </div>
+                            </details>
                             {busy && <div className="progress" />}
                             {run && <Results key={run.id} run={run} t={t} />}
                         </>
@@ -220,11 +261,14 @@ function App({ initial }: { initial: Settings }) {
                         </div>
                         {projects.map((p) => {
                             return (
-                                <Row key={p} title={p} hint={s.projects[p].languages.join(", ")}>
-                                    <Button variant="outline" onClick={openProject(p)}>
-                                        {t("Open", "Открыть")}
-                                    </Button>
-                                </Row>
+                                <section key={p}>
+                                    <Row title={p} hint={s.projects[p].languages.join(", ")}>
+                                        <Button variant="outline" onClick={openProject(p)}>
+                                            {t("Open", "Открыть")}
+                                        </Button>
+                                    </Row>
+                                    <ProjectSettings {...{ s, t, save }} path={p} />
+                                </section>
                             );
                         })}
                     </>
@@ -240,7 +284,7 @@ function App({ initial }: { initial: Settings }) {
                                 <h3>{t("Effective configuration", "Итоговые настройки")}</h3>
                                 <Button onClick={closePlan}>{t("Close", "Закрыть")}</Button>
                             </div>
-                            <pre>{plan}</pre>
+                            <Explanation text={plan} t={t} />
                         </article>
                     </div>
                 )}

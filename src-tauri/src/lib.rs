@@ -7,6 +7,7 @@ pub mod engine;
 pub mod history;
 pub mod jobs;
 pub mod links;
+pub mod maintenance;
 pub mod native;
 pub mod packs;
 pub mod parser;

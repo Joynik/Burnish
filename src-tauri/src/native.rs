@@ -66,7 +66,13 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize)> {
     ensure!(finished, "no build-finished event");
     Ok((items, bad))
 }
-pub fn run(step: &Step, work: &Path, project: &Path, targets: &[String]) -> Result<Report> {
+pub fn run(
+    step: &Step,
+    work: &Path,
+    project: &Path,
+    targets: &[String],
+    cache: &Path,
+) -> Result<Report> {
     let p = &step.settings;
     let ty = step.tool == "ty";
     let mut args = vec![];
@@ -102,12 +108,13 @@ pub fn run(step: &Step, work: &Path, project: &Path, targets: &[String]) -> Resu
             }
         }
     }
-    let out = sandbox::timed(
+    let out = sandbox::cached(
         &step.directory,
         work,
         &step.executable,
         &args.iter().map(|x| x.as_ref()).collect::<Vec<_>>(),
         p.timeout,
+        cache,
     )?;
     let mut r = Report {
         tool: step.tool.clone(),

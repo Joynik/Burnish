@@ -2,4 +2,4 @@
 (deny default)
 (allow process-exec process-fork sysctl-read)
 (allow file-read*)
-(allow file-write* (subpath (param "WORK")) (literal "/dev/null"))
+(allow file-write* (subpath (param "WORK")) (subpath (param "CACHE")) (literal "/dev/null"))

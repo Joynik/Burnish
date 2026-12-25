@@ -1,0 +1,237 @@
+import * as React from "react";
+import { useState } from "react";
+
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Switch } from "./components/ui/switch";
+import { useEvent } from "./event";
+import { Pick, Row } from "./fields";
+import { api, type Preset, type Project, type Save, type Settings, type Translate } from "./model";
+type Props = { s: Settings; save: Save; t: Translate };
+export function Retention({ s, t, save }: Props) {
+    const [message, show] = useState("");
+    function change(k: "history_days" | "history_mb" | "cache_mb") {
+        return (e: React.FocusEvent<HTMLInputElement>) => {
+            if (e.target.validity.valid) {
+                save({ [k]: Number(e.target.value) });
+            }
+        };
+    }
+    const clean = useEvent(async () => {
+        try {
+            if (
+                window.confirm(
+                    t("Clear unused Burnish caches?", "Очистить неиспользуемые кеши Burnish?"),
+                )
+            ) {
+                const n = await api<number>("clear_cache");
+                show(t("Removed ", "Удалено ") + (n / 1048576).toFixed(2) + " MB");
+            }
+        } catch (e) {
+            show(String(e));
+        }
+    });
+    return (
+        <>
+            {(["history_days", "history_mb", "cache_mb"] as const).map((k, i) => (
+                <Row
+                    title={
+                        [
+                            t("History · days", "История · дни"),
+                            t("History · MB", "История · МБ"),
+                            t("Cache · MB", "Кеш · МБ"),
+                        ][i]
+                    }
+                    key={k}
+                >
+                    <Input
+                        required
+                        type="number"
+                        min="1"
+                        max="1000000"
+                        defaultValue={s[k]}
+                        onBlur={change(k)}
+                    />
+                </Row>
+            ))}
+            <div className="line">
+                <Button variant="outline" onClick={clean}>
+                    {t("Clear cache", "Очистить кеш")}
+                </Button>
+                {message}
+            </div>
+        </>
+    );
+}
+export function ProjectSettings({ s, t, save, path }: { path: string } & Props) {
+    const p = s.projects[path];
+    function patch(v: Partial<Project>) {
+        save({ projects: { ...s.projects, [path]: { ...p, ...v } } });
+    }
+    const edit = useEvent((e: React.FocusEvent<HTMLInputElement>) =>
+        patch({
+            languages: [
+                ...new Set(
+                    e.target.value
+                        .toLowerCase()
+                        .split(",")
+                        .map((x) => x.trim())
+                        .filter(Boolean),
+                ),
+            ],
+        }),
+    );
+    function mapping(key: string) {
+        return (value: string) => {
+            const levels = { ...p.levels };
+            if (value === "—") {
+                delete levels[key];
+            } else {
+                levels[key] = value;
+            }
+            patch({ levels });
+        };
+    }
+    function changePath(key: string) {
+        return (e: React.FocusEvent<HTMLInputElement>) =>
+            patch({ paths: { ...p.paths, [key]: e.target.value } });
+    }
+    const list = React.useMemo(() => ["—", ...Object.keys(s.profiles)], [s.profiles]);
+    return (
+        <details>
+            <summary>{t("Project overrides", "Настройки проекта")}</summary>
+            <Row title={t("Languages", "Языки")} hint="python, rust, javascript">
+                <Input defaultValue={p.languages.join(", ")} onBlur={edit} />
+            </Row>
+            {Object.entries(s.levels)
+                .filter(([k]) => p.languages.some((l) => k.startsWith(l + "-")))
+                .map(([k, v]) => (
+                    <Row key={k} title={k} hint={t("Inherited", "Наследует") + " · " + v}>
+                        <Pick label={k} items={list} value={p.levels[k] ?? "—"} set={mapping(k)} />
+                    </Row>
+                ))}
+            {["ruff", "ty", "cargo", "clippy", ...Object.keys(s.tools)].map((k) => (
+                <Row key={k} title={k}>
+                    <Input
+                        placeholder={t("Trusted executable path", "Путь к доверенной программе")}
+                        defaultValue={p.paths[k] ?? ""}
+                        onBlur={changePath(k)}
+                    />
+                </Row>
+            ))}
+        </details>
+    );
+}
+export function StepEditor({
+    name,
+    s,
+    t,
+    save,
+    select,
+}: { name: string; select: (v: string) => void } & Props) {
+    const p = s.presets[name],
+        [copy, rename] = useState("");
+    const patch = (values: Partial<Preset>) =>
+        save({ presets: { ...s.presets, [name]: { ...p, ...values } } });
+    const dir = useEvent((e: React.FocusEvent<HTMLInputElement>) =>
+        patch({ directory: e.target.value || "." }),
+    );
+    const timeout = useEvent((e: React.FocusEvent<HTMLInputElement>) => {
+        if (e.target.validity.valid) {
+            patch({ timeout: Number(e.target.value) });
+        }
+    });
+    const change = useEvent((e: React.ChangeEvent<HTMLInputElement>) => rename(e.target.value));
+    const key = name.split("-")[0] + "-" + copy;
+    const valid = /^[a-zA-Z0-9_]+$/.test(copy) && !s.presets[key];
+    function add(inherit: boolean) {
+        return () => {
+            const next = inherit
+                ? { ...p, parent: name, rules: [], ignore: [] }
+                : {
+                      ...p,
+                      parent: "",
+                      rules: [...(s.presets[p.parent]?.rules ?? []), ...p.rules],
+                      ignore: [...(s.presets[p.parent]?.ignore ?? []), ...p.ignore],
+                  };
+            save({ presets: { ...s.presets, [key]: next } });
+            select(key);
+        };
+    }
+    function toggle(k: "disabled" | "stop_on_error" | "stop_on_findings") {
+        return (v: boolean) => patch({ [k]: v });
+    }
+    return (
+        <details>
+            <summary>{t("Step options and inheritance", "Параметры шага и наследование")}</summary>
+            {p.parent && (
+                <small>{t("Inherits rules from ", "Наследует правила от ") + p.parent}</small>
+            )}
+            <Row
+                title={t("Working directory", "Рабочая папка")}
+                hint={t("Relative to project root", "Относительно корня проекта")}
+            >
+                <Input defaultValue={p.directory} onBlur={dir} />
+            </Row>
+            <Row title={t("Timeout · seconds", "Таймаут · секунды")}>
+                <Input required type="number" min="1" defaultValue={p.timeout} onBlur={timeout} />
+            </Row>
+            {(["disabled", "stop_on_error", "stop_on_findings"] as const).map((k, i) => (
+                <Row
+                    key={k}
+                    title={
+                        [
+                            t("Disable step", "Отключить шаг"),
+                            t("Stop on failure", "Остановить при сбое"),
+                            t("Stop on findings", "Остановить при замечаниях"),
+                        ][i]
+                    }
+                >
+                    <Switch checked={p[k]} onCheckedChange={toggle(k)} />
+                </Row>
+            ))}
+            <div className="line">
+                <Input placeholder={t("New name", "Новое имя")} value={copy} onChange={change} />
+                <Button disabled={!valid} onClick={add(false)}>
+                    {t("Duplicate", "Копировать")}
+                </Button>
+                <Button disabled={!valid || !!p.parent} onClick={add(true)}>
+                    {t("Inherit", "Наследовать")}
+                </Button>
+            </div>
+        </details>
+    );
+}
+export function Explanation({ text, t }: { text: string; t: Translate }) {
+    const steps = JSON.parse(text) as {
+        tool: string;
+        executable: string;
+        source: string;
+        profile: string;
+        profile_source: string;
+        preset: string;
+        settings: Preset;
+    }[];
+    return (
+        <>
+            {steps.map((x) => (
+                <details key={x.tool} open>
+                    <summary>
+                        {x.tool} · {x.profile} → {x.preset}
+                    </summary>
+                    <Row title={x.executable} hint={x.source} />
+                    <Row title={x.profile} hint={x.profile_source} />
+                    <Row title={t("Rules", "Правила")}>{x.settings.rules.join(", ")}</Row>
+                    <Row title={t("Ignored", "Исключены")}>{x.settings.ignore.join(", ")}</Row>
+                    {x.settings.parent && (
+                        <Row title={t("Parent", "Родитель")}>{x.settings.parent}</Row>
+                    )}
+                </details>
+            ))}
+            <details>
+                <summary>JSON</summary>
+                <pre>{text}</pre>
+            </details>
+        </>
+    );
+}
