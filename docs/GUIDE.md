@@ -7,7 +7,7 @@ queue, diagnostic history and exclusions. Burnish does not install tools or appl
 
 1. Install the tools you want to run. Use only trusted tools and projects.
 2. Open Burnish and add a project. Check the detected languages in Projects.
-3. Select a level. Use the information button to inspect the planned steps.
+3. Choose a level in **Checks**. Select a step in **Execution plan** to inspect its settings.
 4. Run the check. Review individual findings or compare with a previous run.
 
 | Language | Light | Standard | Strict |
@@ -22,11 +22,11 @@ Bun and Cargo can read project settings. Review [isolation limits](ISOLATION.md)
 
 ## Review before committing
 
-1. In Checks, open **Git, profile and quality**. Select Changed, Staged or Since commit.
+1. In **Checks → Scope**, select **Git changes**, **Staged** or **Since commit**.
 2. Select **Preview files** to inspect the Git selection. Tool and language filters apply later.
-3. Enable comparison or choose a quality gate. Review requires isolated settings.
-4. Run the check. Expand a finding to inspect the message, profile, rule and source.
-5. Expand **Check duration** to compare the last compatible run and inspect slow steps.
+3. Enable **Compare with base** or choose a quality gate. Review requires isolated settings.
+4. Select **Run check**. Select a finding to inspect the code, **Rule** and **Sources**.
+5. Select the total time in the status bar to inspect slow steps or pin a compatible baseline.
 
 ```text
 Git selection → baseline check → current check → comparison → gate result
@@ -47,12 +47,13 @@ optional incremental Ruff check. Cache sizes alone do not identify cache hits.
 
 ## Try a preset
 
-In Tools → Presets, edit an existing preset. Choose **Preview impact** to see matching rules,
-profiles and project bindings. Catalog counts are estimates. Select a registered project and choose
-**Run both versions** to check the saved and draft steps with disposable caches. This runs the
-selected tool twice unless a version disables it. Burnish shows active counts and up to 20 changes.
-The trial leaves settings, history and exclusion counters unchanged. Save or discard the draft
-before leaving Tools.
+Open **Tools → Presets**. Choose a preset and edit **Rules** and **Execution** in the same form. Use
+**Rule catalog** for supported tools. Choose **Impact** to see matching rules, profiles and project
+bindings. Catalog counts are estimates. Select a registered project and choose **Test draft** to
+check the saved and draft steps with disposable caches. This runs the selected tool twice unless a
+version disables it. Burnish shows active counts and up to 20 changes. The trial leaves settings,
+history and exclusion counters unchanged. Choose **Apply** to save changes to all profiles that use
+this preset. **Discard** restores the saved values.
 
 ## Local data
 
@@ -89,7 +90,7 @@ Bun and a rustup toolchain with Clippy. The release build omits the GPUI test dr
 
 ## Move history
 
-Use Settings → Paths → Database. Choose a folder without an existing `runs.sqlite`. Finish all
+Use **Settings → Storage → Database**. Choose a folder without an existing `runs.sqlite`. Finish all
 checks before confirming. Burnish verifies the new copy before switching and keeps the original. If
 an external database is unavailable, reconnect the volume. Burnish will not create a replacement.
 

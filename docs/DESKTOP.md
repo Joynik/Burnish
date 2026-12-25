@@ -32,19 +32,38 @@ Only check projects you trust. Burnish uses installed tools and the
 finding requires your editor's command-line launcher. Use the packaged app to manage CLI and Skill
 links. Existing links owned by another installation stay in place.
 
-## Desktop features
+## Find your way around
 
-| Area | Actions |
+The left rail switches sections. A second sidebar lists settings, tools or project sections. Use the
+back arrow to retrace your steps or the breadcrumb to open the parent section.
+
+| Section | What you can do |
 | --- | --- |
-| Checks | Open and detect a project, set a level, choose languages, set paths, choose a profile, set Git scope and changed lines, preview files, set quality gates, review the plan and Doctor, run or cancel a check |
-| Results | Filter and sort, compare changes, switch layouts, inspect source, open an editor, review timings, read raw output, copy agent or JSON pages, pin a baseline, manage exclusions |
-| Projects | Switch or remove a project, manage project data, map levels, select runners, set trusted paths, define variables, edit local or global profiles, duplicate defaults, edit or inherit presets, compare a draft |
-| Tools | Edit a tool, order arguments, test a parser, preview a command, search the catalog, filter by topic and group, select rules in batches, update or restore a catalog, load templates, manage signed packages |
-| Settings | Open or clear history, manage storage and limits, set global executables, change appearance and language, cancel jobs, link the CLI, link Skills, compare Git settings, review and send exports, pull and import profiles |
+| Checks | Preview the plan, choose a scope, run Doctor, check code and review results |
+| Projects | Find a folder, reopen a check and configure project-specific settings |
+| Tools | Edit presets, profiles, levels, tool definitions, parsers and rule catalogs |
+| History | Reopen saved reports or clear one project’s history |
+| Agents | Monitor or cancel jobs and manage CLI and Skill links |
+| Settings | Change appearance, executables, storage limits and the Git repository |
 
-Use the left rail for **Checks**, **Projects**, **Tools**, **History**, **Agents** and **Settings**.
-The next panel lists the sections for settings, tools or a configured project. The back arrow
-retraces your steps. The path above the page links to its parent.
+## Prepare a check
+
+Open a trusted folder. Choose **Light**, **Standard** or **Strict**. The plan shows each tool,
+preset and profile. Select a step to inspect its settings. **Recent** lists previously checked
+projects still in your project list. Select the last check below the plan to reopen it.
+
+Open **Scope** to choose a profile, languages, paths or Git changes and set quality gates. Expand
+**More** to control Doctor and incremental checks. **Files** opens scope settings for a regular
+project or previews a Git selection. See [the walkthrough](GUIDE.md#review-before-committing).
+
+## Find a project
+
+Search **Projects** by folder path, language or the tools from the last check. Click the last check
+heading to reverse the order. Unchecked projects stay at the end. Select a folder to open it, the
+gear to configure it, or the menu to reopen its last check or remove it from the list. Removal also
+discards project overrides. Burnish asks before removing them.
+
+## Appearance
 
 The toolbar shows the current language and theme. Open **Settings → Appearance** to change either.
 Select the light or dark accent to edit that theme independently. Drag the hue, saturation and
@@ -66,8 +85,14 @@ divider to adjust it or double-click to fit its contents. The table recalculates
 panel, language or filter changes. The list and table render visible rows on demand. They keep the
 complete run in memory. Select the elapsed time for timings and baseline actions.
 
-Open **Scope** to choose a profile, languages, paths or Git changes and set quality gates. Expand
-**More** to run Doctor first or use an incremental check.
+The inspector follows the filtered list. Use its arrows to move between findings. Burnish highlights
+the reported line and underlines the name starting at the reported column when possible. Expand
+**Rule** for available help and **Sources** for the profile, preset and version. If the source has
+changed, run the check again before opening the location in your editor.
+
+The status bar shows the current step during a check and up to three tools after it finishes. A
+green check means the tool completed. It can still have findings. Select the total time for details.
+Total duration includes work outside individual tools, such as setup and storage.
 
 ## Reopen a check
 

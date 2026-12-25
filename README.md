@@ -6,19 +6,20 @@ settings.
 [Download for Apple Silicon](https://github.com/Joynik/Burnish/releases/latest) ·
 [Guide](docs/GUIDE.md) · [CLI](docs/CLI.md)
 
-## What changed?
+## What you can check
 
 A stricter linter can flag hundreds of issues in an existing project. Burnish lets you save a
 baseline, check your changes and see which problems you introduced or fixed.
 
-- **Choose the scope.** Check a whole project, changed files or just what you staged.
-- **Set the bar.** Preview a preset and limit new errors or warnings before committing.
-- **Review the results.** Compare against Git, inspect a finding and open it in your editor.
-- **Work with a coding agent.** Use the same profiles from the bundled CLI and request numbered
-  findings with a byte limit.
+- Preview which tools will run for your project, languages and check level.
+- Check a whole project, Git changes, staged files or just the lines you changed.
+- Set limits on new errors and warnings. Inspect the affected code and open it in your editor.
+- Reopen past checks by project or share a filtered report with a coding agent.
 
 Burnish runs locally on macOS. It uses tools you already have, such as Ruff, ty and Clippy. It does
 not install checkers or apply fixes.
+
+The native desktop and bundled CLI share profiles, history and exclusions.
 
 ## Install
 
@@ -36,9 +37,12 @@ drag Burnish to Applications.
 
 ## Your first check
 
-1. Open **Projects** and add your project folder.
-2. In **Check**, select the languages and a level.
-3. Run the check. Review the findings and save a baseline for your next run.
+1. Open a trusted project folder. Choose **Standard** and review the planned tools.
+2. Open **Scope** to narrow the check, then select **Run check** (⌘Return).
+3. Select a finding to see the code. Select the total time to review steps or pin a baseline.
 
-[Desktop](docs/DESKTOP.md) · [Tool setup](docs/TOOLS.md) · [Isolation limits](docs/ISOLATION.md) ·
+The [desktop guide](docs/DESKTOP.md) follows the current GPUI build. The published release may have
+a different layout. See [Build on macOS](docs/GUIDE.md#build-on-macos) to try this version.
+
+[Tool setup](docs/TOOLS.md) · [Isolation limits](docs/ISOLATION.md) ·
 [Release notes](CHANGELOG.md)
