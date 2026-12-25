@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- Check Git line ranges without color interference and reject unreadable patches. Use the index for
+  staged checks while keeping project variables and filtering tools before comparison.
+- Preserve build errors, raw output and copied Bun thresholds. Validate command variables in Doctor.
+- Serialize history writes, align named and automatic comparisons and hide unavailable views.
+- Allow individual selection of ty preview rules.
+
 ## 0.1.0 — 2026-12-25
 
 ### Added

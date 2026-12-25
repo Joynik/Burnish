@@ -111,11 +111,14 @@ pub fn global_executable(s: &Settings, tool: &str) -> (PathBuf, &'static str) {
 }
 
 pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
-    let root = req.project.canonicalize()?;
+    build_in(req, s, &req.project.canonicalize()?)
+}
+pub fn build_in(req: &Request, s: &Settings, root: &Path) -> Result<Vec<Step>> {
+    let identity = req.project.canonicalize()?;
     ensure!(root.is_dir(), "project must be a directory");
     let local = s
         .projects
-        .get(root.to_string_lossy().as_ref())
+        .get(identity.to_string_lossy().as_ref())
         .cloned()
         .unwrap_or_default();
     let langs: Vec<String> = if let Some(l) = &req.lang {
@@ -125,7 +128,7 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
     } else if !local.languages.is_empty() {
         local.languages.clone()
     } else {
-        languages(&root)
+        languages(root)
     };
     let has = |id: &str| langs.iter().any(|v| v == id);
     let web_scope =
@@ -205,7 +208,7 @@ pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
             }
             let directory = root.join(&settings.directory).canonicalize()?;
             ensure!(
-                directory.is_dir() && directory.starts_with(&root),
+                directory.is_dir() && directory.starts_with(root),
                 "invalid step directory"
             );
             let program = program_name(s, tool);

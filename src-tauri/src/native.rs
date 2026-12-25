@@ -144,7 +144,11 @@ pub(crate) fn parse(
                     }
                 }
                 if !targets.is_empty() {
-                    rows.retain(|f| targets.iter().any(|t| project.join(&f.file).starts_with(t)))
+                    rows.retain(|f| {
+                        ((!built || !out.status.success())
+                            && f.severity == crate::outcome::Severity::Error)
+                            || targets.iter().any(|t| project.join(&f.file).starts_with(t))
+                    })
                 }
             }
             r.status = if !built || (!ty && !out.status.success()) {

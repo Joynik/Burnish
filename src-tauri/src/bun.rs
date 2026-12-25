@@ -75,7 +75,7 @@ pub(crate) fn parse(step: &Step, root: &Path, out: std::process::Output) -> Resu
             .context(format!("invalid Bun output: {stderr}"))?
         {
             for m in file.messages {
-                if step.preset == "bunlint-light" && m.severity < 2 {
+                if step.settings.errors_only && m.severity < 2 {
                     continue;
                 }
                 findings.push(Finding {
@@ -115,12 +115,20 @@ pub(crate) fn parse(step: &Step, root: &Path, out: std::process::Output) -> Resu
     })
 }
 
-fn web_targets(language: &str, targets: &[String]) -> Result<Vec<String>> {
-    let extensions = match language {
+fn extensions(language: &str) -> Result<[&'static str; 4]> {
+    Ok(match language {
         "typescript" => ["ts", "tsx", "mts", "cts"],
         "javascript" => ["js", "jsx", "mjs", "cjs"],
         _ => anyhow::bail!("unsupported Bun scope"),
-    };
+    })
+}
+pub(crate) fn matches_extension(language: Option<&str>, ext: &str) -> bool {
+    ["typescript", "javascript"].iter().any(|&lang| {
+        language.is_none_or(|v| v == lang) && extensions(lang).is_ok_and(|set| set.contains(&ext))
+    })
+}
+fn web_targets(language: &str, targets: &[String]) -> Result<Vec<String>> {
+    let extensions = extensions(language)?;
     let pattern = format!("**/*.{{{}}}", extensions.join(","));
     if targets.is_empty() {
         return Ok(vec![pattern]);

@@ -164,8 +164,10 @@ fn run() -> anyhow::Result<u8> {
             reason,
             expires_days,
         } => {
+            let db = history::connection()?;
+            let tx = history::writer(&db)?;
             history::exclude(
-                &*history::connection()?,
+                &tx,
                 id,
                 &tool,
                 &rule,
@@ -173,6 +175,7 @@ fn run() -> anyhow::Result<u8> {
                 directory,
                 (my_project::outcome::Author::Agent, &reason, expires_days),
             )?;
+            tx.commit()?;
             return Ok(0);
         }
     };

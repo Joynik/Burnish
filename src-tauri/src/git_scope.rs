@@ -129,6 +129,7 @@ pub fn select(
     };
     let mut diff = vec![
         "diff",
+        "--no-color",
         "--no-ext-diff",
         "--no-textconv",
         "--no-renames",
@@ -177,6 +178,48 @@ pub fn select(
         .canonicalize()?;
     let mut files = vec![];
     let mut lines = options.lines.then(Lines::new);
+    if let Some(ranges) = &mut lines {
+        // Raw -z names and patches share Git's order. Never parse quoted display names.
+        let tracked: Vec<_> = names.split_terminator('\0').collect();
+        for batch in tracked.chunks(128) {
+            let mut args = diff.clone();
+            args.extend([
+                "--raw",
+                "-z",
+                "--patch",
+                "--unified=0",
+                "--inter-hunk-context=0",
+                "--",
+            ]);
+            args.extend_from_slice(batch);
+            let raw = git.read(&args)?;
+            let (headers, patch) = raw.split_once("\0\0").context("no Git patch records")?;
+            let mut fields = headers.split('\0');
+            let mut sections = patch.split("\ndiff --git ");
+            while let Some(meta) = fields.next() {
+                ensure!(meta.starts_with(':'), "invalid Git diff metadata");
+                let name = fields.next().context("missing Git path")?;
+                let section = sections.next().context("missing Git patch")?;
+                let spans = hunks(section)?;
+                ensure!(
+                    !spans.is_empty()
+                        || (!section.lines().any(|l| l.starts_with("Binary files ")
+                            || l.starts_with("+++ ")
+                            || l.starts_with("GIT binary patch"))
+                            && section
+                                .lines()
+                                .any(|l| l.starts_with("old mode ")
+                                    || l.starts_with("new file mode "))),
+                    "cannot determine changed lines for {name}"
+                );
+                ranges.insert(name.into(), spans);
+            }
+            ensure!(
+                sections.next().is_none() && batch.iter().all(|name| ranges.contains_key(*name)),
+                "inconsistent Git patch"
+            );
+        }
+    }
     for path in paths {
         let full = root.join(path);
         ensure!(
@@ -184,15 +227,10 @@ pub fn select(
             "unsupported changed path {path}"
         );
         files.push(path.to_owned());
-        if let Some(ref mut ranges) = lines {
-            let spans = if added.contains(path) {
-                vec![(1, u64::MAX)]
-            } else {
-                let mut patch = diff.clone();
-                patch.extend(["--unified=0", "--", path]);
-                hunks(&git.read(&patch)?)?
-            };
-            ranges.insert(path.to_owned(), spans);
+        if added.contains(path)
+            && let Some(ranges) = &mut lines
+        {
+            ranges.insert(path.to_owned(), vec![(1, u64::MAX)]);
         }
     }
     Ok(Selection {
@@ -204,7 +242,7 @@ pub fn select(
 }
 
 impl Selection {
-    pub fn targets(&self, tool: &str, custom: bool) -> Vec<String> {
+    pub fn targets(&self, step: &crate::plan::Step, custom: bool) -> Vec<String> {
         self.files
             .iter()
             .filter(|path| {
@@ -213,13 +251,12 @@ impl Selection {
                     .and_then(OsStr::to_str)
                     .unwrap_or_default();
                 custom
-                    || match tool {
+                    || match step.tool.as_str() {
                         "ruff" | "ty" => matches!(ext, "py" | "pyi" | "ipynb"),
                         "cargo" | "clippy" => ext == "rs" || path.ends_with("Cargo.toml"),
-                        "bunfmt" | "bunlint" => matches!(
-                            ext,
-                            "js" | "ts" | "mjs" | "cjs" | "tsx" | "jsx" | "mts" | "cts"
-                        ),
+                        "bunfmt" | "bunlint" => {
+                            crate::bun::matches_extension(step.web_scope.as_deref(), ext)
+                        }
                         _ => true,
                     }
             })

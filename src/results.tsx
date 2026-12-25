@@ -159,6 +159,8 @@ export function Results({
             }
         }
     });
+    const simple = React.useMemo(() => [modes[0], modes[4]], [modes]);
+    const simpleMode = useEvent((n: number) => changeMode(n === 1 ? 4 : 0));
     const pinHelp =
         run.pin_blocker === "external"
             ? t(
@@ -315,7 +317,16 @@ export function Results({
             {!tab && (
                 <>
                     <div className="flexline">
-                        <Seg items={modes} value={mode} set={changeMode} />
+                        {run.compared_to ? (
+                            <Seg items={modes} value={mode} set={changeMode} />
+                        ) : (
+                            <>
+                                <Seg items={simple} value={mode === 4 ? 1 : 0} set={simpleMode} />
+                                <small>
+                                    {t("No comparable baseline", "Нет совместимой базы сравнения")}
+                                </small>
+                            </>
+                        )}
                         <div className="baseline">
                             {run.compared_to && <small>Δ #{run.compared_to}</small>}
                             <Button

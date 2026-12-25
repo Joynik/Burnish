@@ -40,6 +40,7 @@ pub fn open(root: &Path, project: &Path, s: &Settings) -> Result<Connection> {
     } else {
         Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?
     };
+    db.busy_timeout(std::time::Duration::from_secs(5))?;
     let version: u32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     ensure!(version <= 3, "unsupported history database");
     if version < 3 {

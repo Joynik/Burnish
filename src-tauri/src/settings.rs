@@ -29,6 +29,8 @@ pub struct Preset {
     pub stop_on_findings: bool,
     pub directory: String,
     pub disabled: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub errors_only: bool,
 }
 impl Default for Preset {
     fn default() -> Self {
@@ -43,6 +45,7 @@ impl Default for Preset {
             stop_on_findings: false,
             directory: ".".into(),
             disabled: false,
+            errors_only: false,
         }
     }
 }
@@ -133,6 +136,7 @@ impl Default for Settings {
                     step.clone(),
                     Preset {
                         project_mode: true,
+                        errors_only: level == "light",
                         ..Default::default()
                     },
                 );
@@ -175,6 +179,10 @@ impl Settings {
         }
         let data = fs::read_to_string(&path)?;
         let mut s: Self = toml::from_str(&data).context("invalid settings.toml")?;
+        // Preserve the implicit threshold in settings written before it was a preset field.
+        if let Some(light) = s.presets.get_mut("bunlint-light") {
+            light.errors_only = true;
+        }
         ensure!(s.schema <= 1, "unsupported settings schema");
         if s.schema == 0 {
             let backup = root.join("backups");

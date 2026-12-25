@@ -10,6 +10,10 @@ pub fn inspect(steps: &mut [Step], s: &Settings, project: &Path) -> Result<()> {
     engine::storage(&project.canonicalize()?, &temp)?;
     for step in steps {
         let capabilities = crate::adapters::resolve(&step.tool, s)?.capabilities()?;
+        if let Some(value) = s.tools.get(&step.tool) {
+            serde_json::from_value::<crate::custom::Tool>(value.clone())?
+                .validate_variables(s, &project.canonicalize()?)?;
+        }
         if !capabilities.probe_version {
             continue;
         }

@@ -1,0 +1,279 @@
+#![cfg(target_os = "macos")]
+use my_project::settings::Settings;
+use serde_json::Value;
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output},
+};
+
+struct Repo {
+    _dir: tempfile::TempDir,
+    p: PathBuf,
+    home: PathBuf,
+}
+impl Repo {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let p = root.join("project");
+        let home = root.join("state");
+        fs::create_dir(&p).unwrap();
+        let r = Self { _dir: dir, p, home };
+        r.git(&["init", "-q"]);
+        r
+    }
+    fn write(&self, path: &str, body: &str) {
+        fs::write(self.p.join(path), body).unwrap()
+    }
+    fn git(&self, args: &[&str]) {
+        let o = Command::new("/usr/bin/git")
+            .current_dir(&self.p)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{o:?}")
+    }
+    fn commit(&self) {
+        self.git(&["add", "."]);
+        self.git(&["commit", "-qm", "base"])
+    }
+    fn cmd(&self) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_burnish"));
+        c.current_dir(&self.p).env("BURNISH_HOME", &self.home);
+        c
+    }
+    fn cli(&self, args: &[&str]) -> Output {
+        self.cmd().args(args).output().unwrap()
+    }
+    fn json(&self, args: &[&str], code: i32) -> Value {
+        let o = self
+            .cmd()
+            .args(args)
+            .args(["--format", "json"])
+            .output()
+            .unwrap();
+        let d: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("{o:?}"));
+        assert_eq!(o.status.code(), Some(code), "{d}");
+        d
+    }
+    fn custom(&self, tool: Value) -> Settings {
+        let mut s = Settings::default();
+        s.tools.insert("sample".into(), tool);
+        s.presets.insert("sample-a".into(), Default::default());
+        s.profiles.insert("demo".into(), vec!["sample-a".into()]);
+        s.save(&self.home).unwrap();
+        s
+    }
+}
+#[test]
+fn git_color_cannot_hide_diagnostics() {
+    let r = Repo::new();
+    for f in ["a b.py", "й.py"] {
+        r.write(f, "print(1)\n")
+    }
+    r.commit();
+    r.git(&["config", "color.ui", "always"]);
+    for f in ["a b.py", "й.py"] {
+        r.write(f, "print(missing)\n")
+    }
+    let d = r.json(&["check", "--changed", "--lines", "--level", "light"], 1);
+    assert_eq!(d["total"], 2);
+}
+#[test]
+fn binary_diffs_never_report_clean_lines() {
+    let r = Repo::new();
+    r.write(".gitattributes", "*.py -diff\n");
+    r.write("f.py", "print(1)\n");
+    r.commit();
+    r.write("f.py", "print(missing)\n");
+    assert_eq!(
+        r.cli(&["check", "--changed", "--lines", "--level", "light"])
+            .status
+            .code(),
+        Some(2)
+    );
+}
+#[test]
+fn staged_vars_belong_to_the_registered_project() {
+    let r = Repo::new();
+    r.write("f.py", "print(1)");
+    r.git(&["add", "."]);
+    let mut s=r.custom(serde_json::json!({"executable":"/bin/echo","trusted":true,"args":["{value}","{target}"],"parser":{"format":"text"}}));
+    s.variables.insert("value".into(), "global".into());
+    s.projects
+        .entry(r.p.display().to_string())
+        .or_default()
+        .variables
+        .insert("value".into(), "local".into());
+    s.save(&r.home).unwrap();
+    let o = r.cli(&[
+        "check",
+        "--staged",
+        "--profile",
+        "demo",
+        "--format",
+        "original",
+    ]);
+    assert!(o.stdout.starts_with(b"local "), "{o:?}");
+}
+#[test]
+fn staged_doctor_uses_index_manifest() {
+    let r = Repo::new();
+    r.write(
+        "Cargo.toml",
+        "[package]\nname='demo'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    r.write(
+        "Cargo.lock",
+        "version = 3\n[[package]]\nname='demo'\nversion='0.1.0'\n",
+    );
+    fs::create_dir(r.p.join("src")).unwrap();
+    r.write("src/lib.rs", "pub fn ok() {}\n");
+    r.git(&["add", "."]);
+    fs::remove_file(r.p.join("Cargo.toml")).unwrap();
+    r.json(
+        &["check", "--lang", "rust", "--level", "light", "--staged"],
+        0,
+    );
+}
+#[test]
+fn failed_build_retains_blocking_errors() {
+    let r = Repo::new();
+    r.write(
+        "Cargo.toml",
+        "[package]\nname='demo'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    r.write(
+        "Cargo.lock",
+        "version = 3\n[[package]]\nname='demo'\nversion='0.1.0'\n",
+    );
+    fs::create_dir(r.p.join("src")).unwrap();
+    r.write("src/lib.rs", "pub fn test(){ missing(); }");
+    let d = r.json(&["check", "--level", "light", "--path", "Cargo.toml"], 2);
+    assert_eq!(d["findings"][0]["code"], "E0425");
+}
+#[test]
+fn git_scope_precedes_comparison_policy() {
+    let r = Repo::new();
+    r.write("package.json", "{}");
+    r.write("f.py", "print(1)");
+    r.commit();
+    r.write("f.py", "print(missing)");
+    r.json(&["check", "--changed", "--save-as", "a"], 1);
+}
+#[test]
+fn git_scope_respects_explicit_web_language() {
+    let r = Repo::new();
+    r.write("f.py", "print(1)");
+    r.commit();
+    r.write("f.py", "print(missing)");
+    r.write("unused.ts", "debugger;");
+    let d = r.json(
+        &[
+            "check",
+            "--changed",
+            "--lang",
+            "python,javascript",
+            "--level",
+            "light",
+        ],
+        1,
+    );
+    assert_eq!(d["steps"].as_array().unwrap().len(), 1);
+}
+#[test]
+fn resolved_exclusions_match_across_comparison_modes() {
+    let r = Repo::new();
+    r.write("f.py", "print(missing)");
+    r.json(&["check", "--level", "light", "--save-as", "before"], 1);
+    assert!(
+        r.cli(&[
+            "exclude", "1", "--tool", "ruff", "--rule", "F821", "--path", "f.py", "--reason",
+            "legacy"
+        ])
+        .status
+        .success()
+    );
+    r.write("f.py", "print(1)");
+    r.json(&["check", "--level", "light"], 0);
+    r.json(&["check", "--level", "light", "--compare", "before"], 0);
+    for id in ["2", "3"] {
+        assert_eq!(
+            r.json(&["results", id, "--change", "resolved"], 0)["total"],
+            1
+        )
+    }
+}
+#[test]
+fn bun_light_copy_preserves_threshold() {
+    let r = Repo::new();
+    r.write("package.json", "{}");
+    r.write("a.ts", "const unused = 1;\n");
+    let mut s = Settings::default();
+    s.presets
+        .insert("bunlint-copy".into(), s.presets["bunlint-light"].clone());
+    s.profiles
+        .insert("copy".into(), vec!["bunlint-copy".into()]);
+    s.save(&r.home).unwrap();
+    r.json(&["check", "--profile", "copy"], 0);
+}
+#[test]
+fn failed_filter_preserves_original() {
+    let r = Repo::new();
+    r.write("a.py", "");
+    r.custom(serde_json::json!({"executable":"/bin/echo","trusted":true,"args":["[{\"message\":\"raw\"}]"],"scope":"filter","parser":{"format":"json"}}));
+    r.json(&["check", "--profile", "demo", "--path", "a.py"], 2);
+    assert_eq!(
+        r.cli(&["results", "1", "--format", "original"]).stdout,
+        b"[{\"message\":\"raw\"}]\n"
+    )
+}
+#[test]
+fn doctor_catches_invalid_substitutions() {
+    let r = Repo::new();
+    r.custom(serde_json::json!({"executable":"/bin/echo","trusted":true,"args":["{missing}"],"parser":{"format":"text"}}));
+    assert_eq!(
+        r.cli(&["doctor", "--profile", "demo"]).status.code(),
+        Some(2)
+    );
+}
+#[test]
+fn history_waits_for_a_short_write_lock() {
+    let r = Repo::new();
+    r.custom(serde_json::json!({"executable":"/bin/sleep","trusted":true,"args":["0.4"],"parser":{"format":"text"}}));
+    let mut c = r
+        .cmd()
+        .args(["check", "--profile", "demo"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    let path = r.home.join("database/runs.sqlite");
+    loop {
+        assert!(start.elapsed().as_secs() < 5);
+        if path.is_file()
+            && let Ok(db) = rusqlite::Connection::open(&path)
+            && db
+                .query_row("SELECT step FROM jobs", [], |row| row.get::<_, String>(0))
+                .as_deref()
+                == Ok("sample")
+        {
+            db.execute_batch("BEGIN IMMEDIATE").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(650));
+            db.execute_batch("ROLLBACK").unwrap();
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert!(c.wait().unwrap().success());
+}

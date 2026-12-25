@@ -146,7 +146,11 @@ export function Catalog({
         return () => {
             const keys = new Set(
                 filtered
-                    .filter((r) => (!r.preview || p.preview) && !parent?.ignore.includes(r.code))
+                    .filter(
+                        (r) =>
+                            (tool !== "ruff" || !r.preview || p.preview) &&
+                            !parent?.ignore.includes(r.code),
+                    )
                     .map((r) => r.code),
             );
             const rules = p.rules.filter((x) => !keys.has(x));
@@ -256,7 +260,7 @@ export function Catalog({
                                 checked={enabled(r)}
                                 disabled={
                                     p.project_mode ||
-                                    (r.preview && !p.preview) ||
+                                    (tool === "ruff" && r.preview && !p.preview) ||
                                     parent?.ignore.includes(r.code)
                                 }
                                 onCheckedChange={toggle(r)}

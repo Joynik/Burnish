@@ -25,7 +25,36 @@ pub struct Tool {
     pub findings: Vec<i32>,
     pub variables: BTreeMap<String, String>,
 }
+fn variable_pattern() -> &'static regex::Regex {
+    static PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\{([a-zA-Z_][a-zA-Z_0-9]*)\}").expect("static variable pattern")
+    });
+    &PATTERN
+}
 impl Tool {
+    pub fn validate_variables(&self, s: &Settings, project: &Path) -> Result<()> {
+        let local = s.projects.get(project.to_string_lossy().as_ref());
+        for value in self
+            .args
+            .iter()
+            .filter(|a| a.as_str() != "{target}")
+            .chain([&self.config])
+        {
+            for m in variable_pattern().captures_iter(value) {
+                let name = &m[1];
+                ensure!(
+                    matches!(
+                        name,
+                        "config" | "temp" | "cache" | "project" | "venv" | "python" | "profile"
+                    ) || self.variables.contains_key(name)
+                        || s.variables.contains_key(name)
+                        || local.is_some_and(|l| l.variables.contains_key(name)),
+                    "unknown variable {name}"
+                );
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn scope_for(&self, restricted: bool) -> Result<Scope> {
         let target = self.args.iter().any(|a| a == "{target}");
         let scope = self.scope.unwrap_or(if target {
@@ -79,7 +108,7 @@ impl crate::adapters::ToolAdapter for Tool {
         let scope = self.scope_for(!targets.is_empty())?;
         let file = work.join(format!("config.{}", self.extension));
         let mut vars = s.variables.clone();
-        if let Some(local) = s.projects.get(project.to_string_lossy().as_ref()) {
+        if let Some(local) = s.projects.get(ctx.identity.to_string_lossy().as_ref()) {
             vars.extend(local.variables.clone())
         }
         vars.extend(self.variables.clone());
@@ -94,7 +123,7 @@ impl crate::adapters::ToolAdapter for Tool {
             vars.insert(key.into(), path.display().to_string());
         }
         vars.insert("profile".into(), step.profile.clone());
-        let re = regex::Regex::new(r"\{([a-zA-Z_][a-zA-Z_0-9]*)\}")?;
+        let re = variable_pattern();
         let expand = |text: &str| -> Result<String> {
             for m in re.captures_iter(text) {
                 ensure!(vars.contains_key(&m[1]), "unknown variable {}", &m[1])
@@ -149,10 +178,13 @@ impl crate::adapters::ToolAdapter for Tool {
                 Ok((mut rows, n)) => {
                     let had_rows = !rows.is_empty();
                     if filter {
-                        ensure!(
-                            rows.iter().all(|f| !f.file.is_empty()),
-                            "cannot filter diagnostics without file paths"
-                        );
+                        if rows.iter().any(|f| f.file.is_empty()) {
+                            report.status = StepStatus::ParseFailed;
+                            report
+                                .stderr
+                                .push_str("\ncannot filter diagnostics without file paths");
+                            return Ok(report);
+                        }
                         rows.retain(|f| {
                             targets
                                 .iter()
@@ -248,6 +280,7 @@ pub fn preview(s: &Settings, project: &Path, draft: Tool, target: &str) -> Resul
         &crate::adapters::Context {
             step: &steps[0],
             project: &project,
+            identity: &project,
             work: work.path(),
             targets: &targets,
             settings: &preview,

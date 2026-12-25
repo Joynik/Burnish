@@ -26,8 +26,11 @@ fn lock(root: &Path, id: i64) -> Result<File> {
 }
 fn reap(db: &Connection, root: &Path) -> Result<()> {
     let mut stmt = db.prepare("SELECT id FROM jobs")?;
-    for id in stmt.query_map([], |r| r.get::<_, i64>(0))? {
-        let id = id?;
+    let ids = stmt
+        .query_map([], |r| r.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+    for id in ids {
         let f = lock(root, id)?;
         if f.try_lock().is_ok() {
             db.execute("DELETE FROM jobs WHERE id=?", [id])?;

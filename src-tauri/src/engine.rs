@@ -129,13 +129,6 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     storage(&project, &root)?;
     let guard = store::location_guard(&root, false)?;
     let settings = Settings::load_locked(&root)?;
-    let mut plan = plan::build(req, &settings)?;
-    if req.comparison.save_as.is_some() || req.comparison.compare.is_some() {
-        ensure!(
-            !plan.iter().any(|s| s.settings.project_mode),
-            "external project settings cannot be compared"
-        );
-    }
     let mut targets = vec![];
     for target in &req.path {
         let path = project.join(target).canonicalize()?;
@@ -168,12 +161,6 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
             &req.git,
             settings.paths.get("git").map(String::as_str),
         )?;
-        plan.retain(|step| {
-            !scope
-                .targets(&step.tool, settings.tools.contains_key(&step.tool))
-                .is_empty()
-        });
-        ensure!(!plan.is_empty(), "no matching tools for changed files");
         targets = scope
             .files
             .iter()
@@ -183,6 +170,24 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     } else {
         None
     };
+    let check_root = selection
+        .as_ref()
+        .map_or(project.as_path(), |scope| scope.root.as_path());
+    let mut plan = plan::build_in(req, &settings, check_root)?;
+    if let Some(scope) = &selection {
+        plan.retain(|step| {
+            !scope
+                .targets(step, settings.tools.contains_key(&step.tool))
+                .is_empty()
+        });
+        ensure!(!plan.is_empty(), "no matching tools for changed files");
+    }
+    if req.comparison.save_as.is_some() || req.comparison.compare.is_some() {
+        ensure!(
+            !plan.iter().any(|s| s.settings.project_mode),
+            "external project settings cannot be compared"
+        );
+    }
     if !req.no_doctor {
         let probe = Instant::now();
         crate::doctor::inspect(&mut plan, &settings, &project)?;
@@ -228,28 +233,18 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
         let step_start = Instant::now();
         let lease = crate::maintenance::Cache::for_tool(&project, &cache, &step.tool)?;
         let cache_nonempty = fs::read_dir(&lease.path)?.next().transpose()?.is_some();
-        let check_root = selection
-            .as_ref()
-            .map_or(project.as_path(), |scope| scope.root.as_path());
-        let mut actual = step.clone();
         let selected;
         let step_targets = if let Some(scope) = &selection {
-            actual.directory = check_root
-                .join(step.directory.strip_prefix(&project)?)
-                .canonicalize()?;
-            ensure!(
-                actual.directory.starts_with(check_root),
-                "invalid snapshot directory"
-            );
-            selected = scope.targets(&step.tool, settings.tools.contains_key(&step.tool));
+            selected = scope.targets(step, settings.tools.contains_key(&step.tool));
             &selected
         } else {
             &targets
         };
         let res = run_step(
-            &actual,
+            step,
             &temp,
             check_root,
+            &project,
             step_targets,
             &settings,
             &lease.path,
@@ -299,6 +294,12 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
             findings: vec![],
         });
     }
+    if check_root != project {
+        for step in &mut plan {
+            step.directory = project.join(step.directory.strip_prefix(check_root)?);
+            step.candidates.clear();
+        }
+    }
     timings.total_ms = elapsed(started);
     let mut run = Run {
         timings: Some(timings),
@@ -324,6 +325,7 @@ fn run_step(
     step: &Step,
     temp: &Path,
     project: &Path,
+    identity: &Path,
     targets: &[String],
     settings: &Settings,
     cache: &Path,
@@ -341,6 +343,7 @@ fn run_step(
         &crate::adapters::Context {
             step,
             project,
+            identity,
             work: work.path(),
             cache,
             targets,

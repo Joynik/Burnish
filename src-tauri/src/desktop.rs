@@ -247,7 +247,7 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
         }
         "exclude" => {
             let db = history::connection()?;
-            let tx = db.unchecked_transaction()?;
+            let tx = history::writer(&db)?;
             history::exclude(
                 &tx,
                 data["id"].as_i64().unwrap_or_default(),

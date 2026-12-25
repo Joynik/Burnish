@@ -52,7 +52,7 @@ impl Comparison {
         } else {
             db.query_row("SELECT run FROM snapshots WHERE project=?1 AND session=?2 AND name=?3 AND expires>unixepoch()",params![run.project,self.namespace(),name],|r|r.get(0)).context("snapshot missing or expired")?
         };
-        let previous = history::load(db, id, false)?;
+        let previous = crate::run_store::read(db, id, false)?;
         ensure!(
             previous.project == run.project
                 && history::pin_blocker(&previous).is_none()

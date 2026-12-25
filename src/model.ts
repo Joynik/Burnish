@@ -19,6 +19,7 @@ export interface Preset {
     timeout: number;
     directory: string;
     disabled: boolean;
+    errors_only?: boolean;
     stop_on_error: boolean;
     stop_on_findings: boolean;
 }

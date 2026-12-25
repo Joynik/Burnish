@@ -13,6 +13,7 @@ pub struct Context<'a> {
     pub step: &'a Step,
     pub settings: &'a Settings,
     pub project: &'a Path,
+    pub identity: &'a Path,
     pub work: &'a Path,
     pub cache: &'a Path,
     pub targets: &'a [String],

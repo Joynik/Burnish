@@ -99,6 +99,12 @@ pub(crate) fn coverage(run: &Run) -> Result<Value> {
         json!([targets, plan])
     })
 }
+pub fn writer(db: &Connection) -> Result<rusqlite::Transaction<'_>> {
+    Ok(rusqlite::Transaction::new_unchecked(
+        db,
+        rusqlite::TransactionBehavior::Immediate,
+    )?)
+}
 pub fn record(db: &Connection, run: &mut Run, s: &Settings) -> Result<()> {
     record_with(db, run, s, &Default::default())
 }
@@ -108,7 +114,7 @@ pub fn record_with(
     s: &Settings,
     comparison: &crate::snapshots::Comparison,
 ) -> Result<()> {
-    let tx = db.unchecked_transaction()?;
+    let tx = writer(db)?;
     if complete(run)
         && let Some(before) = comparison.previous(&tx, run)?
     {
@@ -155,8 +161,8 @@ pub fn record_with(
     Ok(())
 }
 pub fn pin(db: &Connection, id: i64) -> Result<()> {
-    let tx = db.unchecked_transaction()?;
-    let run = read(&tx, id)?;
+    let tx = writer(db)?;
+    let run = load(&tx, id, false)?;
     if let Some(reason) = pin_blocker(&run) {
         anyhow::bail!("cannot pin baseline: {reason}");
     }
@@ -198,7 +204,7 @@ pub fn exclude(
 ) -> Result<()> {
     let (author, reason, days) = origin;
     ensure!(days.is_none_or(|n| n > 0 && n <= 36500), "invalid expiry");
-    let run = read(db, id)?;
+    let run = load(db, id, false)?;
     ensure!(
         !reason.trim().is_empty()
             && !rule.is_empty()
