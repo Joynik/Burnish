@@ -39,6 +39,26 @@ impl Workspace {
     }
 }
 
+pub fn usage(base: &Path) -> u64 {
+    let root = base.join("burnish-work-v1");
+    if root.is_symlink() {
+        return 0;
+    }
+    root.read_dir()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            entry.file_name().to_string_lossy().starts_with(PREFIX)
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+        })
+        .filter(|entry| {
+            let marker = entry.path().join("owner");
+            !marker.is_symlink() && fs::read_to_string(marker).as_deref().ok() == Some(MARKER)
+        })
+        .map(|entry| crate::maintenance::bytes(&entry.path().join("work")))
+        .sum()
+}
 fn recover(base: &Path) -> io::Result<()> {
     for entry in base.read_dir()?.flatten() {
         if !entry.file_name().to_string_lossy().starts_with(PREFIX)

@@ -78,7 +78,17 @@ impl Parser {
             file: diagnostic_path(text("file"), root, directory, self.format == "sarif")?,
             line: number("line"),
             column: number("column"),
-            code: text("rule").into(),
+            code: match get("rule").or_else(|| {
+                if tool == "shellcheck" {
+                    row.get("code")
+                } else {
+                    None
+                }
+            }) {
+                Some(Value::Number(n)) => n.to_string(),
+                Some(Value::String(s)) => s.clone(),
+                _ => String::new(),
+            },
             message: message.into(),
             severity: self.severity.get(severity).cloned().unwrap_or_else(|| {
                 match severity {
@@ -230,5 +240,23 @@ mod tests {
             "a%20b"
         );
         assert!(diagnostic_path("file://remote/x", root, root, true).is_err());
+    }
+
+    #[test]
+    fn shellcheck_numeric_code_supports_new_and_saved_templates() {
+        let raw = r#"[{"level":"warning","code":2086,"file":"test.sh","message":"quote"}]"#;
+        let mut p = Parser {
+            format: "json".into(),
+            ..Default::default()
+        };
+        p.fields.insert("severity".into(), "level".into());
+        for tool in ["shellcheck", "renamed"] {
+            if tool == "renamed" {
+                p.fields.insert("rule".into(), "code".into());
+            }
+            let (rows, _) = p.parse(raw, tool, Path::new("/project")).unwrap();
+            assert_eq!(rows[0].code, "2086");
+            assert_eq!(rows[0].severity, "warning");
+        }
     }
 }

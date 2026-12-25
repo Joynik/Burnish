@@ -255,3 +255,48 @@ fn reset_is_scoped_and_rejects_active_projects() {
     assert!(b.exists());
     assert!(s.projects.contains_key("/a"));
 }
+
+/// Never recursively walk the user's chosen parent (it may be a shared volume).
+pub fn owned_bytes(base: &Path, kind: &str) -> u64 {
+    match kind {
+        "cache" => {
+            let dir = base.join("burnish-v1");
+            if dir.is_symlink()
+                || fs::read_to_string(dir.join(".owned")).as_deref().ok()
+                    != Some("Burnish cache v1")
+            {
+                0
+            } else {
+                bytes(&dir)
+            }
+        }
+        "temporary" => crate::workspace::usage(base),
+        "database" => [
+            "runs.sqlite",
+            "runs.sqlite-journal",
+            "runs.sqlite-wal",
+            "runs.sqlite-shm",
+        ]
+        .iter()
+        .map(|file| bytes(&base.join(file)))
+        .sum(),
+        "logs" | "backups" => bytes(base),
+        _ => 0,
+    }
+}
+
+#[test]
+fn storage_ignores_unrelated_files_in_shared_locations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    fs::write(base.join("unrelated"), [0; 1024]).unwrap();
+    fs::write(base.join("runs.sqlite"), [0; 20]).unwrap();
+    let cache = folder(base).unwrap();
+    fs::write(cache.join("example"), [0; 10]).unwrap();
+    let temp = crate::workspace::Workspace::create(base).unwrap();
+    fs::write(temp.path().join("file"), [0; 50]).unwrap();
+    fs::write(base.join("burnish-work-v1/unrelated"), [0; 1024]).unwrap();
+    assert_eq!(owned_bytes(base, "database"), 20);
+    assert_eq!(owned_bytes(base, "cache"), bytes(&cache));
+    assert_eq!(owned_bytes(base, "temporary"), 50);
+}

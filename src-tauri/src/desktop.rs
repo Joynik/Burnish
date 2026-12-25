@@ -129,7 +129,11 @@ fn dispatch(op: &str, data: Value) -> Result<Value> {
                 } else {
                     settings.directory(&root, k)?
                 };
-                rows.push(json!([k, dir, my_project::maintenance::bytes(&dir)]))
+                rows.push(json!([
+                    k,
+                    dir,
+                    my_project::maintenance::owned_bytes(&dir, k)
+                ]))
             }
             Ok(json!(rows))
         }

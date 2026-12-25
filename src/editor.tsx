@@ -62,7 +62,7 @@ export function Editor({ s, save, t }: Props) {
         trust(false);
         const parser =
             v === "shellcheck"
-                ? { format: "json", fields: { severity: "level" } }
+                ? { format: "json", fields: { severity: "level", rule: "code" } }
                 : { format: "text" };
         select(parser.format);
         json(
@@ -159,6 +159,14 @@ export function Editor({ s, save, t }: Props) {
                     t(
                         "Choose a unique lowercase ID and executable",
                         "Укажите уникальный ID строчными буквами и команду",
+                    ),
+                );
+            }
+            if (name !== editing && Object.hasOwn(s.tools, name)) {
+                throw Error(
+                    t(
+                        "This ID already exists. Choose Edit tool or enter a different ID.",
+                        "Этот ID занят. Выберите «Изменить инструмент» или введите другой ID.",
                     ),
                 );
             }
