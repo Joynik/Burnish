@@ -87,7 +87,7 @@ impl Picker {
             })
         });
         let mut events = vec![c.subscribe_in(&input, w, |s, field, event, w, c| {
-            if matches!(event, InputEvent::Change) {
+            if matches!(event, TextInputEvent::Change) {
                 let parsed = parse(&field.read(c).value());
                 if let Some(value) = parsed {
                     s.set_color(value, w, c);

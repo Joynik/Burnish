@@ -188,7 +188,7 @@ impl Workspace {
             self.desk.watchers.insert(
                 key.into(),
                 c.subscribe(&input, |s, _, event, c| {
-                    if matches!(event, InputEvent::Change) && s.desk.page == Page::Tools {
+                    if matches!(event, TextInputEvent::Change) && s.desk.page == Page::Tools {
                         s.desk.data["trusted"] = false.into();
                         c.notify();
                     }
@@ -204,7 +204,7 @@ impl Workspace {
             self.desk.watchers.insert(
                 key.into(),
                 c.subscribe(&area, move |s, _, event, c| {
-                    if !matches!(event, InputEvent::Change) {
+                    if !matches!(event, TextInputEvent::Change) {
                         return;
                     }
                     if signed && matches!(s.desk.page, Page::Catalog | Page::Tools) {

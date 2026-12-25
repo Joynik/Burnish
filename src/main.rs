@@ -40,7 +40,7 @@ use anyhow::{Context as _, Result, ensure};
 use burnish::{engine, history, inspection, jobs, outcome::Source, plan::Request};
 use gpui_kit::{
     component::{
-        input::{InputEvent, InputState},
+        input::{InputEvent as TextInputEvent, InputState},
         table::{TableEvent, TableState},
     },
     *,
@@ -211,7 +211,7 @@ impl Workspace {
                 .sortable(true)
         });
         let search = cx.subscribe_in(&input, window, |this: &mut Self, input, event, _, cx| {
-            if matches!(event, InputEvent::Change) {
+            if matches!(event, TextInputEvent::Change) {
                 let query = input.read(cx).value().trim().to_lowercase();
                 this.filter(|d| d.query = query, cx);
             }

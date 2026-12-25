@@ -65,7 +65,7 @@ impl Workspace {
             self.desk.watchers.insert(
                 "project-search".into(),
                 c.subscribe(input, |_, _, e, c| {
-                    if matches!(e, InputEvent::Change) {
+                    if matches!(e, TextInputEvent::Change) {
                         c.notify()
                     }
                 }),
