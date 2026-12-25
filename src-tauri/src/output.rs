@@ -112,7 +112,16 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
         || reports
             .iter()
             .any(|r| r.findings.is_empty() && r.status == "findings");
-    let code = if failed { 2 } else { u8::from(findings) };
+    let status = if failed { 2 } else { u8::from(findings) };
+    let run_status = if crate::history::complete(run) {
+        u8::from(run.reports.iter().any(|r| {
+            r.findings.iter().any(|f| !f.excluded)
+                || (r.findings.is_empty() && r.status == "findings")
+        }))
+    } else {
+        2
+    };
+    let code = if run_status == 2 { 2 } else { status };
 
     let mut stdout = String::new();
     let mut stderr = String::new();
@@ -127,6 +136,9 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
                 remaining,
                 run.resolved.len()
             )?;
+            if run_status == 2 && !failed {
+                writeln!(stderr, "Incomplete run outside the selected tools")?;
+            }
             if !run.warning.is_empty() {
                 writeln!(stderr, "{}", run.warning)?;
             }
@@ -147,7 +159,7 @@ pub fn render(run: &engine::Run, o: Options) -> anyhow::Result<Rendered> {
                 "status":r.status,
                 "error":if matches!(r.status.as_str(),"passed"|"findings"){""}else{&r.stderr}
             })).collect();
-            let data = serde_json::json!({"id":run.id,"project":run.project,"status":code,"compared_to":run.compared_to,"warning":run.warning,"resolved":run.resolved.len(),"total":total,"remaining":remaining,"returned":page.len(),"findings":page,"steps":steps});
+            let data = serde_json::json!({"id":run.id,"project":run.project,"status":status,"run_status":run_status,"exit_code":code,"compared_to":run.compared_to,"warning":run.warning,"resolved":run.resolved.len(),"total":total,"remaining":remaining,"returned":page.len(),"findings":page,"steps":steps});
             writeln!(stdout, "{data}")?;
         }
         Format::Original => {

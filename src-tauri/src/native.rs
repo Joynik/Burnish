@@ -24,17 +24,17 @@ pub fn rust_bin(tool: &str) -> Option<PathBuf> {
     });
     exe.is_file().then_some(exe)
 }
-fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize)> {
+fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize, bool)> {
     let mut items = vec![];
     let mut bad = 0;
-    let mut finished = false;
+    let mut finished = None;
     for line in raw.lines() {
         let Ok(row) = serde_json::from_str::<Value>(line) else {
             bad += 1;
             continue;
         };
         match row["reason"].as_str() {
-            Some("build-finished") => finished = true,
+            Some("build-finished") => finished = Some(row["success"].as_bool().unwrap_or(false)),
             Some("compiler-message") => {
                 let m = &row["message"];
                 if !matches!(m["level"].as_str(), Some("error" | "warning")) {
@@ -64,8 +64,8 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize)> {
             _ => bad += 1,
         }
     }
-    ensure!(finished, "no build-finished event");
-    Ok((items, bad))
+    ensure!(finished.is_some(), "no build-finished event");
+    Ok((items, bad, finished == Some(true)))
 }
 pub fn run(
     step: &Step,
@@ -123,11 +123,12 @@ pub fn run(
             ..Default::default()
         }
         .parse_in(&r.original, "ty", project, &step.directory)
+        .map(|(rows, bad)| (rows, bad, true))
     } else {
         cargo(&r.original, &step.tool)
     };
     match parsed {
-        Ok((mut rows, bad)) => {
+        Ok((mut rows, bad, built)) => {
             if !ty {
                 for f in &mut rows {
                     if let Ok(path) = step.directory.join(&f.file).strip_prefix(project) {
@@ -138,11 +139,11 @@ pub fn run(
                     rows.retain(|f| targets.iter().any(|t| project.join(&f.file).starts_with(t)))
                 }
             }
-            r.status = if bad > 0 {
+            r.status = if !built || (!ty && !out.status.success()) {
+                "failed"
+            } else if bad > 0 {
                 "partial"
-            } else if !out.status.success()
-                && (rows.is_empty() || (!ty && !rows.iter().any(|f| f.severity == "error")))
-            {
+            } else if !out.status.success() && rows.is_empty() {
                 "failed"
             } else if !rows.is_empty() {
                 "findings"

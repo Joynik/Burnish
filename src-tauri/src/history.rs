@@ -44,7 +44,7 @@ fn key(f: &Finding) -> (String, String, String, String) {
         f.message.clone(),
     )
 }
-fn complete(r: &Run) -> bool {
+pub(crate) fn complete(r: &Run) -> bool {
     r.plan.len() == r.reports.len()
         && r.reports
             .iter()

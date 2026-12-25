@@ -416,3 +416,83 @@ fn path_fallback_finds_cargo_and_clippy_without_rustup() {
         bin.join("cargo-clippy").to_str().unwrap()
     );
 }
+
+#[test]
+fn failed_cargo_retains_errors_and_never_passes_warning_filter() {
+    let d = tempfile::tempdir().unwrap();
+    let project = d.path().join("project");
+    fs::create_dir_all(project.join("src")).unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname='probe'\nversion='0.1.0'\nedition='2021'\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("Cargo.lock"),
+        "version = 3\n[[package]]\nname='probe'\nversion='0.1.0'\n",
+    )
+    .unwrap();
+    fs::write(project.join("src/lib.rs"), "pub fn f() {missing();}").unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_burnish"))
+            .env("BURNISH_HOME", d.path().join("state"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let check = call(&[
+        "check",
+        project.to_str().unwrap(),
+        "--level",
+        "light",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(check.status.code(), Some(2), "{check:?}");
+    let data: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
+    assert_eq!(data["findings"][0]["code"], "E0425", "{data}");
+    assert_eq!(data["steps"][0]["status"], "failed");
+    assert_eq!(
+        call(&["results", "1", "--severity", "warning"])
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn tool_selection_cannot_hide_an_incomplete_run() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("project");
+    fs::create_dir(&p).unwrap();
+    let home = d.path().join("home");
+    let mut s = my_project::settings::Settings::default();
+    let mut steps = vec![];
+    for (id, exe) in [("ok", "/usr/bin/true"), ("fail", "/usr/bin/false")] {
+        s.tools.insert(id.into(),serde_json::json!({"trusted":true,"executable":exe,"args":[],"parser":{"format":"text"}}));
+        let name = format!("{id}-standard");
+        s.presets.insert(name.clone(), Default::default());
+        steps.push(name);
+    }
+    s.profiles.insert("both".into(), steps);
+    s.save(&home).unwrap();
+    let check = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", &home)
+        .arg("check")
+        .arg(p)
+        .args(["--profile", "both", "--no-doctor"])
+        .output()
+        .unwrap();
+    assert_eq!(check.status.code(), Some(2));
+    let out = Command::new(env!("CARGO_BIN_EXE_burnish"))
+        .env("BURNISH_HOME", home)
+        .args(["results", "1", "--tool", "ok", "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["status"], 0, "{json}");
+    assert_eq!(json["run_status"], 2);
+    assert_eq!(json["exit_code"], 2);
+    assert_eq!(json["steps"].as_array().unwrap().len(), 1);
+}

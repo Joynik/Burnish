@@ -65,6 +65,11 @@ cancelled step must never be interpreted as a clean run.
 - 1 means matching findings or a text tool with a findings exit code.
 - 2 means a failed or incomplete check, invalid request or unavailable comparison.
 
+A failed Cargo or Clippy build keeps its diagnostics and returns 2 even when filters hide all
+errors. With `results --tool`, JSON reports `status` for the selection, `run_status` for the
+unfiltered run and `exit_code` for the process. Any incomplete step forces exit code 2. On `check`,
+`--tool` restricts execution itself.
+
 Use `burnish exclude 142 --tool ruff --rule F401 --path app.py --reason "Public re-export"` for a
 matching finding in run 142. Add `--directory` for a directory. CLI exclusions are marked Agent. Use
 `--include-excluded` to inspect them. Original streams always retain excluded records.
