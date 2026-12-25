@@ -5,6 +5,7 @@ mod desk;
 mod feed;
 mod history_view;
 mod home;
+mod inspector;
 mod integrations;
 mod navigation;
 mod picker;

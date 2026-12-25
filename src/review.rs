@@ -159,7 +159,7 @@ impl Workspace {
             return div();
         }
         let l = self.locale;
-        let mut b = line();
+        let mut choices = vec![];
         for directory in [false, true] {
             let file = if directory {
                 f.file.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
@@ -172,23 +172,26 @@ impl Workspace {
             let data =
                 json!({"id":id,"code":f.code,"tool":f.tool,"file":file,"directory":directory});
             let msg = format!("{}  {}  ·  {}?", l.t("Exclude", "Исключить"), f.code, file);
-            b = b.child(act(
-                format!("exclude-{directory}"),
-                if directory {
-                    l.t("Exclude in folder", "Исключить в папке")
-                } else {
-                    l.t("Exclude in file", "Исключить в файле")
-                },
-                c,
-                move |s, _, _| {
-                    let data = data.clone();
-                    s.ask(msg.clone(), move |s, w, c| {
-                        s.call("exclude", data, w, c, |s, _, w, c| s.refresh_run(w, c))
-                    })
-                },
-            ))
+            let label = if directory {
+                l.t("In folder…", "В папке…")
+            } else {
+                l.t("In file…", "В файле…")
+            };
+            choices.push(((data, msg), label.into(), false));
         }
-        b
+        div().child(choice_menu(
+            Button::new("exclude-finding")
+                .outline()
+                .small()
+                .label(l.t("Exclude…", "Исключить…")),
+            choices,
+            c,
+            |s, (data, msg), _, _| {
+                s.ask(msg, move |s, w, c| {
+                    s.call("exclude", data, w, c, |s, _, w, c| s.refresh_run(w, c))
+                })
+            },
+        ))
     }
     pub fn exclusions(&mut self, w: &mut Window, c: &mut Cx) {
         self.call("exclusions", json!(self.path()), w, c, |s, v, _, _| {

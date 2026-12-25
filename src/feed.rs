@@ -25,9 +25,9 @@ impl Workspace {
         };
         self.choose_finding(next, w, c);
     }
-    fn choose_finding(&mut self, row: usize, w: &mut Window, c: &mut Cx) {
-        self.focus.focus(w, c);
+    pub(super) fn choose_finding(&mut self, row: usize, w: &mut Window, c: &mut Cx) {
         self.table.update(c, |t, c| t.set_selected_row(row, c));
+        self.focus_results(&FocusResults, w, c);
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         c.notify()
     }
