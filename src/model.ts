@@ -59,7 +59,15 @@ export interface Report {
     stderr: string;
     status: string;
 }
+export interface Timings {
+    total_ms: number;
+    setup_ms: number;
+    queue_ms: number;
+    doctor_ms: number | null;
+    steps: { tool: string; elapsed_ms: number; cache_directory: string; cache_nonempty: boolean }[];
+}
 export interface Run {
+    timings?: Timings | null;
     pin_blocker?: "incomplete" | "external" | null;
     resolved?: Finding[];
     compared_to?: number;

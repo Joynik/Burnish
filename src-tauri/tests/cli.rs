@@ -698,3 +698,37 @@ fn bounded_json_pages_preserve_utf8_and_continue_without_new_checks() {
     assert_eq!(call(&["results", "1"], "12", 2)["status"], 2);
     assert_eq!(call(&["results", "9999"], "12", 2)["status"], 2);
 }
+
+#[test]
+fn history_preserves_timing_and_absent_doctor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("a.py"), "print(1)").unwrap();
+    for doctor in [false, true] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_burnish"));
+        cmd.env("BURNISH_HOME", tmp.path().join("state"))
+            .current_dir(&project)
+            .args(["check", "--level", "light"]);
+        if !doctor {
+            cmd.arg("--no-doctor");
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let db = rusqlite::Connection::open(tmp.path().join("state/database/runs.sqlite")).unwrap();
+        let body: String = db
+            .query_row("SELECT body FROM runs ORDER BY id DESC LIMIT 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let data: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let times = &data["timings"];
+        assert_eq!(times["doctor_ms"].is_number(), doctor);
+        assert_eq!(times["steps"][0]["tool"], "ruff");
+        assert!(
+            times["total_ms"].as_u64().unwrap()
+                >= times["steps"][0]["elapsed_ms"].as_u64().unwrap()
+        );
+        assert!(times["steps"][0]["cache_nonempty"].is_boolean());
+    }
+}

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -79,7 +80,28 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StepTime {
+    pub tool: String,
+    pub elapsed_ms: u64,
+    pub cache_directory: PathBuf,
+    pub cache_nonempty: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Timings {
+    pub setup_ms: u64,
+    pub queue_ms: u64,
+    pub doctor_ms: Option<u64>,
+    pub steps: Vec<StepTime>,
+    pub total_ms: u64,
+}
+fn elapsed(start: Instant) -> u64 {
+    start.elapsed().as_millis() as u64
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Run {
+    #[serde(default)]
+    pub timings: Option<Timings>,
     #[serde(default)]
     pub targets: Vec<String>,
     #[serde(default)]
@@ -97,6 +119,7 @@ pub fn execute(req: &Request) -> Result<Run> {
     execute_from(req, crate::outcome::Source::Cli)
 }
 pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run> {
+    let started = Instant::now();
     req.comparison.validate()?;
     let project = req.project.canonicalize()?;
     let root = home()?;
@@ -120,10 +143,18 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
     let temp = settings.directory(&root, "temporary")?;
     storage(&project, &temp)?;
     let db = store::open(&root, &project, &settings)?;
+    let mut timings = Timings {
+        setup_ms: elapsed(started),
+        ..Default::default()
+    };
+    let queued = Instant::now();
     let job = crate::jobs::Job::start(&db, &root, &project, source)?;
+    timings.queue_ms = elapsed(queued);
     drop(guard);
     if !req.no_doctor {
+        let probe = Instant::now();
         crate::doctor::inspect(&mut plan, &settings, &project)?;
+        timings.doctor_ms = Some(elapsed(probe));
     }
     let cache = settings.directory(&root, "cache")?;
     let mut warning = plan
@@ -162,7 +193,9 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
             });
             break;
         }
+        let step_start = Instant::now();
         let lease = crate::maintenance::Cache::for_tool(&project, &cache, &step.tool)?;
+        let cache_nonempty = fs::read_dir(&lease.path)?.next().transpose()?.is_some();
         let res = run_step(step, &temp, &project, &targets, &settings, &lease.path);
         let mut report = res.unwrap_or_else(|e| Report {
             tool: step.tool.clone(),
@@ -172,6 +205,12 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
             findings: vec![],
         });
         crate::fingerprint::capture(&project, &mut report.findings);
+        timings.steps.push(StepTime {
+            tool: step.tool.clone(),
+            elapsed_ms: elapsed(step_start),
+            cache_directory: lease.path.clone(),
+            cache_nonempty,
+        });
         let stop = report.status == StepStatus::Cancelled
             || (!report.status.complete() && step.settings.stop_on_error)
             || (report.status == StepStatus::Findings
@@ -200,7 +239,9 @@ pub fn execute_from(req: &Request, source: crate::outcome::Source) -> Result<Run
             findings: vec![],
         });
     }
+    timings.total_ms = elapsed(started);
     let mut run = Run {
+        timings: Some(timings),
         id: 0,
         targets,
         compared_to: None,

@@ -18,6 +18,7 @@ import { useEvent } from "./event";
 import { ConfirmAction, Help, Pick, Seg } from "./fields";
 import { label, warning } from "./labels";
 import { api, filterRows, type Finding, type Run, type Translate, unstructured } from "./model";
+import { RunTimings } from "./run-timings";
 export function Results({
     run,
     t,
@@ -273,6 +274,7 @@ export function Results({
                     #{run.id} · {run.project}
                 </small>
             </div>
+            {run.timings && <RunTimings data={run.timings} t={t} />}
             {run.reports
                 .filter(
                     (r) =>

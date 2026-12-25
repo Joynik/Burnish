@@ -126,10 +126,10 @@ burnish check . --level strict --compare 142
 burnish results 143 --format json --max-bytes 8000 --offset 0
 ```
 
-Names last seven days and protect runs from automatic pruning. Clearing history removes them.
-Saving the same name again replaces it only within that project and session. Omit `--session` for
-the shared default namespace. Numeric comparisons select a run ID. Incompatible plans return 2.
+Names last seven days and protect runs from automatic pruning. Clearing history removes them. Saving
+the same name again replaces it only within that project and session. Omit `--session` for the
+shared default namespace. Numeric comparisons select a run ID. Incompatible plans return 2.
 
-A byte limit prioritizes severity unless an explicit sort is supplied. Repeat the same filter,
-sort and byte limit with `--offset` set to `next_offset`. Increase the budget if one complete finding
+A byte limit prioritizes severity unless an explicit sort is supplied. Repeat the same filter, sort
+and byte limit with `--offset` set to `next_offset`. Increase the budget if one complete finding
 cannot fit. Original streams are never truncated. A tiny budget can only return an error indicator.
