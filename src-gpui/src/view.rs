@@ -1,0 +1,611 @@
+use super::*;
+use gpui_kit::component::{
+    ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, Theme, ThemeMode,
+    button::{Button, ButtonVariants},
+    h_flex, h_resizable,
+    input::Input,
+    menu::{DropdownMenu, PopupMenuItem},
+    resizable_panel,
+    scroll::ScrollableElement,
+    table::DataTable,
+    v_flex,
+};
+use gpui_kit::prelude::FluentBuilder;
+
+fn example() -> PathBuf {
+    let bundled = env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources/Example")));
+    bundled.filter(|p| p.is_dir()).unwrap_or_else(|| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/comparison/Example")
+    })
+}
+
+impl Workspace {
+    fn theme(&mut self, _: &ToggleTheme, window: &mut Window, cx: &mut Context<Self>) {
+        let next = if cx.theme().is_dark() {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        };
+        Theme::change(next, Some(window), cx);
+        cx.notify();
+    }
+
+    fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
+        let l = self.locale;
+        let name = self
+            .project
+            .as_deref()
+            .map(|p| {
+                p.file_name()
+                    .unwrap_or(p.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| l.t("No project selected", "Проект не выбран").into());
+        let theme = if cx.theme().is_dark() {
+            IconName::Sun
+        } else {
+            IconName::Moon
+        };
+        let switch = l.t("Switch theme", "Сменить тему");
+        h_flex()
+            .px_4()
+            .py_3()
+            .gap_3()
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(img(self.logo.clone()).size_8())
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("Burnish"))
+            .child(div().h_5().border_l_1().border_color(cx.theme().border))
+            .child(
+                Button::new("open")
+                    .outline()
+                    .icon(IconName::FolderOpen)
+                    .label(l.t("Open…", "Открыть…"))
+                    .tooltip(
+                        self.project
+                            .as_ref()
+                            .map(|p| format!("{}  ·  ⌘O", p.display()))
+                            .unwrap_or_else(|| "⌘O".into()),
+                    )
+                    .disabled(self.pending)
+                    .on_click(cx.listener(|this, _, w, cx| this.pick(&PickProject, w, cx))),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(name),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .children(["light", "standard", "strict"].map(|level| {
+                        Button::new(level)
+                            .ghost()
+                            .small()
+                            .label(l.level(level))
+                            .selected(level == self.level)
+                            .disabled(self.pending)
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                if !this.pending && this.level != level {
+                                    this.level = level;
+                                    this.reset(w, cx);
+                                    cx.notify();
+                                }
+                            }))
+                    })),
+            )
+            .child(if self.pending {
+                Button::new("stop")
+                    .outline()
+                    .label(l.t("Cancel", "Отменить"))
+                    .disabled(self.job.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
+            } else {
+                Button::new("check")
+                    .primary()
+                    .icon(IconName::Play)
+                    .label(l.t("Run check", "Проверить"))
+                    .tooltip("⌘↵")
+                    .disabled(self.project.is_none())
+                    .on_click(cx.listener(|this, _, w, cx| this.check(&RunCheck, w, cx)))
+            })
+            .child(
+                Button::new("language")
+                    .ghost()
+                    .label(l.t("RU", "EN"))
+                    .tooltip(l.t("Русский", "English"))
+                    .on_click(cx.listener(|this, _, w, cx| this.language(&ToggleLocale, w, cx))),
+            )
+            .child(
+                Button::new("theme")
+                    .ghost()
+                    .icon(theme)
+                    .accessibility_label(switch)
+                    .tooltip(switch)
+                    .on_click(cx.listener(|this, _, w, cx| this.theme(&ToggleTheme, w, cx))),
+            )
+    }
+
+    fn welcome(&self, cx: &Context<Self>) -> impl IntoElement {
+        let l = self.locale;
+        let selected = self.project.is_some();
+        let (heading, hint) = if self.pending {
+            (
+                l.t("Checking project", "Проверка проекта"),
+                self.job
+                    .as_ref()
+                    .map(|(_, step)| step.clone())
+                    .unwrap_or_default(),
+            )
+        } else if let Some(path) = &self.project {
+            (
+                l.t("Ready to check", "Можно начинать проверку"),
+                path.display().to_string(),
+            )
+        } else {
+            (l.t("Check a project","Проверка проекта"),l.t("Choose a trusted folder. Burnish reports issues without editing your code.",
+                "Выберите доверенную папку. Burnish найдёт замечания и оставит код без изменений.").to_owned())
+        };
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .p_6()
+            .gap_3()
+            .child(img(self.logo.clone()).size_16())
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(heading),
+            )
+            .child(div().text_color(cx.theme().muted_foreground).child(hint))
+            .when(self.pending, |v| {
+                v.child(gpui_kit::component::spinner::Spinner::new())
+            })
+            .when(!self.pending, |v| {
+                v.child(
+                    h_flex()
+                        .gap_2()
+                        .mt_2()
+                        .child(if selected {
+                            Button::new("start")
+                                .label(l.t("Run check  ⌘↵", "Проверить  ⌘↵"))
+                                .icon(IconName::Play)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.check(&RunCheck, w, cx)),
+                                )
+                        } else {
+                            Button::new("choose")
+                                .icon(IconName::FolderOpen)
+                                .label(l.t("Choose folder…", "Выбрать папку…"))
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.pick(&PickProject, w, cx)),
+                                )
+                        })
+                        .when(!selected, |v| {
+                            v.child(
+                                Button::new("example")
+                                    .outline()
+                                    .label(l.t("Check example", "Проверить пример"))
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.choose(example(), w, cx);
+                                        if this.error.is_none() {
+                                            this.check(&RunCheck, w, cx);
+                                        }
+                                    })),
+                            )
+                        }),
+                )
+            })
+    }
+
+    fn diagnostics(&self, cx: &Context<Self>) -> impl IntoElement {
+        let l = self.locale;
+        let d = self.table.read(cx).delegate();
+        let count = d.count();
+        let mut tools = h_flex().px_4().py_2().gap_1().flex_wrap();
+        if let Some(run) = &d.run {
+            for step in &run.steps {
+                let tool = step.tool.clone();
+                let label = format!("{}  ·  {}  {}", tool, l.status(step.status), step.count);
+                tools = tools.child(
+                    Button::new(SharedString::from(format!("tool-{}", step.tool)))
+                        .small()
+                        .ghost()
+                        .label(label)
+                        .selected(d.tool.as_ref() == Some(&tool))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.filter(
+                                |d| {
+                                    d.tool = (d.tool.as_ref() != Some(&tool)).then(|| tool.clone());
+                                },
+                                cx,
+                            )
+                        })),
+                );
+            }
+        }
+        v_flex()
+            .size_full()
+            .min_w_0()
+            .child(
+                h_flex()
+                    .px_4()
+                    .pt_4()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(l.t("Diagnostics", "Диагностика")),
+                    )
+                    .child(
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(count.to_string()),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div().w_64().min_w_0().child(
+                            Input::new(&self.input)
+                                .cleanable(true)
+                                .aria_label(l.t("Search results", "Поиск по результатам"))
+                                .prefix(Icon::new(IconName::Search).small()),
+                        ),
+                    ),
+            )
+            .child(h_flex().px_4().pt_3().gap_1().flex_wrap().children(
+                ["", "error", "warning", "info"].map(|severity| {
+                    let id = if severity.is_empty() { "all" } else { severity };
+                    Button::new(id)
+                        .small()
+                        .outline()
+                        .label(l.severity(severity))
+                        .selected(d.severity == severity)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.filter(|d| d.severity = severity, cx)
+                        }))
+                }),
+            ))
+            .child(tools)
+            .child(if count == 0 {
+                let has_findings = d
+                    .run
+                    .as_ref()
+                    .is_some_and(|r| r.steps.iter().any(|s| s.count > 0));
+                let incomplete = d.run.as_ref().is_some_and(|r| {
+                    r.steps
+                        .iter()
+                        .any(|s| s.status != burnish::outcome::StepStatus::Passed)
+                });
+                let message = if has_findings {
+                    l.t(
+                        "No matches. Change the filters.",
+                        "Совпадений нет. Измените фильтры.",
+                    )
+                } else if incomplete {
+                    l.t(
+                        "No active rows. Review tool output.",
+                        "Нет активных строк. Проверьте вывод инструментов.",
+                    )
+                } else {
+                    l.t("No findings", "Замечаний нет")
+                };
+                v_flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .child(message)
+                    .into_any_element()
+            } else {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        DataTable::new(&self.table)
+                            .bordered(false)
+                            .accessibility_label(l.t("Diagnostics", "Диагностика")),
+                    )
+                    .into_any_element()
+            })
+    }
+
+    fn inspector(&self, cx: &Context<Self>) -> impl IntoElement {
+        let l = self.locale;
+        let mut body = v_flex().p_4().gap_3().min_w_0();
+        if let Some((id, number, f)) = self.selected(cx) {
+            body = body
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(f.tool.clone()),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            Button::new("copy")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Copy)
+                                .label(if self.copied {
+                                    l.t("Copied", "Скопировано")
+                                } else {
+                                    l.t("Copy", "Копировать")
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some((_, _, f)) = this.selected(cx) {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            f.compact(),
+                                        ));
+                                        this.copied = true;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(f.code.clone()),
+                )
+                .child(f.message.clone())
+                .child(
+                    div()
+                        .text_xs()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{}:{}:{}", f.file, f.line, f.column)),
+                );
+            match &self.detail {
+                None => body = body.child(gpui_kit::component::spinner::Spinner::new()),
+                Some(Err(e)) => body = body.child(e.clone()),
+                Some(Ok(detail)) => {
+                    if let Some(lines) = detail["context"].as_array() {
+                        let mut code = v_flex()
+                            .py_2()
+                            .bg(cx.theme().muted)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_xs();
+                        for line in lines {
+                            let current = line[0].as_u64() == Some(f.line);
+                            code = code.child(
+                                h_flex()
+                                    .gap_3()
+                                    .px_3()
+                                    .py_1()
+                                    .when(current, |r| {
+                                        r.bg(cx.theme().accent).font_weight(FontWeight::BOLD)
+                                    })
+                                    .child(div().text_color(cx.theme().muted_foreground).child(
+                                        format!(
+                                            "{}{:>3}",
+                                            if current { "›" } else { " " },
+                                            line[0]
+                                        ),
+                                    ))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(line[1].as_str().unwrap_or("").to_owned()),
+                                    ),
+                            );
+                        }
+                        let owner = cx.weak_entity();
+                        body = body.child(code).child(
+                            h_flex().child(
+                                Button::new("editor")
+                                    .small()
+                                    .outline()
+                                    .label(l.t("Open in editor…", "Открыть в редакторе…"))
+                                    .dropdown_menu(move |mut menu, _, _| {
+                                        for (name, label) in [
+                                            ("code", "VS Code"),
+                                            ("zed", "Zed"),
+                                            ("cursor", "Cursor"),
+                                            ("idea", "IntelliJ IDEA"),
+                                        ] {
+                                            let owner = owner.clone();
+                                            menu = menu.item(PopupMenuItem::new(label).on_click(
+                                                move |_, _, cx| {
+                                                    owner
+                                                        .update(cx, |this, cx| {
+                                                            this.open_editor(id, number, name, cx)
+                                                        })
+                                                        .ok();
+                                                },
+                                            ));
+                                        }
+                                        menu
+                                    }),
+                            ),
+                        );
+                    } else {
+                        body =
+                            body.child(div().text_color(cx.theme().muted_foreground).child(l.t(
+                                "Source changed or unavailable.",
+                                "Файл изменён или недоступен.",
+                            )));
+                    }
+                    if let Some(text) = detail["rule"]["description"]
+                        .as_str()
+                        .filter(|text| !text.contains('{') && *text != f.message)
+                    {
+                        body = body
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(l.t("Rule", "Правило")),
+                            )
+                            .child(text.to_owned());
+                    }
+                    if let Some(text) = detail["example"].as_str() {
+                        body = body.child(text.to_owned());
+                    }
+                    body = body.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "{}  ·  {}",
+                                detail["preset"].as_str().unwrap_or(""),
+                                detail["version"].as_str().unwrap_or("")
+                            )),
+                    );
+                }
+            }
+        } else {
+            body = body.child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(l.t("Check summary", "Сводка проверки")),
+            );
+        }
+        if let Some(run) = &self.table.read(cx).delegate().run {
+            if !run.warning.is_empty() {
+                body = body.child(run.warning.clone());
+            }
+            for step in &run.steps {
+                if !step.status.complete()
+                    || !step.output.trim().is_empty()
+                    || self.selected(cx).is_none()
+                {
+                    body = body.child(
+                        div()
+                            .pt_3()
+                            .border_t_1()
+                            .border_color(cx.theme().border)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("{}  ·  {}", step.tool, l.status(step.status))),
+                    );
+                    if !step.output.trim().is_empty() {
+                        body = body.child(
+                            div()
+                                .text_xs()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .child(step.output.trim().to_owned()),
+                        );
+                    }
+                }
+            }
+        }
+        div()
+            .size_full()
+            .bg(cx.theme().sidebar)
+            .child(body)
+            .overflow_y_scrollbar()
+            .id("inspector")
+    }
+
+    fn footer(&self, cx: &Context<Self>) -> impl IntoElement {
+        let l = self.locale;
+        let d = self.table.read(cx).delegate();
+        let status = if let Some(r) = &d.run {
+            let state = if r.steps.is_empty() || r.steps.iter().any(|s| !s.status.complete()) {
+                l.t("Incomplete", "Проверка неполная")
+            } else {
+                l.t("Completed", "Завершено")
+            };
+            format!(
+                "{}  #{}    ·    {} {}",
+                state,
+                r.id,
+                r.elapsed,
+                l.t("ms", "мс")
+            )
+        } else if self.pending {
+            l.t("Checking…", "Проверка…").into()
+        } else {
+            l.t("Ready", "Готово").into()
+        };
+        h_flex()
+            .px_4()
+            .py_2()
+            .gap_4()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .flex_shrink_0()
+            .child(status)
+            .child(div().flex_1())
+            .when(d.run.is_some(), |v| {
+                v.child(l.t(
+                    "⌘F  Search     ⌘J  Results     ↑↓  Navigate",
+                    "⌘F  Поиск     ⌘J  Результаты     ↑↓  Выбор",
+                ))
+            })
+            .child(l.t("GPUI  ·  Separate history", "GPUI  ·  Отдельная история"))
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rem = cx.theme().font_size;
+        v_flex()
+            .size_full()
+            .text_sm()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::pick))
+            .on_action(cx.listener(Self::check))
+            .on_action(cx.listener(Self::language))
+            .on_action(cx.listener(Self::theme))
+            .on_action(
+                cx.listener(|this, _: &FocusResults, w, cx| {
+                    this.focus_results(&FocusResults, w, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &Search, w, cx| {
+                if this.table.read(cx).delegate().run.is_some() {
+                    this.input.update(cx, |input, cx| input.focus(w, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| {
+                if this.can_close(cx) {
+                    cx.quit()
+                }
+            }))
+            .child(self.toolbar(cx))
+            .when_some(self.error.clone(), |v, e| {
+                v.child(div().px_4().py_2().text_color(cx.theme().danger).child(e))
+            })
+            .child(if self.table.read(cx).delegate().run.is_some() {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        h_resizable("review")
+                            .child(
+                                resizable_panel()
+                                    .size_range(rem * 30.0..rem * 400.0)
+                                    .child(self.diagnostics(cx)),
+                            )
+                            .child(
+                                resizable_panel()
+                                    .size(rem * 25.0)
+                                    .size_range(rem * 17.0..rem * 55.0)
+                                    .child(self.inspector(cx)),
+                            ),
+                    )
+                    .into_any_element()
+            } else {
+                self.welcome(cx).into_any_element()
+            })
+            .child(self.footer(cx))
+    }
+}

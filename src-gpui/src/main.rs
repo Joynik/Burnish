@@ -1,0 +1,504 @@
+mod results;
+mod view;
+
+use std::{env, fs, os::unix::process::CommandExt, path::PathBuf, process::Command, sync::Arc};
+
+use anyhow::{Context as _, Result, ensure};
+use burnish::{engine, history, inspection, jobs, outcome::Source, plan::Request};
+use gpui_kit::{
+    component::{
+        input::{InputEvent, InputState},
+        table::{TableEvent, TableState},
+    },
+    *,
+};
+use results::{Diagnostics, Locale, Results};
+use serde_json::Value;
+
+gpui_kit::actions!(
+    burnish_ui,
+    [
+        PickProject,
+        RunCheck,
+        Search,
+        FocusResults,
+        Quit,
+        ToggleTheme,
+        ToggleLocale
+    ]
+);
+
+fn main() -> Result<()> {
+    // Set the core's location before GPUI starts threads. Never inherit Tauri's location.
+    let root = env::var_os("BURNISH_GPUI_HOME")
+        .map(PathBuf::from)
+        .unwrap_or(
+            PathBuf::from(env::var_os("HOME").context("HOME missing")?)
+                .join(".config/.burnish-gpui"),
+        );
+    ensure!(root.is_absolute(), "use absolute BURNISH_GPUI_HOME");
+    if env::var_os("BURNISH_HOME").as_deref() != Some(root.as_os_str()) {
+        return Err(Command::new(env::current_exe()?)
+            .args(env::args_os().skip(1))
+            .env("BURNISH_HOME", &root)
+            .exec()
+            .into());
+    }
+    fs::create_dir_all(&root)?;
+    let lock = fs::File::options()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(root.join("prototype.lock"))?;
+    lock.try_lock()
+        .context("Burnish GPUI is already using this location")?;
+    let project = env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .find(|p| p.is_dir())
+        .map(fs::canonicalize)
+        .transpose()?;
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            cx.bind_keys([
+                KeyBinding::new("cmd-o", PickProject, None),
+                KeyBinding::new("cmd-enter", RunCheck, None),
+                KeyBinding::new("cmd-f", Search, None),
+                KeyBinding::new("cmd-j", FocusResults, None),
+                KeyBinding::new("cmd-q", Quit, None),
+                KeyBinding::new("cmd-w", Quit, None),
+                KeyBinding::new("cmd-shift-l", ToggleLocale, None),
+                KeyBinding::new("cmd-shift-d", ToggleTheme, None),
+            ]);
+            menus(Locale::default(), cx);
+            cx.on_window_closed(|cx, _| cx.quit()).detach();
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1220.), px(790.)),
+                    cx,
+                ))),
+                window_min_size: Some(size(px(960.), px(580.))),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                window.set_window_title("Burnish GPUI");
+                let workspace = cx.new(|cx| Workspace::new(project, window, cx));
+                let owner = workspace.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    owner
+                        .update(cx, |this, cx| this.can_close(cx))
+                        .unwrap_or(true)
+                });
+                workspace
+            })
+            .detach_and_log_err(cx);
+        });
+    Ok(())
+}
+
+fn menus(l: Locale, cx: &App) {
+    cx.set_menus([Menu::new("Burnish GPUI").items([
+        MenuItem::action(l.t("Open folder…", "Открыть папку…"), PickProject),
+        MenuItem::action(l.t("Run check", "Запустить проверку"), RunCheck),
+        MenuItem::action(l.t("Find", "Найти"), Search),
+        MenuItem::action(l.t("Focus results", "К результатам"), FocusResults),
+        MenuItem::separator(),
+        MenuItem::action(l.t("Switch theme", "Сменить тему"), ToggleTheme),
+        MenuItem::action(l.t("Русский", "English"), ToggleLocale),
+        MenuItem::separator(),
+        MenuItem::action(l.t("Quit Burnish GPUI", "Завершить Burnish GPUI"), Quit),
+    ])]);
+}
+
+struct Workspace {
+    focus: FocusHandle,
+    logo: Arc<Image>,
+    project: Option<PathBuf>,
+    level: &'static str,
+    locale: Locale,
+    input: Entity<InputState>,
+    table: Entity<TableState<Diagnostics>>,
+    _subscriptions: Vec<Subscription>,
+    pending: bool,
+    generation: u64,
+    job: Option<(i64, String)>,
+    error: Option<String>,
+    detail: Option<Result<Value, String>>,
+    inspection: Option<Task<()>>,
+    copied: bool,
+}
+
+impl Workspace {
+    fn new(project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Rule, message, file…"));
+        let table = cx.new(|cx| {
+            TableState::new(Diagnostics::default(), window, cx)
+                .row_selectable(true)
+                .col_selectable(false)
+                .sortable(true)
+        });
+        let search = cx.subscribe_in(&input, window, |this: &mut Self, input, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                let query = input.read(cx).value().trim().to_lowercase();
+                this.filter(|d| d.query = query, cx);
+            }
+        });
+        let selection = cx.subscribe(&table, |this: &mut Self, _, event, cx| {
+            if matches!(event, TableEvent::SelectRow(_)) {
+                this.inspect(cx);
+            }
+        });
+        Self {
+            focus,
+            project,
+            logo: Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!("../../src-tauri/icons/icon.png").to_vec(),
+            )),
+            level: "standard",
+            locale: Locale::default(),
+            input,
+            table,
+            _subscriptions: vec![search, selection],
+            pending: false,
+            generation: 0,
+            job: None,
+            error: None,
+            detail: None,
+            inspection: None,
+            copied: false,
+        }
+    }
+
+    fn can_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.pending {
+            self.error = Some(
+                self.locale
+                    .t(
+                        "Cancel the check or wait for it to finish.",
+                        "Отмените проверку или дождитесь завершения.",
+                    )
+                    .into(),
+            );
+            cx.notify();
+        }
+        !self.pending
+    }
+
+    fn pick(&mut self, _: &PickProject, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending {
+            return;
+        }
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = picker.await.map_err(anyhow::Error::from).and_then(|r| r);
+            this.update_in(cx, |this, window, cx| {
+                if this.pending {
+                    return;
+                }
+                match picked {
+                    Ok(Some(paths)) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            this.choose(path, window, cx);
+                        }
+                    }
+                    Err(e) => {
+                        this.error = Some(e.to_string());
+                        cx.notify();
+                    }
+                    Ok(None) => {}
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn choose(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending {
+            return;
+        }
+        match path.canonicalize() {
+            Ok(path) if path.is_dir() => {
+                self.project = Some(path);
+                self.reset(window, cx);
+            }
+            _ => {
+                self.error = Some(
+                    self.locale
+                        .t("Folder unavailable.", "Папка недоступна.")
+                        .into(),
+                )
+            }
+        }
+        cx.notify();
+    }
+
+    fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.inspection = None;
+        self.detail = None;
+        self.error = None;
+        self.job = None;
+        self.input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.table.update(cx, |table, cx| {
+            *table.delegate_mut() = Diagnostics::default();
+            table.delegate_mut().locale = self.locale;
+            table.clear_selection(cx);
+            table.refresh(cx);
+            cx.notify();
+        });
+    }
+
+    fn check(&mut self, _: &RunCheck, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        if self.pending {
+            return;
+        }
+        self.reset(window, cx);
+        self.pending = true;
+        self.poll(project.clone(), cx);
+        let request = Request {
+            project,
+            level: self.level.into(),
+            ..Default::default()
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    engine::execute_from(&request, Source::Desktop).map(Results::from)
+                })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.pending = false;
+                this.job = None;
+                this.error = None;
+                match result {
+                    Ok(results) => {
+                        this.filter(|d| d.run = Some(Arc::new(results)), cx);
+                        this.focus_results(&FocusResults, window, cx);
+                    }
+                    Err(e) => this.error = Some(format!("{e:#}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn poll(&self, project: PathBuf, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        let path = project.to_string_lossy().into_owned();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(300))
+                    .await;
+                let path = path.clone();
+                let job = cx
+                    .background_spawn(async move {
+                        let list = jobs::list().ok()?;
+                        let row = list
+                            .as_array()?
+                            .iter()
+                            .find(|r| r[1] == path && r[2] == "Desktop")?;
+                        Some((row[0].as_i64()?, row[3].as_str()?.to_owned()))
+                    })
+                    .await;
+                if !this
+                    .update(cx, |this, cx| {
+                        if !this.pending || this.generation != generation {
+                            return false;
+                        }
+                        if this.job != job {
+                            this.job = job;
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.job.take() else {
+            return;
+        };
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            if let Err(err) = cx.background_spawn(async move { jobs::cancel(id) }).await {
+                this.update(cx, |this, cx| {
+                    if this.pending && this.generation == generation {
+                        this.error = Some(err.to_string());
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn filter(&mut self, update: impl FnOnce(&mut Diagnostics), cx: &mut Context<Self>) {
+        self.inspection = None;
+        self.detail = None;
+        self.table.update(cx, |table, cx| {
+            update(table.delegate_mut());
+            results::refresh(table, cx);
+        });
+        cx.notify();
+    }
+
+    fn selected<'a>(&self, cx: &'a App) -> Option<(i64, usize, &'a burnish::diagnostics::Finding)> {
+        let table = self.table.read(cx);
+        let d = table.delegate();
+        let (number, f) = d.row(table.selected_row()?)?;
+        Some((d.run.as_ref()?.id, number, f))
+    }
+
+    fn open_editor(&mut self, id: i64, number: usize, name: &'static str, cx: &mut Context<Self>) {
+        self.error = None;
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let editor = serde_json::from_value(serde_json::json!({"name":name}))?;
+                    inspection::open(&*history::connection()?, id, number, editor)
+                })
+                .await;
+            if let Err(err) = result {
+                this.update(cx, |this, cx| {
+                    if this.generation == generation {
+                        let label = this
+                            .locale
+                            .t("Could not open editor", "Не удалось открыть редактор");
+                        this.error = Some(format!("{label} · {err:#}"));
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn inspect(&mut self, cx: &mut Context<Self>) {
+        self.detail = None;
+        self.copied = false;
+        self.inspection = None;
+        cx.notify();
+        let Some((id, number, _)) = self.selected(cx) else {
+            return;
+        };
+        let lang = self.locale.language();
+        self.inspection = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    inspection::inspect(&*history::connection()?, id, number, lang)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.selected(cx).map(|(i, n, _)| (i, n)) == Some((id, number))
+                    && this.locale.language() == lang
+                {
+                    this.detail = Some(result.map_err(|e| format!("{e:#}")));
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn focus_results(&self, _: &FocusResults, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table.read(cx).delegate().count() > 0 {
+            self.table.read(cx).focus_handle(cx).focus(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
+    }
+
+    fn language(&mut self, _: &ToggleLocale, window: &mut Window, cx: &mut Context<Self>) {
+        self.locale.0 = !self.locale.0;
+        let l = self.locale;
+        gpui_kit::component::set_locale(l.language());
+        menus(l, cx);
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(
+                l.t("Rule, message, file…", "Правило, сообщение, файл…"),
+                window,
+                cx,
+            )
+        });
+        self.table.update(cx, |table, cx| {
+            table.delegate_mut().locale = l;
+            table.refresh(cx);
+            cx.notify();
+        });
+        self.inspect(cx);
+    }
+}
+
+#[cfg(all(test, feature = "driver"))]
+mod ui_tests {
+    use super::Workspace;
+    use gpui_kit::{
+        AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size,
+        test::TestWindowExt,
+    };
+
+    #[gpui_kit::test]
+    async fn welcome_requires_a_project_and_switches_language(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|cx| {
+                gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                            Default::default(),
+                            size(px(960.), px(580.)),
+                        ))),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| cx.new(|cx| Workspace::new(None, window, cx)),
+                )
+            })
+            .await
+            .expect("open test window");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("check").label(), Some("Run check"));
+            window.click("check", cx);
+            assert!(!workspace.read(cx).pending);
+            window.click("language", cx);
+            assert_eq!(window.find("check").label(), Some("Проверить"));
+            assert_eq!(window.find("example").label(), Some("Проверить пример"));
+            assert!(window.find("open").bounds().right() <= window.find("light").bounds().left());
+            window.click("language", cx);
+            assert_eq!(window.find("example").label(), Some("Check example"));
+        })
+        .unwrap();
+    }
+}

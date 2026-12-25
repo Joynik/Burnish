@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Compare the experimental GPUI Checks window with Tauri on macOS using
+  [the local prototype](src-gpui/README.md). Each app keeps separate history.
+
 ## 0.2.0 — 2026-12-25
 
 ### Added

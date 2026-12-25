@@ -308,3 +308,16 @@ bunx --no-install tauri dev
 )
 '''
 # kitflow:end task.start
+
+[tasks."start:gpui"]
+description = "Run the separate GPUI desktop prototype"
+run = "sh src-gpui/desktop.sh start"
+
+[tasks."app:compare"]
+description = "Build both macOS applications for local comparison"
+depends = ["app:build"]
+run = "sh src-gpui/desktop.sh compare"
+
+[tasks."test:gpui"]
+description = "Test the GPUI desktop prototype"
+run = "cargo test --locked --features driver --manifest-path src-gpui/Cargo.toml"
