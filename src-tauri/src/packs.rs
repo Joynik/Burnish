@@ -38,7 +38,33 @@ fn validate(tool: &str, text: &str) -> Result<Value> {
     }
     Ok(v)
 }
-pub fn read(root: &Path, tool: &str) -> Result<Value> {
+fn translated(tool: &str, mut pack: Value) -> Result<Value> {
+    let translations: Value = serde_json::from_str(match tool {
+        "ruff" => include_str!("../packs/ruff.ru.json"),
+        "ty" => include_str!("../packs/ty.ru.json"),
+        "clippy" => include_str!("../packs/clippy.ru.json"),
+        _ => anyhow::bail!("unknown catalog"),
+    })?;
+    // Join by both identifier and source text. A changed meaning needs a new translation.
+    let original: Value = serde_json::from_str(builtin(tool)?)?;
+    let source: std::collections::HashMap<_, _> = original["rules"]
+        .as_array()
+        .context("missing bundled rules")?
+        .iter()
+        .filter_map(|row| Some((row["code"].as_str()?, &row["en"])))
+        .collect();
+    for rule in pack["rules"].as_array_mut().context("missing rules")? {
+        let code = rule["code"].as_str().context("missing code")?;
+        if rule.get("ru").is_none()
+            && source.get(code) == Some(&&rule["en"])
+            && let Some(ru) = translations.get(code)
+        {
+            rule["ru"] = ru.clone();
+        }
+    }
+    Ok(pack)
+}
+fn raw(root: &Path, tool: &str) -> Result<Value> {
     let fallback = builtin(tool)?;
     let path = root.join("catalogs").join(format!("{tool}.json"));
     match fs::read_to_string(path) {
@@ -47,8 +73,11 @@ pub fn read(root: &Path, tool: &str) -> Result<Value> {
         Err(e) => Err(e.into()),
     }
 }
+pub fn read(root: &Path, tool: &str) -> Result<Value> {
+    translated(tool, raw(root, tool)?)
+}
 pub fn install(root: &Path, tool: &str, text: Option<&str>) -> Result<Value> {
-    let old = read(root, tool)?;
+    let old = raw(root, tool)?;
     let dir = root.join("catalogs");
     fs::create_dir_all(&dir)?;
     let backup = dir.join(format!("{tool}.previous"));
@@ -57,7 +86,7 @@ pub fn install(root: &Path, tool: &str, text: Option<&str>) -> Result<Value> {
     } else {
         fs::read_to_string(&backup)?
     };
-    let v = validate(tool, &new)?;
+    let v = translated(tool, validate(tool, &new)?)?;
     let write = |path: &Path, content: &str| -> Result<()> {
         let f = tempfile::NamedTempFile::new_in(&dir)?;
         fs::write(f.path(), content)?;
@@ -80,4 +109,40 @@ fn bundled_and_rollback() {
         assert_eq!(read(d.path(), name).unwrap()["version"], "1.1.0");
         assert_eq!(install(d.path(), name, None).unwrap()["version"], "1.0.0");
     }
+}
+
+#[test]
+fn russian_resources_match_source_codes() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, translations) in [
+        ("ty", include_str!("../packs/ty.ru.json")),
+        ("ruff", include_str!("../packs/ruff.ru.json")),
+        ("clippy", include_str!("../packs/clippy.ru.json")),
+    ] {
+        let rows = read(dir.path(), name).unwrap();
+        let map: Value = serde_json::from_str(translations).unwrap();
+        let rules = rows["rules"].as_array().unwrap();
+        let n = rules
+            .iter()
+            .filter(|r| {
+                r["ru"]
+                    .as_str()
+                    .is_some_and(|s| s.contains(['а', 'е', 'и', 'о', 'у', 'ы', 'я']))
+            })
+            .count();
+        assert_eq!(map.as_object().unwrap().len(), n);
+        if name == "ty" {
+            assert_eq!(n, rules.len());
+        }
+    }
+}
+#[test]
+fn changed_meaning_does_not_reuse_old_translation() {
+    let mut source: Value = serde_json::from_str(builtin("ty").unwrap()).unwrap();
+    source["rules"][0]["en"] = "Updated meaning".into();
+    assert!(
+        translated("ty", source).unwrap()["rules"][0]
+            .get("ru")
+            .is_none()
+    );
 }

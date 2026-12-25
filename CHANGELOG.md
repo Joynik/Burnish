@@ -20,3 +20,4 @@
 - Inspect installed versions and catalog differences, and distinguish skipped and cancelled steps.
 - Page through desktop findings, filter CLI changes and review directory exclusions.
 - Choose direct, uv or mise execution per project and tool.
+- Read 498 Russian rule explanations offline and inspect the corresponding upstream text.

@@ -9,18 +9,6 @@ import { Pick, Row } from "./fields";
 import { api, type Preset, type Translate } from "./model";
 type Rule = { code: string; group: string; en: string; ru?: string; url: string; preview: boolean };
 type Pack = { upstream: string; version: string; rules: Rule[] };
-const russian: Record<string, string> = {
-    F401: "Импорт не используется",
-    F821: "Имя не определено",
-    F841: "Локальная переменная не используется",
-    I001: "Нарушен порядок импортов",
-    E501: "Строка превышает заданную длину",
-    B006: "Изменяемое значение по умолчанию сохраняется между вызовами функции",
-    "invalid-assignment": "Тип значения не соответствует объявленному типу",
-    "invalid-argument-type": "Тип аргумента не соответствует параметру функции",
-    needless_return: "Последнее выражение уже возвращает значение",
-    redundant_clone: "Копия объекта не нужна",
-};
 export function Catalog({
     tool,
     p,
@@ -84,10 +72,7 @@ export function Catalog({
             (r) =>
                 (!group || r.group === group) &&
                 (!state || (state === 3 ? r.preview : enabled(r) === (state === 1))) &&
-                [r.code, r.en, r.ru, russian[r.code], r.group]
-                    .join(" ")
-                    .toLowerCase()
-                    .includes(q.toLowerCase()),
+                [r.code, r.en, r.ru, r.group].join(" ").toLowerCase().includes(q.toLowerCase()),
         ) ?? [];
     const updateSearch = useEvent((e: React.ChangeEvent<HTMLInputElement>) => {
         search(e.target.value);
@@ -186,8 +171,17 @@ export function Catalog({
                         <Row
                             key={r.code}
                             title={r.code + " · " + r.group + (r.preview ? " · " + filters[3] : "")}
-                            hint={t(r.en, r.ru ?? russian[r.code] ?? r.en)}
+                            hint={t(r.en, r.ru ?? r.en)}
                         >
+                            <details>
+                                <summary
+                                    aria-label={t("Official description", "Официальное описание")}
+                                >
+                                    ⓘ
+                                </summary>
+                                <small>{r.en}</small>
+                                <code>{r.url}</code>
+                            </details>
                             <Switch
                                 aria-label={r.code}
                                 checked={enabled(r)}
