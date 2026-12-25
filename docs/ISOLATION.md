@@ -23,7 +23,7 @@ Run the Rust integration tests on macOS from a regular terminal with Rust instal
 the native linker available. A parent sandbox may prevent applying another sandbox profile.
 
 ```sh
-cargo test --manifest-path src-tauri/Cargo.toml --test isolation
+cargo test -p burnish-core --test isolation
 ```
 
 The fixtures exercise creation, deletion, symlink writes, external cache writes, failure cleanup and

@@ -47,21 +47,8 @@ TEST.md
 ARCHITECTURE.md
 .deps-check
 
-# JavaScript and TypeScript
-node_modules/
-.pnp.*
-.yarn/
-dist/
-coverage/
-*.tsbuildinfo
-npm-debug.log*
-yarn-error.log*
-
 # Rust
 target/
-
-# Tauri
-src-tauri/gen/
 
 # rumdl
 .rumdl_cache/
@@ -74,4 +61,5 @@ src-tauri/gen/
 /PLANS.md
 /CATALOG_UPDATING.md
 !/docs/TOOLS.md
+.ruff_cache/
 # </user>

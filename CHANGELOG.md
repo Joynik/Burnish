@@ -4,15 +4,14 @@
 
 ### Added
 
-- Compare the [native GPUI desktop](src-gpui/README.md) with Tauri on macOS. Review findings in a
-  list or a sortable table, edit project and tool settings, manage history and preview Git changes.
-  Each app has its own settings, history and bundled CLI.
+- Review findings in the [native GPUI desktop](docs/DESKTOP.md) using a list or a sortable table.
+  The desktop and bundled CLI share settings and history in `~/.config/.burnish/`.
 
 ### Changed
 
 - Navigate GPUI settings and tools in place and return to the previous page with ⌘[.
 - Show the selected check mode, language and theme. Customize each GPUI theme's accent with sliders
-  or a HEX value. Preview changes or restore the logo red.
+  or a HEX value. Preview changes or restore the default accent (`#F77440`).
 - Fit diagnostic columns to the available width. Match desktop searches by location and sort errors
   before warnings and informational findings.
 

@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1] / "src-tauri" / "packs"
+ROOT = Path(__file__).resolve().parents[1] / "crates" / "core" / "packs"
 
 
 def command(*args):

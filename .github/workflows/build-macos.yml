@@ -28,9 +28,6 @@ jobs:
               with:
                   ref: refs/tags/${{ inputs.version || github.ref_name }}
                   persist-credentials: false
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-              with:
-                  bun-version: "1.5.0"
             - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
               with:
                   install: false
@@ -40,18 +37,22 @@ jobs:
               run: |
                   rustup toolchain install stable --profile minimal
                   rustup default stable
-                  bun install --frozen-lockfile
+                  xcrun --sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
 
             - name: Build the macOS app
               run: |
                   mise trust mise.toml
-                  mise run app:build
+                  mise run app:doctor
+                  mise run app:bundle
 
             - name: Verify and package the app
               env:
                   RELEASE_TAG: ${{ inputs.version || github.ref_name }}
               run: |
-                  app="src-tauri/target/release/bundle/macos/Burnish.app"
+                  app="target/release/Burnish.app"
+                  test -s "$app/Contents/Resources/skills/burnish/SKILL.md"
+                  test -s "$app/Contents/Resources/Example/invoices.py"
+                  test -s "$app/Contents/Resources/AppIcon.icns"
                   version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
                   test "$(lipo -archs "$app/Contents/MacOS/burnish-desktop")" = arm64
                   test "$version" = "$RELEASE_TAG"
@@ -101,7 +102,6 @@ jobs:
                   RELEASE_TAG: ${{ inputs.version || github.ref_name }}
               run: |
                   python3 - <<'PY'
-                  import json
                   import os
                   import re
                   import tomllib
@@ -110,13 +110,9 @@ jobs:
                   tag = os.environ['RELEASE_TAG']
                   if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag):
                       raise SystemExit('Expected a MAJOR.MINOR.PATCH tag')
-                  versions = [
-                      json.loads(Path('package.json').read_text())['version'],
-                      json.loads(Path('src-tauri/tauri.conf.json').read_text())['version'],
-                      tomllib.loads(Path('src-tauri/Cargo.toml').read_text())['package']['version'],
-                  ]
-                  if any(version != tag for version in versions):
-                      raise SystemExit('Package versions must match the tag')
+                  version = tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version']
+                  if version != tag:
+                      raise SystemExit('Workspace version must match the tag')
                   changelog = Path('CHANGELOG.md').read_text()
                   match = re.search(rf'^## {re.escape(tag)} — \d{{4}}-\d{{2}}-\d{{2}}\n(.+?)(?=^## |\Z)', changelog, re.M | re.S)
                   if not match or not match[1].strip():

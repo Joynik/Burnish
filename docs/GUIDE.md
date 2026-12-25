@@ -63,13 +63,25 @@ mappings, global profiles and presets in `burnish.toml`. Review the file before 
 
 ## Build on macOS
 
-Use Rust, Apple command line tools, Bun and mise. Install frontend dependencies with
-`bun install --frozen-lockfile`. Run `mise run app:build`. The local bundle is
-`src-tauri/target/release/bundle/macos/Burnish.app`. Run `mise run test` from a terminal that can
-start sandbox-exec. Integration tests require Ruff, ty, Bun and a rustup toolchain with Clippy.
+Install Rust, mise, Python 3 and Xcode with the Metal toolchain. Run these commands from the
+repository root.
+
+```sh
+mise run app:doctor
+mise run start
+mise run app:bundle
+```
+
+Quit the development window before opening `target/release/Burnish.app`. The bundle contains the
+desktop, CLI, agent Skill and example. Both binaries use the workspace version in `Cargo.toml`. The
+project defaults work without a local `.env`. Use `BURNISH_HOME` for an isolated test session.
+
+Run `mise run verify` in a terminal that can start sandbox-exec. Integration tests require Ruff, ty,
+Bun and a rustup toolchain with Clippy. The release build omits the GPUI test driver.
 
 ## Guides
 
+- [Desktop and shortcuts](DESKTOP.md)
 - [CLI and exit codes](CLI.md)
 - [Custom tools](TOOLS.md)
 - [Parser templates](PARSERS.md)

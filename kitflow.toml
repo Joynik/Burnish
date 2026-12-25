@@ -1,13 +1,13 @@
 schema = 1
 migrated_box_version = 1
-box_version = 18
+box_version = 20
 
 [selection]
-components = ["javascript", "typescript", "rust", "knip", "cargo-machete", "bun", "rumdl", "react", "tauri", "bun-tests", "rust-tests", "env-example", "agents"]
+components = ["rust", "cargo-machete", "rumdl", "gpui", "gpui-component", "gpui-inspector", "gpui-test-support", "rust-tests", "env-example", "agents"]
 excluded = []
 
 [state]
-seeded_mise_keys = [["env", "JAVASCRIPT_BUILD_SCRIPT"], ["env", "PROJECT_JAVASCRIPT_DIRECTORY"], ["env", "PROJECT_RUST_DIRECTORY"], ["env", "_", "file"], ["settings", "task", "quiet"], ["settings", "task", "run_auto_install"], ["task_config", "shell"], ["vars", "javascript_build_script"], ["vars", "javascript_directory"], ["vars", "rust_directory"]]
+seeded_mise_keys = [["env", "GPUI_APP_NAME"], ["env", "GPUI_APP_VERSION"], ["env", "GPUI_BUNDLE_ID"], ["env", "GPUI_ICON"], ["env", "PROJECT_RUST_DIRECTORY"], ["env", "RUST_BINARY"], ["env", "_", "file"], ["settings", "task", "quiet"], ["settings", "task", "run_auto_install"], ["task_config", "shell"], ["vars", "gpui_app_name"], ["vars", "gpui_app_version"], ["vars", "gpui_bundle_id"], ["vars", "gpui_icon"], ["vars", "rust_binary"], ["vars", "rust_directory"]]
 
 [state.artifacts.readme]
 path = "README.md"
@@ -20,21 +20,14 @@ once = true
 path = ".gitignore"
 kind = "block"
 key = ""
-sha256 = "0a4d5ee9de718eb3995c4c24e6a9ec541631ca9ba8f668b675c48daaf0deb80c"
+sha256 = "c3bc1091c6a689ee499bc904eaf70eee76095fdb49eab29970f2283351ff2d39"
 once = false
 
 [state.artifacts.env-example]
 path = ".env.example"
 kind = "file"
 key = ""
-sha256 = "6b807834c78322f2522c42be69cc2d39dafe8f91f0cc0590596495a7af0bf95f"
-once = false
-
-[state.artifacts.bunfig]
-path = "bunfig.toml"
-kind = "file"
-key = ""
-sha256 = "d4f78d696efdc9be5083b7aa6091e7333118070ac494902e1663d7ffccc9dc16"
+sha256 = "376775f6d437671a3ef8ef783690ae8f00059dc3a8ddad5811f4aca67adeec99"
 once = false
 
 [state.artifacts.javascript-manifest]
@@ -135,32 +128,11 @@ key = ""
 sha256 = "82b747009d13fd4229b2efae15b398bec1a11f60e76951e7aeb8fb8a23cf4268"
 once = true
 
-[state.artifacts."defaults.javascript"]
-path = "mise.toml"
-kind = "defaults"
-key = ""
-sha256 = "5d8f33968c725d1c6d87a48f35bd5080f6672be1f5cc3b3b61bc1f0474e759ba"
-once = true
-
-[state.artifacts."defaults.rust-tauri"]
-path = "mise.toml"
-kind = "defaults"
-key = ""
-sha256 = "177ba76ecf00065388067e389cba6cdf031fec69fe1a631f232f323397915365"
-once = true
-
 [state.artifacts."defaults.rust"]
 path = "mise.toml"
 kind = "defaults"
 key = ""
 sha256 = "487002dbbefe3268b746436320dc57d25590939f7267b132007d6016b62cb134"
-once = true
-
-[state.artifacts."defaults.javascript-build"]
-path = "mise.toml"
-kind = "defaults"
-key = ""
-sha256 = "2838618a01a64ffa6c535e9b43813cf9d582fd860de0478308595c363d5afd56"
 once = true
 
 [state.artifacts."task.help"]
@@ -195,21 +167,14 @@ once = false
 path = "mise.toml"
 kind = "task"
 key = "lint"
-sha256 = "fff6958406bd87dbcefc40f60c75ae50077f3f1c13b25821cbed3de60da04b26"
-once = false
-
-[state.artifacts."task.check-unused"]
-path = "mise.toml"
-kind = "task"
-key = "check-unused"
-sha256 = "fe9c342f8ad78b2588241f13aa4684e4ff1ed1e155bfa81891213340a217dfce"
+sha256 = "3f0814606e9daa68d4ce3c7f3dd90f0041b3687e70d722bf355a3c89236c8aba"
 once = false
 
 [state.artifacts."task.check-deps"]
 path = "mise.toml"
 kind = "task"
 key = "check-deps"
-sha256 = "313c62c821a9c427d1d56ee5b132f980f93cbba77c11ea763ddf2da2d171e93c"
+sha256 = "a906fc8c961494a73d3f975e9b9ff381a338a743fe7c0e68990e996f770f9715"
 once = false
 
 [state.artifacts."task.install-cargo-machete"]
@@ -223,35 +188,35 @@ once = false
 path = "mise.toml"
 kind = "task"
 key = "lint-fix"
-sha256 = "36fa7a7af9aa90ab76ede6d1fad937ca2dc840eb2a82d006a344c7d858c0c268"
+sha256 = "e1ac2887e25fbd0724dbd670096ead7b371c237e6aaf5efe1e932bf06a53c9e6"
 once = false
 
 [state.artifacts."task.format"]
 path = "mise.toml"
 kind = "task"
 key = "format"
-sha256 = "6ab40f4d810a4ab4459fe8d14d409e7fcf99a4543a3fab8bba04ae83e2a34784"
+sha256 = "dcae524e8297276131817836e99f37e353135ee5236b2264670081355da2c0b3"
 once = false
 
 [state.artifacts."task.format-check"]
 path = "mise.toml"
 kind = "task"
 key = "format-check"
-sha256 = "c3989086a227bc9f662c477597beeda233bdec32d49685174bf6a30ea528cce5"
+sha256 = "79d665c3e18d5fbead4c81473c07ebaeb4ad1f05bb98d4ea4aeda1da1e9c88d0"
 once = false
 
 [state.artifacts."task.typecheck"]
 path = "mise.toml"
 kind = "task"
 key = "typecheck"
-sha256 = "c30a42c3884f2b8175edce668f37508b17c58658aabedfeef6d6cadb08713fd0"
+sha256 = "e9c154e6b23df7f41a9053625a515ae944df8ec243598a3d1b367727f4cc92fa"
 once = false
 
 [state.artifacts."task.test"]
 path = "mise.toml"
 kind = "task"
 key = "test"
-sha256 = "e937868c431f2440fe1f220888a10b09535be12a42731ee20a449a0546f10da7"
+sha256 = "aac70d3df9a3e6e0cd2d744549396acb5b15fb48c59248d86ca79f351abb4d34"
 once = false
 
 [state.artifacts."task.test:doc"]
@@ -265,7 +230,7 @@ once = false
 path = "mise.toml"
 kind = "task"
 key = "build"
-sha256 = "82bfc482126b1dcb4e8749a440ea32ad4207be503afae652a8017097d9c7834e"
+sha256 = "99ea7ee4b4f3faf66e37936ffe78491d1a9600e7aaa1a18dae6e4be3e89eb159"
 once = false
 
 [state.artifacts."task.build-release"]
@@ -279,15 +244,49 @@ once = false
 path = "mise.toml"
 kind = "task"
 key = "app:build"
-sha256 = "42fa52763d8ed05731c487fb29935b58f80920dbac05f426852ce8719552976b"
+sha256 = "b2ae021535a2011d529272e51f7e589dd77f4c5e4e0452611fff4f883acb9c09"
 once = false
 
 [state.artifacts."task.start"]
 path = "mise.toml"
 kind = "task"
 key = "start"
-sha256 = "d469813bd6074c31413795eaf2c1a4748c041f02837ba4fbec036d752bdf35e5"
+sha256 = "3665f3e8f2c971676b48e857a87628a3255a6fcfe3eb2a366a5965c19cde96bc"
 once = false
 
+[state.artifacts.rust-manifest]
+path = "Cargo.toml"
+kind = "file"
+key = ""
+sha256 = "90fd7bd75fe8bb01cd8db950cca3905f5df0ebcac08f4ec8fea3cb8d385f8e32"
+once = true
+
+[state.artifacts."defaults.rust-runtime"]
+path = "mise.toml"
+kind = "defaults"
+key = ""
+sha256 = "7c8986ce07521d43ed477f666ab262d534b23dc0b4e8766a9bb0e73ef78f351f"
+once = true
+
+[state.artifacts."defaults.gpui"]
+path = "mise.toml"
+kind = "defaults"
+key = ""
+sha256 = "a8989810d773ff8b954ef7e78434bf2b8f941e4f2496f09b6d7025f7f16890a3"
+once = true
+
+[state.artifacts."task.app:bundle"]
+path = "mise.toml"
+kind = "task"
+key = "app:bundle"
+sha256 = "5ec80806169a10853f737b4a51da4cef63dfdff0398a5b252aad98801b8d8f52"
+once = false
+
+[state.artifacts."task.app:doctor"]
+path = "mise.toml"
+kind = "task"
+key = "app:doctor"
+sha256 = "54dd32b048a1db480e6e553e1b8ed9bf529630a2e513855f36c328a18931160f"
+once = false
 [source]
 kind = "user-box"

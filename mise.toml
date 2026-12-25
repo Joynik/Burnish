@@ -4,17 +4,23 @@ task.quiet = true
 
 [env]
 _.file = ".env"
-PROJECT_JAVASCRIPT_DIRECTORY = "{{ env.PROJECT_JAVASCRIPT_DIRECTORY | default(value=config_root ~ '/' ~ vars.javascript_directory) }}"
 PROJECT_RUST_DIRECTORY = "{{ env.PROJECT_RUST_DIRECTORY | default(value=config_root ~ '/' ~ vars.rust_directory) }}"
-JAVASCRIPT_BUILD_SCRIPT = "{{ env.JAVASCRIPT_BUILD_SCRIPT | default(value=vars.javascript_build_script) }}"
+RUST_BINARY = "{{ env.RUST_BINARY | default(value=vars.rust_binary) }}"
+GPUI_APP_NAME = "{{ env.GPUI_APP_NAME | default(value=vars.gpui_app_name) }}"
+GPUI_BUNDLE_ID = "{{ env.GPUI_BUNDLE_ID | default(value=vars.gpui_bundle_id) }}"
+GPUI_APP_VERSION = "{{ env.GPUI_APP_VERSION | default(value=vars.gpui_app_version) }}"
+GPUI_ICON = "{{ env.GPUI_ICON | default(value=vars.gpui_icon) }}"
 
 [task_config]
 shell = "sh -o errexit -c"
 
 [vars]
-javascript_directory = "."
-rust_directory = "src-tauri"
-javascript_build_script = "build"
+rust_directory = "."
+rust_binary = "burnish-desktop"
+gpui_app_name = "Burnish"
+gpui_bundle_id = "dev.burnish.desktop"
+gpui_app_version = ""
+gpui_icon = "assets/icons/icon.icns"
 
 
 # kitflow:begin task.help
@@ -87,52 +93,15 @@ rumdl check . --output-format concise --quiet
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 cargo clippy --manifest-path Cargo.toml --workspace --all-targets --quiet --message-format short -- -D warnings
 )
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bun lint --no-script --format unix --max-warnings 0 .
-)
 '''
 # kitflow:end task.lint
 
-# kitflow:begin task.check-unused
-[tasks."check-unused"]
-description = "Find potentially unused code and files"
-run = '''
-set -eu
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-if [ ! -x node_modules/.bin/knip ]; then
-  printf '%s\n' 'Knip is missing. Install the project dependencies first.' >&2
-  exit 1
-fi
-if command -v bun >/dev/null 2>&1; then
-  set -- bun node_modules/.bin/knip
-else
-  set -- node_modules/.bin/knip
-fi
-"$@" --include files,exports,types --reporter compact --no-progress
-)
-'''
-# kitflow:end task.check-unused
 
 # kitflow:begin task.check-deps
 [tasks."check-deps"]
 description = "Check declared dependencies"
 run = '''
 set -eu
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-if [ ! -x node_modules/.bin/knip ]; then
-  printf '%s\n' 'Knip is missing. Install the project dependencies first.' >&2
-  exit 1
-fi
-if command -v bun >/dev/null 2>&1; then
-  set -- bun node_modules/.bin/knip
-else
-  set -- node_modules/.bin/knip
-fi
-"$@" --dependencies --reporter compact --no-progress
-)
 (
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 if [ ! -x target/kitflow-tools/bin/cargo-machete ]; then
@@ -168,10 +137,6 @@ description = "Apply supported lint fixes"
 run = '''
 set -eu
 (
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bun lint --no-script --format unix --max-warnings 0 --fix .
-)
-(
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 cargo clippy --fix --manifest-path Cargo.toml --workspace --all-targets --quiet --message-format short -- -D warnings
 )
@@ -188,10 +153,6 @@ set -eu
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 cargo fmt --manifest-path Cargo.toml --all --quiet
 )
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bun fmt --no-script --log-level warn .
-)
 rumdl fmt . --output-format concise --quiet
 '''
 # kitflow:end task.format
@@ -204,10 +165,6 @@ set -eu
 (
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 cargo fmt --manifest-path Cargo.toml --all --message-format short -- --check
-)
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bun fmt --no-script --list-different .
 )
 rumdl fmt . --check --output-format concise --quiet
 '''
@@ -222,10 +179,6 @@ set -eu
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 cargo check --manifest-path Cargo.toml --workspace --all-targets --quiet --message-format short
 )
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bun check --no-script --build --no-pretty
-)
 '''
 # kitflow:end task.typecheck
 
@@ -237,10 +190,6 @@ set -eu
 (
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 cargo test --manifest-path Cargo.toml --workspace --all-targets --quiet --message-format short
-)
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bun test --pass-with-no-tests --reporter dots
 )
 '''
 # kitflow:end task.test
@@ -266,10 +215,6 @@ set -eu
 cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
 cargo build --manifest-path Cargo.toml --workspace --quiet --message-format short
 )
-(
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bun run "${JAVASCRIPT_BUILD_SCRIPT:-build}"
-)
 '''
 # kitflow:end task.build
 
@@ -287,12 +232,18 @@ cargo build --manifest-path Cargo.toml --workspace --release --quiet --message-f
 
 # kitflow:begin task.app:build
 [tasks."app:build"]
-description = "Build the Tauri application"
+description = "Build the GPUI application"
 run = '''
 set -eu
 (
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bunx --no-install tauri build
+cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
+build_gpui() {
+    if [ -n "${RUST_BINARY:-}" ]; then
+        set -- --bin "$RUST_BINARY" "$@"
+    fi
+    cargo build --manifest-path Cargo.toml --release "$@"
+}
+build_gpui --quiet --message-format short
 )
 '''
 # kitflow:end task.app:build
@@ -303,21 +254,44 @@ description = "Start"
 run = '''
 set -eu
 (
-cd "${PROJECT_JAVASCRIPT_DIRECTORY:?Set PROJECT_JAVASCRIPT_DIRECTORY in mise.toml}"
-bunx --no-install tauri dev
+cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
+if [ -n "${RUST_BINARY:-}" ]; then
+    cargo run --quiet --bin "$RUST_BINARY"
+else
+    cargo run --quiet
+fi
 )
 '''
 # kitflow:end task.start
 
-[tasks."start:gpui"]
-description = "Run the separate GPUI desktop prototype"
-run = "sh src-gpui/desktop.sh start"
+[tasks."app:bundle"]
+description = "Build and sign Burnish with the CLI, agent skill and example"
+run = "sh scripts/bundle-macos.sh"
 
-[tasks."app:compare"]
-description = "Build both macOS applications for local comparison"
-depends = ["app:build"]
-run = "sh src-gpui/desktop.sh compare"
-
-[tasks."test:gpui"]
-description = "Test the GPUI desktop prototype"
-run = "cargo test --locked --features driver --manifest-path src-gpui/Cargo.toml"
+# kitflow:begin task.app:doctor
+[tasks."app:doctor"]
+description = "Check the GPUI toolchain and Cargo manifest"
+run = '''
+set -eu
+(
+cd "${PROJECT_RUST_DIRECTORY:?Set PROJECT_RUST_DIRECTORY in mise.toml}"
+rustc --version
+cargo --version
+case "$(uname -s)" in
+    Darwin)
+        xcodebuild -version
+        xcrun --no-cache --sdk macosx metal --version
+        xcrun --no-cache --sdk macosx --find metallib
+        ;;
+    Linux|FreeBSD)
+        command -v pkg-config
+        if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+            echo "No Wayland or X11 display. A graphical session is needed to open a window." >&2
+        fi
+        ;;
+esac
+cargo metadata --manifest-path Cargo.toml --format-version 1 --no-deps --offline >/dev/null
+echo "GPUI toolchain and Cargo manifest checked."
+)
+'''
+# kitflow:end task.app:doctor

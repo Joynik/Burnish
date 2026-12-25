@@ -40,4 +40,5 @@ drag Burnish to Applications.
 2. In **Check**, select the languages and a level.
 3. Run the check. Review the findings and save a baseline for your next run.
 
-[Tool setup](docs/TOOLS.md) · [Isolation limits](docs/ISOLATION.md) · [Release notes](CHANGELOG.md)
+[Desktop](docs/DESKTOP.md) · [Tool setup](docs/TOOLS.md) · [Isolation limits](docs/ISOLATION.md) ·
+[Release notes](CHANGELOG.md)
