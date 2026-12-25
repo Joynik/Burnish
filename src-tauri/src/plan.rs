@@ -1,0 +1,157 @@
+use crate::{
+    engine,
+    settings::{Preset, Settings},
+};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Default, Debug, Deserialize, Serialize, Clone)]
+#[serde(default)]
+pub struct Request {
+    pub project: PathBuf,
+    pub level: String,
+    pub profile: Option<String>,
+    pub lang: Option<String>,
+    pub tool: Option<String>,
+    pub path: Vec<PathBuf>,
+    pub timeout: Option<u64>,
+    pub no_doctor: bool,
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Step {
+    pub tool: String,
+    pub executable: PathBuf,
+    pub source: String,
+    pub profile: String,
+    pub profile_source: String,
+    pub preset: String,
+    pub settings: Preset,
+    pub directory: PathBuf,
+}
+pub fn languages(root: &Path) -> Vec<String> {
+    let mut out = vec![];
+    for (name, markers) in [
+        (
+            "python",
+            &["pyproject.toml", "setup.py", "requirements.txt"][..],
+        ),
+        ("rust", &["Cargo.toml"][..]),
+        ("javascript", &["package.json"][..]),
+    ] {
+        if markers.iter().any(|m| root.join(m).is_file()) {
+            out.push(name.to_string())
+        }
+    }
+    if !out.iter().any(|v| v == "python")
+        && root
+            .read_dir()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|v| v == "py"))
+    {
+        out.push("python".into())
+    }
+    if out.is_empty() {
+        out.push("python".into())
+    }
+    out
+}
+pub fn build(req: &Request, s: &Settings) -> Result<Vec<Step>> {
+    let root = req.project.canonicalize()?;
+    ensure!(root.is_dir(), "project must be a directory");
+    let local = s
+        .projects
+        .get(root.to_string_lossy().as_ref())
+        .cloned()
+        .unwrap_or_default();
+    let langs = if let Some(l) = &req.lang {
+        vec![l.clone()]
+    } else if !local.languages.is_empty() {
+        local.languages.clone()
+    } else {
+        languages(&root)
+    };
+    let mut profiles = vec![];
+    if let Some(name) = &req.profile {
+        profiles.push((name.clone(), "explicit"))
+    } else {
+        for lang in langs {
+            let key = format!("{}-{}", lang, req.level);
+            if let Some(n) = local.levels.get(&key) {
+                profiles.push((n.clone(), "project"))
+            } else if let Some(n) = s.levels.get(&key) {
+                profiles.push((n.clone(), "global"))
+            }
+        }
+    }
+    let mut out: Vec<Step> = vec![];
+    for (name, origin) in profiles {
+        let steps = local
+            .profiles
+            .get(&name)
+            .or_else(|| s.profiles.get(&name))
+            .context("missing profile")?;
+        for preset in steps {
+            let tool = preset.split_once('-').map(|x| x.0).unwrap_or(preset);
+            if req.tool.as_deref().is_some_and(|v| v != tool) {
+                continue;
+            }
+            let mut settings = s.preset(preset)?;
+            if settings.disabled {
+                continue;
+            }
+            ensure!(!out.iter().any(|e| e.tool == tool), "duplicate tool {tool}");
+            if let Some(t) = req.timeout {
+                settings.timeout = t
+            }
+            let directory = root.join(&settings.directory).canonicalize()?;
+            ensure!(
+                directory.is_dir() && directory.starts_with(&root),
+                "invalid step directory"
+            );
+            let (path, source) = if let Some(v) = local.paths.get(tool) {
+                (v.as_str(), "project")
+            } else if let Some(v) = s.paths.get(tool) {
+                (v.as_str(), "global")
+            } else {
+                (tool, "discovery")
+            };
+            let executable = engine::resolve(path).unwrap_or_else(|_| PathBuf::from(path));
+            out.push(Step {
+                tool: tool.to_owned(),
+                executable,
+                source: source.into(),
+                profile: name.clone(),
+                profile_source: origin.into(),
+                preset: preset.clone(),
+                settings,
+                directory,
+            });
+        }
+    }
+    ensure!(!out.is_empty(), "no matching tools or level");
+    Ok(out)
+}
+#[test]
+fn project_wins() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Settings::default();
+    let root = d.path().canonicalize().unwrap();
+    let local = s.projects.entry(root.display().to_string()).or_default();
+    local
+        .levels
+        .insert("python-strict".into(), "python-light".into());
+    let steps = build(
+        &Request {
+            project: root,
+            level: "strict".into(),
+            ..Default::default()
+        },
+        &s,
+    )
+    .unwrap();
+    assert_eq!(steps[0].profile_source, "project");
+    assert_eq!(steps[0].preset, "ruff-light");
+}

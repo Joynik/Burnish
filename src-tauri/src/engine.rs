@@ -59,61 +59,122 @@ pub fn storage(project: &Path, path: &Path) -> Result<()> {
     fs::create_dir_all(path)?;
     Ok(())
 }
-pub fn check(project: &Path, level: &str, paths: &[PathBuf], timeout: u64) -> Result<Report> {
-    let project = project.canonicalize()?;
-    ensure!(project.is_dir(), "project must be a directory");
-    let root = home()?.join("temporary");
-    storage(&project, &root)?;
-    let work = tempfile::tempdir_in(root)?;
-    let rules = match level {
-        "light" => "E9,F63,F7,F82",
-        "standard" => "E4,E7,E9,F",
-        "strict" => "E,F,I,B,UP,SIM",
-        _ => anyhow::bail!("unknown level"),
-    };
-    let mut args = vec![
-        "check".into(),
-        "--isolated".into(),
-        "--output-format=json".into(),
-        format!("--select={rules}"),
-        "--".into(),
-    ];
-    if paths.is_empty() {
-        args.push(".".into())
-    }
-    for target in paths {
+use crate::{
+    plan::{self, Request, Step},
+    settings::Settings,
+    store,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Run {
+    pub id: i64,
+    pub project: String,
+    pub plan: Vec<Step>,
+    pub reports: Vec<Report>,
+}
+pub fn execute(req: &Request) -> Result<Run> {
+    let project = req.project.canonicalize()?;
+    let root = home()?;
+    let settings = Settings::load(&root)?;
+    let plan = plan::build(req, &settings)?;
+    let mut targets = vec![];
+    for target in &req.path {
         let path = project.join(target).canonicalize()?;
         ensure!(path.starts_with(&project), "target outside project");
-        args.push(path.to_string_lossy().into_owned());
+        targets.push(path.to_string_lossy().into_owned());
+    }
+    let temp = settings.directory(&root, "temporary")?;
+    storage(&project, &temp)?;
+    let db = store::open(&root, &project, &settings)?;
+    let mut reports = vec![];
+    for step in &plan {
+        let res = run_step(step, &temp, &project, &targets);
+        let report = res.unwrap_or_else(|e| Report {
+            tool: step.tool.clone(),
+            status: "failed".into(),
+            stderr: format!("{e:#}"),
+            original: String::new(),
+            findings: vec![],
+        });
+        let stop = (report.status == "failed" && step.settings.stop_on_error)
+            || (report.status == "findings" && step.settings.stop_on_findings);
+        reports.push(report);
+        if stop {
+            break;
+        }
+    }
+    let mut run = Run {
+        id: 0,
+        project: project.display().to_string(),
+        plan,
+        reports,
+    };
+    db.execute(
+        "INSERT INTO runs(project,body) VALUES(?1,?2)",
+        rusqlite::params![run.project, serde_json::to_string(&run)?],
+    )?;
+    run.id = db.last_insert_rowid();
+    Ok(run)
+}
+fn run_step(step: &Step, temp: &Path, project: &Path, targets: &[String]) -> Result<Report> {
+    ensure!(
+        step.executable.is_absolute() && step.executable.is_file(),
+        "missing tool {}",
+        step.tool
+    );
+    ensure!(step.tool == "ruff", "unsupported tool");
+    let work = tempfile::tempdir_in(temp)?;
+    let p = &step.settings;
+    let mut args = vec!["check".to_string(), "--output-format=json".into()];
+    if !p.project_mode {
+        args.push("--isolated".into());
+        if !p.rules.is_empty() {
+            args.push(format!("--select={}", p.rules.join(",")))
+        }
+        if !p.ignore.is_empty() {
+            args.push(format!("--ignore={}", p.ignore.join(",")))
+        }
+        if p.preview {
+            args.extend([
+                "--preview".into(),
+                "--config=lint.explicit-preview-rules=true".into(),
+            ])
+        }
+    }
+    args.push("--".into());
+    args.extend_from_slice(targets);
+    if targets.is_empty() {
+        args.push(".".into())
     }
     let output = sandbox::timed(
-        &project,
+        &step.directory,
         work.path(),
-        &resolve("ruff")?,
+        &step.executable,
         &args.iter().map(|s| s.as_ref()).collect::<Vec<_>>(),
-        timeout,
+        p.timeout,
     )?;
-    let original = String::from_utf8(output.stdout)?;
+    let original = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    ensure!(
-        matches!(output.status.code(), Some(0 | 1)),
-        "Ruff failed: {stderr}"
-    );
-    let findings = diagnostics::ruff(&original, &project)?;
-    ensure!(
-        output.status.success() == findings.is_empty(),
-        "inconsistent Ruff result: {stderr}"
-    );
-    Ok(Report {
-        tool: "ruff".into(),
-        status: if findings.is_empty() {
-            "passed"
-        } else {
-            "findings"
-        }
-        .into(),
+    let mut report = Report {
+        tool: step.tool.clone(),
         original,
         stderr,
-        findings,
-    })
+        status: "failed".into(),
+        findings: vec![],
+    };
+    if matches!(output.status.code(), Some(0 | 1)) {
+        match diagnostics::ruff(&report.original, project) {
+            Ok(rows) if output.status.success() == rows.is_empty() => {
+                report.status = if rows.is_empty() {
+                    "passed"
+                } else {
+                    "findings"
+                }
+                .into();
+                report.findings = rows
+            }
+            _ => report.status = "parse failed".into(),
+        }
+    }
+    Ok(report)
 }

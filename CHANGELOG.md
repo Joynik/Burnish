@@ -5,3 +5,4 @@
 ### Added
 
 - Run isolated Ruff checks with three levels, scoped paths and Compact, JSON or Original output.
+- Resolve named profiles from TOML, inspect plans with explain and record checks in SQLite.
