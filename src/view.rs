@@ -261,15 +261,9 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
             } else {
                 Button::new("check")
-                    .custom(
-                        gpui_kit::component::button::ButtonCustomVariant::new(cx)
-                            .color(cx.theme().primary)
-                            .foreground(cx.theme().primary)
-                            .hover(cx.theme().primary_hover)
-                            .active(cx.theme().primary_active)
-                            .hover_foreground(cx.theme().primary_foreground),
-                    )
-                    .active(|style| style.text_color(cx.theme().primary_foreground))
+                    .primary()
+                    .bg(base)
+                    .text_color(accent::ink(base))
                     .icon(IconName::Play)
                     .label(l.t("Run check", "Проверить"))
                     .tooltip("⌘↵")
@@ -313,7 +307,9 @@ impl Workspace {
 
     fn welcome(&self, cx: &Context<Self>) -> impl IntoElement {
         let l = self.locale;
-        let selected = self.project.is_some();
+        if !self.pending && self.project.is_some() {
+            return self.home(cx).into_any_element();
+        }
         let (heading, hint) = if self.pending {
             (
                 l.t("Checking project", "Проверка проекта"),
@@ -321,11 +317,6 @@ impl Workspace {
                     .as_ref()
                     .map(|(_, step)| step.clone())
                     .unwrap_or_default(),
-            )
-        } else if let Some(path) = &self.project {
-            (
-                l.t("Ready to check", "Можно начинать проверку"),
-                path.display().to_string(),
             )
         } else {
             (l.t("Check a project","Проверка проекта"),l.t("Choose a trusted folder. Burnish reports issues without editing your code.",
@@ -364,28 +355,6 @@ impl Workspace {
                     .child(heading),
             )
             .child(div().text_color(cx.theme().muted_foreground).child(hint))
-            .when(selected && !self.pending, |v| {
-                v.child(
-                    line().children(
-                        rows(&self.desk.settings["projects"][self.path()]["languages"])
-                            .iter()
-                            .map(|lang| {
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_full()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .bg(cx.theme().accent)
-                                    .text_color(cx.theme().primary)
-                                    .child(string(lang))
-                            }),
-                    ),
-                )
-            })
-            .when(selected && !self.pending, |v| {
-                v.child(self.preview_buttons(cx))
-            })
             .when(self.pending, |v| {
                 v.child(gpui_kit::component::spinner::Spinner::new())
             })
@@ -394,36 +363,28 @@ impl Workspace {
                     h_flex()
                         .gap_2()
                         .mt_2()
-                        .child(if selected {
-                            Button::new("start")
-                                .label(l.t("Run check  ⌘↵", "Проверить  ⌘↵"))
-                                .icon(IconName::Play)
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.check(&RunCheck, w, cx)),
-                                )
-                        } else {
+                        .child(
                             Button::new("choose")
                                 .icon(IconName::FolderOpen)
                                 .label(l.t("Choose folder…", "Выбрать папку…"))
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.pick(&PickProject, w, cx)),
-                                )
-                        })
-                        .when(!selected, |v| {
-                            v.child(
-                                Button::new("example")
-                                    .outline()
-                                    .label(l.t("Check example", "Проверить пример"))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.choose(example(), w, cx);
-                                        if this.error.is_none() {
-                                            this.check(&RunCheck, w, cx);
-                                        }
-                                    })),
-                            )
-                        }),
+                                ),
+                        )
+                        .child(
+                            Button::new("example")
+                                .outline()
+                                .label(l.t("Check example", "Проверить пример"))
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.choose(example(), w, cx);
+                                    if this.error.is_none() {
+                                        this.check(&RunCheck, w, cx);
+                                    }
+                                })),
+                        ),
                 )
             })
+            .into_any_element()
     }
 
     fn diagnostics(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -768,6 +729,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prepare_home(cx);
         let rem = cx.theme().font_size;
         v_flex()
             .size_full()

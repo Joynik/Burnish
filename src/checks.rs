@@ -85,7 +85,7 @@ impl Workspace {
             .collect::<Vec<_>>()
             .join("    /    ")
     }
-    fn preview(&mut self, op: &'static str, w: &mut Window, c: &mut Cx) {
+    pub(super) fn preview(&mut self, op: &'static str, w: &mut Window, c: &mut Cx) {
         match self.request(c) {
             Ok(req) => self.call(op, req, w, c, move |s, v, w, c| {
                 s.go(Page::Plan, w, c);

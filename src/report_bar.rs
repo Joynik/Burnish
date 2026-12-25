@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::component::{Icon, IconName as I, input::Input};
 
-fn tool_name(tool: &str) -> &str {
+pub(super) fn tool_name(tool: &str) -> &str {
     match tool {
         "ruff" => "Ruff",
         "clippy" => "Clippy",

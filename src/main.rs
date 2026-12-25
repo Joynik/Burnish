@@ -4,6 +4,7 @@ mod checks;
 mod desk;
 mod feed;
 mod history_view;
+mod home;
 mod integrations;
 mod navigation;
 mod picker;
@@ -330,6 +331,10 @@ impl Workspace {
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.desk.trail.retain(|v| !v.page.run_specific());
         self.generation += 1;
+        if self.desk.page == Page::Check {
+            self.desk.watch = None;
+            self.desk.data = Value::Null;
+        }
         self.copied = false;
         self.desk.meta = Value::Null;
         self.desk.notice.clear();

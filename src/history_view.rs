@@ -34,7 +34,7 @@ impl Workspace {
         )
     }
 
-    fn history_row(&self, row: &Value, c: &Cx) -> Button {
+    pub(super) fn history_row(&self, row: &Value, c: &Cx) -> Button {
         let l = self.locale;
         let id = row["id"].as_i64().unwrap_or_default();
         let timestamp = local_time(&row["created"]);

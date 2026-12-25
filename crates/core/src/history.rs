@@ -59,15 +59,30 @@ pub fn list(db: &Connection) -> Result<Value> {
 /// Keep CLI history stable. The desktop only needs summaries and per-page
 /// severity totals, never the original output or the full diagnostic pages.
 pub(crate) fn grouped(db: &Connection) -> Result<Value> {
-    let mut stmt=db.prepare(
+    summaries(db, false)
+}
+
+/// The newest run of each project, including folders outside the history window.
+pub(crate) fn latest(db: &Connection) -> Result<Value> {
+    summaries(db, true)
+}
+
+fn summaries(db: &Connection, latest: bool) -> Result<Value> {
+    let scope = if latest {
+        "WHERE r.id IN (SELECT MAX(id) FROM runs GROUP BY project) ORDER BY r.id DESC"
+    } else {
+        "ORDER BY r.id DESC LIMIT 100"
+    };
+    let mut stmt = db.prepare(&format!(
         "SELECT r.id,r.project,r.created,r.pinned,json_extract(r.body,'$.timings.total_ms'),
                 json_extract(r.body,'$.level'),json_extract(r.body,'$.profile'),json_extract(r.body,'$.tool'),
                 k.body, COALESCE(json_extract(r.body,'$.incomplete'),
                     json_array_length(r.body,'$.reports') !=
                         (SELECT json_array_length(body) FROM run_plans WHERE run=r.id)
                     OR EXISTS(SELECT 1 FROM json_each(r.body,'$.reports') AS step
-                              WHERE json_extract(step.value,'$.status') NOT IN ('passed','findings')))
-         FROM runs r LEFT JOIN run_ranks k ON r.id=k.run ORDER BY r.id DESC LIMIT 100")?;
+                              WHERE json_extract(step.value,'$.status') NOT IN ('passed','findings'))),
+                (SELECT json_group_array(json_extract(value,'$.tool')) FROM json_each(r.body,'$.reports'))
+         FROM runs r LEFT JOIN run_ranks k ON r.id=k.run {scope}"))?;
     let mut groups = Vec::<Value>::new();
     let mut indices = std::collections::HashMap::new();
     let mut rows = stmt.query([])?;
@@ -94,6 +109,7 @@ pub(crate) fn grouped(db: &Connection) -> Result<Value> {
             "id":row.get::<_,i64>(0)?, "created":row.get::<_,i64>(2)?, "pinned":row.get::<_,bool>(3)?,
             "ms":row.get::<_,Option<i64>>(4)?, "level":row.get::<_,Option<String>>(5)?,
             "profile":row.get::<_,Option<String>>(6)?, "tool":row.get::<_,Option<String>>(7)?,
+            "tools":serde_json::from_str::<Vec<String>>(&row.get::<_,String>(10)?)?,
             "counts":counts,"incomplete":row.get::<_,bool>(9)?
         }));
     }
@@ -323,6 +339,21 @@ mod tests {
                 findings: vec![finding],
             }],
         }
+    }
+    #[test]
+    fn newest_run_per_folder_survives_the_recent_history_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = store::open(tmp.path(), Path::new("/project"), &Settings::default()).unwrap();
+        let mut run = fixture();
+        run.project = "/other/demo".into();
+        record(&db, &mut run, &Settings::default()).unwrap();
+        db.execute_batch("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<101)
+            INSERT INTO runs(project,created,body) SELECT '/dev/demo',x,body FROM runs,n WHERE id=1").unwrap();
+        let recent = latest(&db).unwrap();
+        assert_eq!(recent[0]["runs"][0]["id"], 102);
+        assert_eq!(recent[0]["runs"].as_array().unwrap().len(), 1);
+        assert_eq!(recent[1]["project"], "/other/demo");
+        assert_eq!(recent[1]["runs"][0]["tools"][0], run.reports[0].tool);
     }
     #[test]
     fn desktop_history_marks_a_stopped_plan_incomplete() {
