@@ -1,5 +1,6 @@
 {
     "name": "burnish",
+    "version": "0.1.0",
     "private": true,
     "scripts": {
         "build": "bunx --no-install tailwindcss -i src/style.css -o dist/main.css --minify && bun build src/main.tsx --outdir dist --minify && cp index.html dist/"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0 — 2026-12-25
+
 ### Added
 
 - Use the flame and check icon in the desktop header and Dock.
