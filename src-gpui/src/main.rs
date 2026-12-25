@@ -1,5 +1,6 @@
 mod checks;
 mod desk;
+mod review;
 use burnish::{desktop_api::dispatch, quality::Policy};
 use desk::*;
 use gpui_kit::component::{
@@ -71,6 +72,10 @@ fn main() -> Result<()> {
         .find(|p| p.is_dir())
         .map(fs::canonicalize)
         .transpose()?;
+    let editor = fs::read(root.join("editor.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .unwrap_or_else(|| json!({"args":["{file}:{line}:{column}"]}));
     let settings = dispatch("load", Value::Null)?;
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
@@ -102,6 +107,9 @@ fn main() -> Result<()> {
                 let workspace = cx.new(|cx| {
                     let mut s = Workspace::new(None, window, cx);
                     s.desk.settings = settings;
+                    s.put("editor-path", string(&editor["program"]), window, cx);
+                    s.put("editor-args", editor["args"].to_string(), window, cx);
+                    s.desk.editor = editor;
                     s.apply_theme(window, cx);
                     if s.desk.settings["language"] == "ru" {
                         s.language(&ToggleLocale, window, cx)
@@ -293,6 +301,7 @@ impl Workspace {
 
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.desk.meta = Value::Null;
         self.inspection = None;
         self.detail = None;
         self.error = None;
@@ -333,7 +342,7 @@ impl Workspace {
                     let mut request: Request = serde_json::from_value(data.clone())?;
                     let policy: Policy = serde_json::from_value(data["policy"].clone())?;
                     policy.prepare(&mut request)?;
-                    engine::execute_from(&request, Source::Desktop).map(Results::from)
+                    review::collect(engine::execute_from(&request, Source::Desktop)?, policy)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -341,7 +350,8 @@ impl Workspace {
                 this.job = None;
                 this.error = None;
                 match result {
-                    Ok(results) => {
+                    Ok((results, meta)) => {
+                        this.desk.meta = meta;
                         this.filter(|d| d.run = Some(Arc::new(results)), cx);
                         this.focus_results(&FocusResults, window, cx);
                     }
@@ -432,32 +442,55 @@ impl Workspace {
     }
 
     fn open_editor(&mut self, id: i64, number: usize, name: &'static str, cx: &mut Context<Self>) {
-        self.error = None;
-        let generation = self.generation;
-        cx.spawn(async move |this, cx| {
-            let result = cx
+        let mut config = json!({"name":name,"args":[],"program":""});
+        if name == "custom" {
+            config["program"] = json!(self.read("editor-path", cx));
+            match serde_json::from_str(&self.read("editor-args", cx)) {
+                Ok(args) => config["args"] = args,
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        let mut prefs = self.desk.editor.clone();
+        if name == "custom" {
+            prefs = config.clone()
+        } else {
+            prefs["name"] = name.into()
+        }
+        self.desk.busy = true;
+        cx.spawn(async move |this, c| {
+            let result = c
                 .background_spawn(async move {
-                    let editor = serde_json::from_value(serde_json::json!({"name":name}))?;
-                    inspection::open(&*history::connection()?, id, number, editor)
+                    dispatch(
+                        "open_editor",
+                        json!({"id":id,"number":number,"editor":config}),
+                    )?;
+                    fs::write(
+                        engine::home()?.join("editor.json"),
+                        serde_json::to_vec(&prefs)?,
+                    )?;
+                    Ok::<Value, anyhow::Error>(prefs)
                 })
                 .await;
-            if let Err(err) = result {
-                this.update(cx, |this, cx| {
-                    if this.generation == generation {
-                        let label = this
-                            .locale
-                            .t("Could not open editor", "Не удалось открыть редактор");
-                        this.error = Some(format!("{label} · {err:#}"));
-                        cx.notify();
+            this.update(c, |s, c| {
+                s.desk.busy = false;
+                match result {
+                    Ok(v) => {
+                        s.desk.editor = v;
+                        s.desk.page = Page::Check
                     }
-                })
-                .ok();
-            }
+                    Err(e) => s.error = Some(format!("{e:#}")),
+                }
+                c.notify()
+            })
+            .ok();
         })
         .detach();
         cx.notify();
     }
-
     fn inspect(&mut self, cx: &mut Context<Self>) {
         self.detail = None;
         self.copied = false;

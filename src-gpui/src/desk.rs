@@ -10,6 +10,10 @@ pub enum Page {
     Check,
     Scope,
     Plan,
+    Timing,
+    Output,
+    Editor,
+    Exclusions,
 }
 #[derive(Default)]
 pub struct Desk {
@@ -19,6 +23,9 @@ pub struct Desk {
     pub page: Page,
     pub options: Value,
     pub data: Value,
+    pub meta: Value,
+    pub inline: bool,
+    pub editor: Value,
     pub notice: String,
     pub confirm: Option<(String, Callback)>,
     inputs: HashMap<String, Entity<InputState>>,
@@ -90,7 +97,7 @@ pub fn act(
             }
         }))
 }
-pub fn nav(id: &'static str, label: &'static str, page: Page, cx: &Cx) -> Button {
+pub fn nav(id: &'static str, label: impl Into<SharedString>, page: Page, cx: &Cx) -> Button {
     act(id, label, cx, move |s, w, c| s.go(page, w, c))
 }
 impl Workspace {
@@ -189,6 +196,10 @@ impl Workspace {
         let (heading, content) = match self.desk.page {
             Page::Scope => (l.t("Check settings", "Параметры проверки"), self.scope(c)),
             Page::Plan => (l.t("Execution plan", "План проверки"), self.plan(c)),
+            Page::Timing => (l.t("Run details", "Итоги проверки"), self.timing(c)),
+            Page::Output => (l.t("Output", "Вывод"), self.output_view(c)),
+            Page::Editor => (l.t("Custom editor", "Свой редактор"), self.editor(c)),
+            Page::Exclusions => (l.t("Exclusions", "Исключения"), self.excluded(c)),
             Page::Check => unreachable!(),
         };
         div()

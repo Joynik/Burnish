@@ -474,8 +474,9 @@ impl Workspace {
                                     ),
                             );
                         }
+                        let preferred = string(&self.desk.editor["name"]);
                         let owner = cx.weak_entity();
-                        body = body.child(code).child(
+                        body = body.child(code.rounded_lg()).child(
                             h_flex().child(
                                 Button::new("editor")
                                     .small()
@@ -489,17 +490,30 @@ impl Workspace {
                                             ("idea", "IntelliJ IDEA"),
                                         ] {
                                             let owner = owner.clone();
-                                            menu = menu.item(PopupMenuItem::new(label).on_click(
-                                                move |_, _, cx| {
+                                            menu = menu.item(
+                                                PopupMenuItem::new(if name == preferred {
+                                                    format!("✓ {label}")
+                                                } else {
+                                                    label.to_owned()
+                                                })
+                                                .on_click(move |_, _, cx| {
                                                     owner
                                                         .update(cx, |this, cx| {
                                                             this.open_editor(id, number, name, cx)
                                                         })
                                                         .ok();
-                                                },
-                                            ));
+                                                }),
+                                            );
                                         }
-                                        menu
+                                        let owner = owner.clone();
+                                        menu.item(
+                                            PopupMenuItem::new(l.t("Custom…", "Своя команда…"))
+                                                .on_click(move |_, w, c| {
+                                                    owner
+                                                        .update(c, |s, c| s.go(Page::Editor, w, c))
+                                                        .ok();
+                                                }),
+                                        )
                                     }),
                             ),
                         );
@@ -510,6 +524,7 @@ impl Workspace {
                                 "Файл изменён или недоступен.",
                             )));
                     }
+                    body = body.child(self.exclude_buttons(cx));
                     if let Some(text) = detail["rule"]["description"]
                         .as_str()
                         .filter(|text| !text.contains('{') && *text != f.message)
@@ -532,7 +547,16 @@ impl Workspace {
                             .child(format!(
                                 "{}  ·  {}",
                                 detail["preset"].as_str().unwrap_or(""),
-                                detail["version"].as_str().unwrap_or("")
+                                format!(
+                                    "{}   ·   {} ({})   ·   {}   ·   {}   ·   {}   {}",
+                                    string(&detail["version"]),
+                                    string(&detail["profile"]),
+                                    string(&detail["profile_source"]),
+                                    string(&detail["definition_source"]),
+                                    string(&detail["severity_source"]),
+                                    detail["selectors"],
+                                    string(&detail["rule"]["url"])
+                                )
                             )),
                     );
                 }
@@ -662,10 +686,17 @@ impl Render for Workspace {
                         .child(if self.desk.page != Page::Check {
                             self.panel(cx)
                         } else if self.table.read(cx).delegate().run.is_some() {
-                            div()
+                            v_flex()
                                 .flex_1()
                                 .min_h_0()
-                                .child(
+                                .child(self.review_bar(cx))
+                                .child(div().flex_1().min_h_0().child(if self.desk.inline {
+                                    v_flex()
+                                        .size_full()
+                                        .child(div().flex_1().min_h_0().child(self.diagnostics(cx)))
+                                        .child(div().h(relative(0.45)).child(self.inspector(cx)))
+                                        .into_any_element()
+                                } else {
                                     h_resizable("review")
                                         .child(
                                             resizable_panel()
@@ -677,8 +708,9 @@ impl Render for Workspace {
                                                 .size(rem * 25.0)
                                                 .size_range(rem * 17.0..rem * 55.0)
                                                 .child(self.inspector(cx)),
-                                        ),
-                                )
+                                        )
+                                        .into_any_element()
+                                }))
                                 .into_any_element()
                         } else {
                             self.welcome(cx).into_any_element()

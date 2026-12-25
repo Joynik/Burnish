@@ -88,6 +88,7 @@ impl From<Run> for Results {
             // The inspector numbers every finding, including excluded rows.
             findings.extend(report.findings);
         }
+        findings.extend(run.resolved);
         Self {
             id: run.id,
             elapsed: run.timings.map_or(0, |t| t.total_ms),
@@ -102,6 +103,7 @@ impl From<Run> for Results {
 pub(crate) struct Diagnostics {
     pub(crate) locale: Locale,
     pub(crate) run: Option<Arc<Results>>,
+    pub(crate) mode: &'static str,
     pub(crate) severity: &'static str,
     pub(crate) tool: Option<String>,
     pub(crate) query: String,
@@ -123,7 +125,12 @@ impl Diagnostics {
         self.visible.clear();
         let run = self.run.as_ref()?;
         for (ix, f) in run.findings.iter().enumerate() {
-            if f.excluded
+            let visible = match self.mode {
+                "excluded" => f.excluded,
+                "" => !f.excluded && f.change.as_str() != "resolved",
+                mode => !f.excluded && f.change.as_str() == mode,
+            };
+            if !visible
                 || (!self.severity.is_empty() && self.severity != f.severity.as_str())
                 || self.tool.as_ref().is_some_and(|tool| *tool != f.tool)
             {
@@ -144,6 +151,8 @@ impl Diagnostics {
                     0 => x.code.cmp(&y.code),
                     1 => (&x.file, x.line, x.column).cmp(&(&y.file, y.line, y.column)),
                     2 => x.message.cmp(&y.message),
+                    4 => x.severity.as_str().cmp(y.severity.as_str()),
+                    5 => x.change.as_str().cmp(y.change.as_str()),
                     _ => x.tool.cmp(&y.tool),
                 };
                 if descending { order.reverse() } else { order }
@@ -161,6 +170,8 @@ impl Diagnostics {
             0 => f.code.clone().into(),
             1 => format!("{}:{}:{}", f.file, f.line, f.column).into(),
             2 => f.message.replace(['\n', '\r'], " ").into(),
+            4 => f.severity.as_str().to_owned().into(),
+            5 => f.change.as_str().into(),
             _ => f.tool.clone().into(),
         })
     }
@@ -168,7 +179,7 @@ impl Diagnostics {
 
 impl TableDelegate for Diagnostics {
     fn columns_count(&self, _: &App) -> usize {
-        4
+        6
     }
     fn rows_count(&self, _: &App) -> usize {
         self.count()
@@ -180,6 +191,8 @@ impl TableDelegate for Diagnostics {
             ("file", l.t("Location", "Позиция"), 11.0),
             ("message", l.t("Message", "Сообщение"), 20.0),
             ("tool", l.t("Tool", "Инструмент"), 8.0),
+            ("severity", l.t("Severity", "Важность"), 8.0),
+            ("change", l.t("Change", "Изменение"), 9.0),
         ][col];
         Column::new(key, name)
             .width(cx.theme().font_size * width)
@@ -323,6 +336,19 @@ mod tests {
         assert_eq!(d.row(0).unwrap().1.line, 12);
     }
 
+    #[test]
+    fn review_modes_keep_inspector_numbers() {
+        let mut d = sample();
+        let f = &mut Arc::get_mut(d.run.as_mut().unwrap()).unwrap().findings;
+        f[1].change = Change::Resolved;
+        f[2].change = Change::Ambiguous;
+        for (mode, number) in [("", 3), ("excluded", 1), ("resolved", 2), ("ambiguous", 3)] {
+            d.mode = mode;
+            d.filter(None);
+            assert_eq!(d.count(), 1);
+            assert_eq!(d.row(0).unwrap().0, number)
+        }
+    }
     #[test]
     fn language_changes_labels_without_changing_filter_keys() {
         for (key, en, ru) in [
