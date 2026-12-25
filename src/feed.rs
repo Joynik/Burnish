@@ -120,24 +120,4 @@ impl Workspace {
         .size_full();
         div().flex_1().min_h_0().child(list).into_any_element()
     }
-    pub fn distribution(&self, c: &Cx) -> Div {
-        let counts = rows(&self.desk.meta["counts"]);
-        let total = counts.iter().filter_map(Value::as_u64).sum::<u64>().max(1) as f32;
-        let mut bar = h_flex()
-            .w_24()
-            .h_2()
-            .gap_0p5()
-            .rounded_full()
-            .overflow_hidden();
-        for (n, color) in counts
-            .iter()
-            .zip([c.theme().danger, c.theme().warning, c.theme().info])
-        {
-            let ratio = n.as_u64().unwrap_or_default() as f32 / total;
-            if ratio > 0. {
-                bar = bar.child(div().h_full().rounded_full().w(relative(ratio)).bg(color))
-            }
-        }
-        bar
-    }
 }

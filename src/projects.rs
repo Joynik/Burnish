@@ -1,6 +1,4 @@
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use std::rc::Rc;
 
 pub fn select(
     id: impl Into<SharedString>,
@@ -10,38 +8,25 @@ pub fn select(
     choose: impl Fn(&mut Workspace, String, &mut Window, &mut Cx) + 'static,
 ) -> AnyElement {
     let label = label.into();
-    let owner = c.weak_entity();
-    let choose = Rc::new(choose);
-    Button::new(id.into())
-        .small()
-        .h_8()
-        .px_3()
-        .outline()
-        .label(label.clone())
-        .icon(gpui_kit::component::IconName::ChevronDown)
-        .dropdown_menu(move |mut menu, _, _| {
-            for name in &items {
-                let name = name.clone();
-                let owner = owner.clone();
-                let choose = choose.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(name.clone())
-                        .checked(name == label.as_ref())
-                        .on_click(move |_, w, c| {
-                            owner
-                                .update(c, |s, c| {
-                                    if !s.desk.busy && !s.pending && s.desk.confirm.is_none() {
-                                        choose(s, name.clone(), w, c);
-                                        c.notify()
-                                    }
-                                })
-                                .ok();
-                        }),
-                )
-            }
-            menu
+    let choices = items
+        .into_iter()
+        .map(|item| {
+            let current = item == label.as_ref();
+            (item.clone(), item, current)
         })
-        .into_any_element()
+        .collect();
+    choice_menu(
+        Button::new(id.into())
+            .small()
+            .h_8()
+            .px_3()
+            .outline()
+            .label(label)
+            .icon(gpui_kit::component::IconName::ChevronDown),
+        choices,
+        c,
+        choose,
+    )
 }
 pub fn join(v: &Value) -> String {
     rows(v).iter().map(string).collect::<Vec<_>>().join(", ")

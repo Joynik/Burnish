@@ -56,6 +56,14 @@ pub struct Desk {
     inputs: HashMap<String, Entity<InputState>>,
     areas: HashMap<String, Entity<TextareaState>>,
 }
+impl Desk {
+    pub fn new() -> Self {
+        Self {
+            grid: true,
+            ..Self::default()
+        }
+    }
+}
 pub fn string(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_owned()
 }
@@ -124,6 +132,42 @@ pub fn act(
             }
         }))
 }
+/// Bind menu choices to stable keys so localized labels never become data.
+pub fn choice_menu<K: Clone + 'static>(
+    button: Button,
+    items: Vec<(K, String, bool)>,
+    c: &Cx,
+    choose: impl Fn(&mut Workspace, K, &mut Window, &mut Cx) + 'static,
+) -> AnyElement {
+    use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+    let owner = c.weak_entity();
+    let choose = std::rc::Rc::new(choose);
+    button
+        .dropdown_menu(move |mut menu, _, _| {
+            for (key, label, checked) in &items {
+                let owner = owner.clone();
+                let choose = choose.clone();
+                let key = key.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label.clone())
+                        .checked(*checked)
+                        .on_click(move |_, w, c| {
+                            owner
+                                .update(c, |s, c| {
+                                    if !s.desk.busy && !s.pending && s.desk.confirm.is_none() {
+                                        choose(s, key.clone(), w, c);
+                                        c.notify()
+                                    }
+                                })
+                                .ok();
+                        }),
+                );
+            }
+            menu
+        })
+        .into_any_element()
+}
+
 pub fn nav(id: &'static str, label: impl Into<SharedString>, page: Page, cx: &Cx) -> Button {
     act(id, label, cx, move |s, w, c| s.go(page, w, c))
 }

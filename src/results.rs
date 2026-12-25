@@ -129,8 +129,11 @@ pub(crate) struct Diagnostics {
     pub(crate) tool: Option<String>,
     pub(crate) query: String,
     visible: Vec<usize>,
+    pub(crate) mode_total: usize,
+    pub(crate) counts: [usize; 3],
     sort: Option<(usize, bool)>,
     grid: Option<Grid>,
+    pub(crate) extra: [bool; 2],
 }
 
 // Match the order used by the core when it serves a sorted desktop page.
@@ -145,6 +148,27 @@ fn priority(f: &Finding) -> u8 {
 }
 
 impl Diagnostics {
+    pub(crate) fn reset(&mut self) {
+        *self = Self {
+            extra: self.extra,
+            ..Self::default()
+        };
+    }
+    fn logical(&self, col: usize) -> usize {
+        if col == 4 && self.extra == [false, true] {
+            5
+        } else {
+            col
+        }
+    }
+    pub(crate) fn toggle_extra(&mut self, index: usize) {
+        self.extra[index] = !self.extra[index];
+        if !self.extra[index] && self.sort.is_some_and(|(key, _)| key == index + 4) {
+            self.sort = None;
+        }
+        self.invalidate_grid();
+    }
+
     pub(crate) fn count(&self) -> usize {
         self.visible.len()
     }
@@ -156,6 +180,8 @@ impl Diagnostics {
 
     pub(crate) fn filter(&mut self, selected: Option<usize>) -> Option<usize> {
         self.visible.clear();
+        self.counts = [0; 3];
+        self.mode_total = 0;
         let run = self.run.as_ref()?;
         for (ix, f) in run.findings.iter().enumerate() {
             let visible = match self.mode {
@@ -163,10 +189,17 @@ impl Diagnostics {
                 "" => !f.excluded && f.change.as_str() != "resolved",
                 mode => !f.excluded && f.change.as_str() == mode,
             };
-            if !visible
-                || (!self.severity.is_empty() && self.severity != f.severity.as_str())
-                || self.tool.as_ref().is_some_and(|tool| *tool != f.tool)
-            {
+            if !visible {
+                continue;
+            }
+            self.mode_total += 1;
+            if self.tool.as_ref().is_some_and(|tool| *tool != f.tool) {
+                continue;
+            }
+            if let Some(n) = self.counts.get_mut(priority(f) as usize) {
+                *n += 1;
+            }
+            if !self.severity.is_empty() && f.severity.as_str() != self.severity {
                 continue;
             }
             if self.query.is_empty() || f.compact().to_lowercase().contains(&self.query) {
@@ -248,7 +281,7 @@ impl Diagnostics {
             ("rule", l.t("Rule", "Правило")),
             ("file", l.t("File", "Файл")),
             ("message", l.t("Message", "Сообщение")),
-            ("tool", l.t("Tool", "Инструмент")),
+            ("tool", l.t("Source", "Источник")),
             ("severity", l.t("Severity", "Важность")),
             ("change", l.t("Change", "Статус")),
         ][col]
@@ -268,13 +301,22 @@ impl Diagnostics {
             )
             .ceil()
         };
-        let minimum = std::array::from_fn(|i| width(self.heading(i).1.into()) + 38.);
+        let minimum = std::array::from_fn(|i| {
+            if i >= 4 && !self.extra[i - 4] {
+                0.
+            } else {
+                width(self.heading(i).1.into()) + 38.
+            }
+        });
         let mut preferred = minimum;
         // Bound shaping work for large reports. Sample across the filtered result, not just its start.
         let samples = self.count().min(256);
         for index in 0..samples {
             let row = index * (self.count() - 1) / (samples - 1).max(1);
             for (col, value) in preferred.iter_mut().enumerate() {
+                if minimum[col] == 0. {
+                    continue;
+                }
                 let limit = Self::limit(col, rem).max(*value);
                 if *value >= limit {
                     continue;
@@ -320,7 +362,19 @@ impl Diagnostics {
                 }
                 if let Some(grid) = &mut d.grid {
                     grid.available = available;
-                    grid.widths = fit(grid.minimum, grid.preferred, f32::from(available) - 6.);
+                    let space = f32::from(available) - 6.;
+                    let mut preferred = grid.preferred;
+                    // Give the message column spare room up to its readability limit.
+                    let extra = (space - preferred.iter().sum::<f32>()).max(0.);
+                    preferred[2] =
+                        (preferred[2] + extra).min(Self::limit(2, grid.rem).max(grid.minimum[2]));
+                    // Preserve a short filename and its location before shortening a long rule.
+                    let mut floor = grid.minimum;
+                    floor[1] = floor[1].max(preferred[1].min(f32::from(grid.rem) * 9.));
+                    if floor.iter().sum::<f32>() > space {
+                        floor = grid.minimum;
+                    }
+                    grid.widths = fit(floor, preferred, space);
                 }
                 state.refresh(c);
                 c.notify();
@@ -331,12 +385,13 @@ impl Diagnostics {
 
 impl TableDelegate for Diagnostics {
     fn columns_count(&self, _: &App) -> usize {
-        6
+        4 + self.extra.iter().filter(|&&visible| visible).count()
     }
     fn rows_count(&self, _: &App) -> usize {
         self.count()
     }
     fn column(&self, col: usize, cx: &App) -> Column {
+        let col = self.logical(col);
         let (key, name) = self.heading(col);
         let rem = cx.theme().font_size;
         let grid = self.grid.as_ref().filter(|g| g.locale == self.locale);
@@ -363,7 +418,7 @@ impl TableDelegate for Diagnostics {
         _: &mut Window,
         _: &mut Context<TableState<Self>>,
     ) -> Option<Pixels> {
-        Some(px(self.grid.as_ref()?.preferred[col]))
+        Some(px(self.grid.as_ref()?.preferred[self.logical(col)]))
     }
 
     fn perform_sort(
@@ -373,6 +428,7 @@ impl TableDelegate for Diagnostics {
         window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) {
+        let col = self.logical(col);
         self.sort = match sort {
             ColumnSort::Default => None,
             ColumnSort::Ascending => Some((col, false)),
@@ -389,7 +445,7 @@ impl TableDelegate for Diagnostics {
                 format!("{} {}", self.locale.severity(f.severity.as_str()), f.code).into(),
             );
         }
-        self.text(row, col)
+        self.text(row, self.logical(col))
     }
 
     fn render_td(
@@ -399,6 +455,7 @@ impl TableDelegate for Diagnostics {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
+        let col = self.logical(col);
         let mut cell = h_flex().gap_2().min_w_0().text_sm();
         if col == 0
             && let Some((_, f)) = self.row(row)
@@ -489,6 +546,38 @@ mod tests {
         }
         assert_eq!(fit(min, ideal, 300.), min);
         assert_eq!(fit(min, ideal, 650.)[0], 78.);
+    }
+
+    #[test]
+    fn counts_follow_the_mode_and_tool_before_severity_filtering() {
+        let mut d = sample();
+        d.mode = "excluded";
+        d.filter(None);
+        assert_eq!(d.mode_total, 1);
+        assert_eq!(d.counts, [1, 0, 0]);
+        d.severity = "warning";
+        d.filter(None);
+        assert_eq!(d.count(), 0);
+        assert_eq!(d.counts, [1, 0, 0]);
+        d.tool = Some("ty".into());
+        d.filter(None);
+        assert_eq!(d.counts, [0, 0, 0]);
+    }
+
+    #[test]
+    fn hidden_columns_keep_their_own_sort_and_cell_identity() {
+        let mut d = sample();
+        d.filter(None);
+        d.toggle_extra(1);
+        assert_eq!(d.logical(4), 5);
+        d.sort = Some((5, true));
+        d.toggle_extra(0);
+        assert_eq!(d.logical(4), 4);
+        assert_eq!(d.sort, Some((5, true)));
+        d.toggle_extra(1);
+        assert!(d.sort.is_none());
+        d.reset();
+        assert_eq!(d.extra, [true, false]);
     }
 
     fn sample() -> Diagnostics {

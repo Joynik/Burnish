@@ -9,6 +9,8 @@
 
 ### Changed
 
+- Switch tools above a four-column table. Add severity or status from the menu. Open the agent
+  report directly with the current filters, or use Report for JSON and raw output.
 - Navigate GPUI settings and tools in place and return to the previous page with ⌘[.
 - Show the selected check mode, language and theme. Customize each GPUI theme's accent with sliders
   or a HEX value. Preview changes or restore the default accent (`#F77440`).

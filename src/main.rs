@@ -10,6 +10,7 @@ mod preferences;
 mod presentation;
 mod presets;
 mod projects;
+mod report_bar;
 mod results;
 mod review;
 mod tools;
@@ -211,7 +212,7 @@ impl Workspace {
             }
         });
         let mut s = Self {
-            desk: Desk::default(),
+            desk: Desk::new(),
             accents: accent::Accents::default(),
             scroll: UniformListScrollHandle::new(),
             focus,
@@ -338,7 +339,7 @@ impl Workspace {
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.table.update(cx, |table, cx| {
-            *table.delegate_mut() = Diagnostics::default();
+            table.delegate_mut().reset();
             table.delegate_mut().locale = self.locale;
             table.clear_selection(cx);
             table.refresh(cx);

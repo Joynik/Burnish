@@ -1,9 +1,8 @@
 use super::*;
 use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, Theme, ThemeMode,
+    ActiveTheme, Disableable, IconName, Selectable, Sizable, Theme, ThemeMode,
     button::{Button, ButtonVariants},
     h_flex, h_resizable,
-    input::Input,
     menu::{DropdownMenu, PopupMenuItem},
     resizable_panel,
     scroll::ScrollableElement,
@@ -431,148 +430,54 @@ impl Workspace {
         let l = self.locale;
         let d = self.table.read(cx).delegate();
         let count = d.count();
-        let mut tools = line().gap_1();
-        if let Some(run) = &d.run {
-            for step in &run.steps {
-                let tool = step.tool.clone();
-                let label = if step.status.complete() {
-                    format!("{}   {}", tool, step.count)
-                } else {
-                    format!("{}  ·  {}", tool, l.status(step.status))
-                };
-                tools = tools.child(
-                    Button::new(SharedString::from(format!("tool-{}", step.tool)))
-                        .small()
-                        .ghost()
-                        .label(label)
-                        .tooltip(l.status(step.status))
-                        .selected(d.tool.as_ref() == Some(&tool))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.filter(
-                                |d| {
-                                    d.tool = (d.tool.as_ref() != Some(&tool)).then(|| tool.clone());
-                                },
-                                cx,
-                            )
-                        })),
-                );
-            }
-        }
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .child(
-                h_flex()
-                    .px_4()
-                    .pt_4()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(l.t("Diagnostics", "Диагностика")),
-                    )
-                    .child(
-                        div()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(count.to_string()),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&self.input)
-                                .cleanable(true)
-                                .aria_label(l.t("Search results", "Поиск по результатам"))
-                                .prefix(Icon::new(IconName::Search).small()),
-                        ),
-                    ),
-            )
-            .child(
-                line()
-                    .px_4()
-                    .gap_1()
-                    .pt_2()
-                    .child(select(
-                        "severity",
-                        l.severity(d.severity),
-                        ["", "error", "warning", "info"]
-                            .map(|k| l.severity(k).to_owned())
-                            .into(),
-                        cx,
-                        move |s, v, _, c| {
-                            let key = ["", "error", "warning", "info"]
-                                .into_iter()
-                                .find(|k| l.severity(k) == v)
-                                .unwrap_or("");
-                            s.filter(|d| d.severity = key, c)
-                        },
-                    ))
-                    .child(tools)
-                    .child(div().flex_1())
-                    .child(
-                        act(
-                            "grid",
-                            if self.desk.grid {
-                                l.t("List", "Список")
-                            } else {
-                                l.t("Table", "Таблица")
-                            },
-                            cx,
-                            |s, _, _| s.desk.grid = !s.desk.grid,
-                        )
-                        .ghost()
-                        .icon(IconName::LayoutDashboard),
-                    ),
-            )
-            .child(div().h_2())
-            .child(if count == 0 {
-                let has_findings = d
-                    .run
-                    .as_ref()
-                    .is_some_and(|r| r.steps.iter().any(|s| s.count > 0));
-                let incomplete = d.run.as_ref().is_some_and(|r| {
-                    r.steps
-                        .iter()
-                        .any(|s| s.status != burnish::outcome::StepStatus::Passed)
-                });
-                let message = if has_findings {
-                    l.t(
-                        "No matches. Change the filters.",
-                        "Совпадений нет. Измените фильтры.",
-                    )
-                } else if incomplete {
-                    l.t(
-                        "No active rows. Review tool output.",
-                        "Нет активных строк. Проверьте вывод инструментов.",
-                    )
-                } else {
-                    l.t("No findings", "Замечаний нет")
-                };
-                v_flex()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .child(message)
-                    .into_any_element()
-            } else if !self.desk.grid {
-                self.feed(cx)
+        v_flex().size_full().min_w_0().child(if count == 0 {
+            let has_findings = d
+                .run
+                .as_ref()
+                .is_some_and(|r| r.steps.iter().any(|s| s.count > 0));
+            let incomplete = d.run.as_ref().is_some_and(|r| {
+                r.steps
+                    .iter()
+                    .any(|s| s.status != burnish::outcome::StepStatus::Passed)
+            });
+            let message = if has_findings {
+                l.t(
+                    "No matches. Change the filters.",
+                    "Совпадений нет. Измените фильтры.",
+                )
+            } else if incomplete {
+                l.t(
+                    "No active rows. Review tool output.",
+                    "Нет активных строк. Проверьте вывод инструментов.",
+                )
             } else {
-                let table = self.table.clone();
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .on_children_prepainted(move |bounds, w, c| {
-                        if let Some(area) = bounds.first() {
-                            Diagnostics::resize(&table, area.size.width, w, c);
-                        }
-                    })
-                    .child(
-                        DataTable::new(&self.table)
-                            .bordered(false)
-                            .accessibility_label(l.t("Diagnostics", "Диагностика")),
-                    )
-                    .into_any_element()
-            })
+                l.t("No findings", "Замечаний нет")
+            };
+            v_flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(message)
+                .into_any_element()
+        } else if !self.desk.grid {
+            self.feed(cx)
+        } else {
+            let table = self.table.clone();
+            div()
+                .flex_1()
+                .min_h_0()
+                .on_children_prepainted(move |bounds, w, c| {
+                    if let Some(area) = bounds.first() {
+                        Diagnostics::resize(&table, area.size.width, w, c);
+                    }
+                })
+                .child(
+                    DataTable::new(&self.table)
+                        .bordered(false)
+                        .accessibility_label(l.t("Diagnostics", "Диагностика")),
+                )
+                .into_any_element()
+        })
     }
 
     fn inspector(&self, cx: &Context<Self>) -> impl IntoElement {

@@ -4,15 +4,8 @@ use burnish::outcome::Change;
 pub fn collect(run: engine::Run, policy: Policy) -> Result<(Results, Value)> {
     let previous = history::previous_ms(&*history::connection()?, run.id)?;
     let quality = policy.evaluate(&run);
-    let counts = ["error", "warning", "info"].map(|level| {
-        run.reports
-            .iter()
-            .flat_map(|r| &r.findings)
-            .filter(|f| !f.excluded && f.severity.as_str() == level)
-            .count()
-    });
     let meta = json!({"project":run.project,"id":run.id,"compared":run.compared_to,"timings":run.timings,"previous":previous,
-        "quality":quality,"blocker":history::pin_blocker(&run),"policy":policy,"counts":counts});
+        "quality":quality,"blocker":history::pin_blocker(&run),"policy":policy});
     Ok((Results::from(run), meta))
 }
 impl Workspace {
@@ -51,91 +44,6 @@ impl Workspace {
         if let Some(id) = self.desk.meta["id"].as_i64() {
             self.load_run(id, self.desk.meta["policy"].clone(), w, c)
         }
-    }
-    pub fn review_bar(&self, c: &Cx) -> Div {
-        let l = self.locale;
-        let d = self.table.read(c).delegate();
-        let m = &self.desk.meta;
-        let mut summary = line().gap_4().child(self.distribution(c));
-        for (i, (name, color)) in [
-            ("error", c.theme().danger),
-            ("warning", c.theme().warning),
-            ("info", c.theme().info),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            summary = summary.child(
-                h_flex()
-                    .gap_2()
-                    .child(div().rounded_full().size_2().bg(color))
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
-                            .child(m["counts"][i].to_string()),
-                    )
-                    .child(hint(l.severity(name), c)),
-            )
-        }
-        let gate = &m["quality"]["code"];
-        summary = summary
-            .child(div().flex_1())
-            .when(!gate.is_null(), |v| {
-                v.child(
-                    div()
-                        .text_color(if gate == 0 {
-                            c.theme().success
-                        } else {
-                            c.theme().danger
-                        })
-                        .child(l.label(&string(&m["quality"]["reason"]))),
-                )
-            })
-            .child(nav("timings", format_ms(m), Page::Timing, c))
-            .child(act(
-                "layout",
-                if self.desk.inline {
-                    l.t("Split", "Рядом")
-                } else {
-                    l.t("Stack", "Снизу")
-                },
-                c,
-                |s, _, _| s.desk.inline = !s.desk.inline,
-            ));
-        let mut tabs = line()
-            .gap_1()
-            .children(review_modes(l, m, d.mode).map(|(key, label)| {
-                act(format!("mode-{key}"), label, c, move |s, _, c| {
-                    s.filter(|d| d.mode = key, c)
-                })
-                .ghost()
-                .selected(key == d.mode)
-                .when(key == d.mode, |b| {
-                    b.bg(c.theme().accent).text_color(c.theme().primary)
-                })
-            }));
-        tabs = tabs.child(div().flex_1()).child(act(
-            "exclusions",
-            l.t("Exclusions", "Исключения"),
-            c,
-            |s, w, c| s.go(Page::Exclusions, w, c),
-        ));
-        for (key, label) in [
-            ("original", l.t("Raw", "Исходный")),
-            ("agent", l.t("Agent", "Агент")),
-            ("json", "JSON"),
-        ] {
-            tabs = tabs.child(act(key, label, c, move |s, w, c| s.output(key, 0, w, c)).ghost())
-        }
-        stack()
-            .gap_2()
-            .px_4()
-            .py_3()
-            .border_b_1()
-            .border_color(c.theme().border)
-            .child(summary)
-            .child(tabs)
     }
     pub fn timing(&self, c: &Cx) -> Div {
         let l = self.locale;
@@ -351,16 +259,16 @@ impl Workspace {
         }
         body
     }
-    fn output(&mut self, format: &'static str, offset: usize, w: &mut Window, c: &mut Cx) {
+    pub(super) fn output(
+        &mut self,
+        format: &'static str,
+        offset: usize,
+        w: &mut Window,
+        c: &mut Cx,
+    ) {
         let d = self.table.read(c).delegate();
         let m = &self.desk.meta;
-        let mut opts = m["policy"].clone();
-        opts["tool"] = json!(d.tool);
-        opts["format"] = json!(format);
-        opts["offset"] = json!(offset);
-        opts["limit"] = 50.into();
-        opts["severity"] = json!((!d.severity.is_empty()).then_some(d.severity));
-        opts["search"] = json!(d.query);
+        let opts = report_options(d, m, format, offset);
         let (op, data) = if format == "original" {
             ("original", json!({"id":m["id"],"tool":d.tool}))
         } else {
@@ -446,11 +354,20 @@ impl Workspace {
             )))
     }
 }
-fn format_ms(m: &Value) -> String {
-    format!("{} ms   ↗", m["timings"]["total_ms"])
+fn report_options(d: &Diagnostics, m: &Value, format: &str, offset: usize) -> Value {
+    let mut opts = m["policy"].clone();
+    opts["tool"] = json!(d.tool);
+    opts["format"] = json!(format);
+    opts["offset"] = json!(offset);
+    opts["limit"] = 50.into();
+    opts["severity"] = json!((!d.severity.is_empty()).then_some(d.severity));
+    opts["search"] = json!(d.query);
+    opts["excluded_only"] = json!(d.mode == "excluded");
+    opts["change"] = json!((!matches!(d.mode, "" | "excluded")).then_some(d.mode));
+    opts
 }
 
-fn review_modes(
+pub(super) fn review_modes(
     l: Locale,
     m: &Value,
     selected: &str,
@@ -476,6 +393,22 @@ fn review_modes(
 #[cfg(test)]
 mod tests {
     use super::{Locale, Value, json, review_modes};
+    #[test]
+    fn agent_and_json_reports_follow_the_selected_change_filter() {
+        let mut d = super::Diagnostics::default();
+        for format in ["agent", "json"] {
+            for mode in ["", "new", "existing", "excluded", "ambiguous", "resolved"] {
+                d.mode = mode;
+                let options = super::report_options(&d, &json!({"policy":{}}), format, 0);
+                assert_eq!(options["excluded_only"], mode == "excluded");
+                if matches!(mode, "" | "excluded") {
+                    assert!(options["change"].is_null())
+                } else {
+                    assert_eq!(options["change"], mode)
+                }
+            }
+        }
+    }
     #[test]
     fn comparison_modes_require_a_baseline_in_both_languages() {
         for locale in Locale::OPTIONS {
