@@ -1,3 +1,11 @@
+use burnish::links::{self, LinkState};
+use gpui_kit::{assets::IconName as A, component::Icon};
+
+const LINKS: [(&str, &str); 3] = [
+    ("cli", "CLI"),
+    ("agents", "Codex · Pi · OpenCode"),
+    ("claude", "Claude Code"),
+];
 use super::*;
 impl Workspace {
     pub fn check_repo(&mut self, w: &mut Window, c: &mut Cx) {
@@ -114,26 +122,40 @@ impl Workspace {
         body
     }
     pub fn watch_jobs(&mut self, c: &mut Cx) {
+        let project = self.desk.data["project"].as_str().map(PathBuf::from);
+        self.desk.links = None;
         self.desk.watch = Some(c.spawn(async move |this, c| {
             loop {
-                let jobs = c.background_spawn(async { jobs::list() }).await;
+                let scope = project.clone();
+                let (jobs, states) = c
+                    .background_spawn(async move {
+                        let states = LINKS.map(|(kind, _)| links::status(scope.as_deref(), kind));
+                        (jobs::list(), states)
+                    })
+                    .await;
                 if !this
                     .update(c, |s, c| {
-                        if s.desk.page != Page::Agents {
+                        if s.desk.page != Page::Agents
+                            || s.desk.data["project"].as_str().map(std::path::Path::new)
+                                != project.as_deref()
+                        {
                             return false;
                         }
+                        if s.desk.links != Some(states) {
+                            s.desk.links = Some(states);
+                            c.notify();
+                        }
                         match jobs {
-                            Ok(v) => {
-                                if s.desk.data["jobs"] != v {
-                                    s.desk.data["jobs"] = v;
-                                    c.notify()
-                                }
+                            Ok(v) if s.desk.data["jobs"] != v => {
+                                s.desk.data["jobs"] = v;
+                                c.notify()
                             }
                             Err(e) => {
                                 s.error = Some(e.to_string());
                                 c.notify();
                                 return false;
                             }
+                            _ => {}
                         }
                         true
                     })
@@ -147,73 +169,209 @@ impl Workspace {
             }
         }))
     }
+
     pub fn agents(&self, c: &Cx) -> Div {
         let l = self.locale;
         let all = l.t("All projects", "Все проекты");
         let mut scopes = vec![all.into()];
         scopes.extend(keys(&self.desk.settings["projects"]));
-        let project = &self.desk.data["project"];
-        let packaged = env::current_exe().ok().is_some_and(|p| {
-            p.parent()
-                .is_some_and(|dir| dir.ends_with("Contents/MacOS") && dir.join("burnish").is_file())
-        });
+        let project = self.desk.data["project"].as_str();
         let mut body = stack().child(
             line()
-                .child(title(l.t("Skill scope", "Область навыка")))
+                .justify_end()
+                .child(hint(l.t("Skill scope", "Область навыка"), c).text_xs())
                 .child(select(
                     "link-scope",
-                    project.as_str().unwrap_or(all).to_owned(),
+                    project.unwrap_or(all).to_owned(),
                     scopes,
                     c,
-                    move |s, v, _, _| s.desk.data["project"] = json!((v != all).then_some(v)),
+                    move |s, v, _, c| {
+                        s.desk.data["project"] = json!((v != all).then_some(v));
+                        s.watch_jobs(c)
+                    },
                 )),
         );
-        if !packaged {
-            body = body.child(hint(
-                l.t(
-                    "Use the bundled app to manage links.",
-                    "Для ссылок запустите собранное приложение.",
-                ),
-                c,
-            ))
-        }
-        for (kind, name) in [
-            ("cli", "CLI"),
-            ("agents", "Codex · Pi · OpenCode"),
-            ("claude", "Claude Code"),
-        ] {
+        let mut panel = list_panel(c);
+        for (i, (kind, name)) in LINKS.into_iter().enumerate() {
+            let state = self.desk.links.map(|states| states[i]);
             let path = if kind == "cli" {
                 "~/.local/bin/burnish".into()
             } else {
-                format!("{}/.{kind}/skills/burnish", project.as_str().unwrap_or("~"))
+                format!("{}/.{kind}/skills/burnish", project.unwrap_or("~"))
             };
-            body=body.child(card(c).child(line().child(title(name)).child(div().flex_1()).children([true,false].map(|install|{
-                let label=if install{l.t("Link","Создать ссылку")}else{l.t("Unlink","Убрать ссылку")};
-                let payload=json!({"kind":kind,"project":if kind=="cli"{Value::Null}else{project.clone()},"install":install});let path=path.clone();
-                act(format!("{kind}-{install}"),label,c,move|s,_,_|{
-                    let payload=payload.clone();s.ask(format!("{label} {path}?"),move|s,w,c|s.call("link",payload,w,c,|s,v,_,_|s.desk.notice=string(&v)))
-                }).disabled(!packaged)
-            }))).child(code(path,c)))
+            let (status, color, install) = match state {
+                Some(LinkState::Linked) => {
+                    (l.t("Linked", "Подключено"), c.theme().success, Some(false))
+                }
+                Some(LinkState::Available) => (
+                    l.t("Not linked", "Нет ссылки"),
+                    c.theme().muted_foreground,
+                    Some(true),
+                ),
+                Some(LinkState::Broken) => (
+                    l.t("Broken link", "Ссылка повреждена"),
+                    c.theme().warning,
+                    Some(false),
+                ),
+                Some(LinkState::Occupied) => {
+                    (l.t("Path occupied", "Путь занят"), c.theme().warning, None)
+                }
+                Some(LinkState::MissingResource) => (
+                    l.t("Resource missing", "Нет ресурса"),
+                    c.theme().warning,
+                    None,
+                ),
+                Some(LinkState::Unavailable) => (
+                    l.t("Unavailable", "Недоступно"),
+                    c.theme().muted_foreground,
+                    None,
+                ),
+                None => (
+                    l.t("Checking…", "Проверка…"),
+                    c.theme().muted_foreground,
+                    None,
+                ),
+            };
+            let mut row = list_row(c)
+                .when(i == 0, |r| r.border_t_0())
+                .py_3()
+                .child(
+                    h_flex()
+                        .size_8()
+                        .justify_center()
+                        .rounded_md()
+                        .bg(c.theme().sidebar)
+                        .child(
+                            Icon::new(match kind {
+                                "cli" => A::Terminal,
+                                "claude" => A::Sparkles,
+                                _ => A::Bot,
+                            })
+                            .small(),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .gap_1()
+                        .min_w_0()
+                        .flex_1()
+                        .child(name)
+                        .child(code(path.clone(), c).text_color(c.theme().muted_foreground)),
+                )
+                .child(
+                    h_flex()
+                        .w(rems(9.))
+                        .gap_1()
+                        .text_xs()
+                        .text_color(color)
+                        .child(
+                            Icon::new(match state {
+                                Some(LinkState::Linked) => A::CircleCheck,
+                                Some(
+                                    LinkState::Occupied
+                                    | LinkState::Broken
+                                    | LinkState::MissingResource,
+                                ) => A::TriangleAlert,
+                                _ => A::CircleMinus,
+                            })
+                            .small(),
+                        )
+                        .child(status),
+                );
+            if let Some(install) = install {
+                let label = if install {
+                    l.t("Link", "Создать ссылку")
+                } else {
+                    l.t("Unlink", "Убрать ссылку")
+                };
+                let payload =
+                    json!({"kind":kind,"project":project.filter(|_|kind!="cli"),"install":install});
+                row = row.child(named(
+                    command(format!("{kind}-{install}"), c, move |s, _, _| {
+                        let payload = payload.clone();
+                        s.ask(format!("{label} {path}?"), move |s, w, c| {
+                            s.call("link", payload, w, c, |s, _, _, c| s.watch_jobs(c))
+                        })
+                    })
+                    .ghost()
+                    .w_8()
+                    .px_1()
+                    .icon(if install { A::Link } else { A::Unlink }),
+                    format!("{label} · {name}"),
+                ));
+            } else {
+                row = row.child(div().w_8())
+            }
+            panel = panel.child(row);
         }
-        body = body.child(title(l.t("Running checks", "Активные проверки")));
-        let jobs = rows(&self.desk.data["jobs"]);
-        if jobs.is_empty() {
-            body = body.child(hint(l.t("No active jobs", "Нет активных задач"), c))
-        }
-        for job in jobs {
-            let id = job[0].as_i64().unwrap_or_default();
+        body = body.child(panel).child(
+            hint(
+                l.t(
+                    "Skill scope does not affect the CLI.",
+                    "Область навыка не влияет на CLI.",
+                ),
+                c,
+            )
+            .text_xs(),
+        );
+        if self
+            .desk
+            .links
+            .is_some_and(|states| states.contains(&LinkState::Unavailable))
+        {
             body = body.child(
-                line()
-                    .child(format!("#{id} · {} · {}", string(&job[2]), string(&job[3])))
-                    .child(code(string(&job[1]), c))
-                    .child(act(
-                        format!("cancel-{id}"),
-                        l.t("Cancel", "Отменить"),
-                        c,
-                        move |s, w, c| s.call("cancel", json!(id), w, c, |_, _, _, _| {}),
-                    )),
+                hint(
+                    l.t(
+                        "Use the bundled app and check access to the selected folder.",
+                        "Запустите собранное приложение и проверьте доступ к выбранной папке.",
+                    ),
+                    c,
+                )
+                .text_xs(),
             )
         }
-        body
+        let jobs = rows(&self.desk.data["jobs"]);
+        body = body.child(
+            line()
+                .text_sm()
+                .child(l.t("Running checks", "Активные проверки"))
+                .child(hint(jobs.len().to_string(), c)),
+        );
+        if jobs.is_empty() {
+            return body.child(
+                hint(
+                    if self.desk.data["jobs"].is_array() {
+                        l.t("No active jobs", "Нет активных задач")
+                    } else {
+                        l.t("Loading…", "Загрузка…")
+                    },
+                    c,
+                )
+                .text_xs(),
+            );
+        }
+        let mut active = list_panel(c);
+        for (i, job) in jobs.iter().enumerate() {
+            let id = job[0].as_i64().unwrap_or_default();
+            active = active.child(
+                list_row(c)
+                    .when(i == 0, |r| r.border_t_0())
+                    .child(code(format!("#{id}"), c))
+                    .child(code(string(&job[1]), c).min_w_0().flex_1())
+                    .child(hint(string(&job[2]), c).text_xs())
+                    .child(l.label(&string(&job[3])))
+                    .child(named(
+                        command(format!("cancel-{id}"), c, move |s, w, c| {
+                            s.call("cancel", json!(id), w, c, |_, _, _, _| {})
+                        })
+                        .ghost()
+                        .icon(A::Square)
+                        .w_8()
+                        .px_1(),
+                        format!("{} #{id}", l.t("Cancel check", "Отменить проверку")),
+                    )),
+            );
+        }
+        body.child(active)
     }
 }

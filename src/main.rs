@@ -12,6 +12,7 @@ mod picker;
 mod preferences;
 mod presentation;
 mod presets;
+mod profiles;
 mod project_list;
 mod projects;
 mod replay_view;
@@ -64,19 +65,36 @@ gpui_kit::actions!(
     ]
 );
 
-gpui_kit::assets::icon_assets!(HistoryIcons, [RotateCcw, GitBranch, X]);
+gpui_kit::assets::icon_assets!(
+    BurnishIcons,
+    [
+        RotateCcw,
+        GitBranch,
+        X,
+        Pencil,
+        Copy,
+        Link,
+        Unlink,
+        Terminal,
+        Sparkles,
+        Square,
+        CircleCheck,
+        CircleMinus,
+        ArrowRight
+    ]
+);
 struct BurnishAssets;
 
 impl AssetSource for BurnishAssets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
-        match HistoryIcons.load(path)? {
+        match BurnishIcons.load(path)? {
             Some(icon) => Ok(Some(icon)),
             None => gpui_kit::assets::Assets.load(path),
         }
     }
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(HistoryIcons.list(path)?);
+        paths.extend(BurnishIcons.list(path)?);
         Ok(paths)
     }
 }

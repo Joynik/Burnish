@@ -1,5 +1,5 @@
 use super::*;
-fn duplicate(s: &Value, factory: &Value, name: &str) -> Value {
+pub(super) fn duplicate(s: &Value, factory: &Value, name: &str) -> Value {
     let mut next = s.clone();
     let steps = rows(&factory["profiles"][name]);
     for i in 1.. {
@@ -25,40 +25,6 @@ fn duplicate(s: &Value, factory: &Value, name: &str) -> Value {
     next
 }
 impl Workspace {
-    pub fn factory(&self, c: &Cx) -> Div {
-        let l = self.locale;
-        let mut body = stack().child(hint(
-            l.t(
-                "Copy a built-in profile and all its presets.",
-                "Копия заводского профиля получит отдельные пресеты.",
-            ),
-            c,
-        ));
-        for name in keys(&self.desk.data["profiles"]) {
-            body = body.child(
-                card(c).child(
-                    h_flex()
-                        .w_full()
-                        .gap_2()
-                        .child(title(name.clone()).w_48().truncate())
-                        .child(
-                            hint(join(&self.desk.data["profiles"][&name]), c)
-                                .flex_1()
-                                .min_w_0(),
-                        )
-                        .child(act(
-                            format!("copy-{name}"),
-                            l.t("Duplicate", "Копировать"),
-                            c,
-                            move |s, w, c| {
-                                s.save(duplicate(&s.desk.settings, &s.desk.data, &name), w, c)
-                            },
-                        )),
-                ),
-            )
-        }
-        body
-    }
     pub fn edit_preset(&mut self, name: String, w: &mut Window, c: &mut Cx) {
         let preset = self
             .desk

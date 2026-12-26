@@ -47,6 +47,7 @@ pub struct Desk {
     pub drafts: HashMap<String, Value>,
     pub target: Option<PathBuf>,
     pub persistent: bool,
+    pub links: Option<[burnish::links::LinkState; 3]>,
     pub watch: Option<Task<()>>,
     pub busy: bool,
     pub page: Page,
@@ -58,6 +59,9 @@ pub struct Desk {
     pub inspector_override: [Option<bool>; 2],
     pub grid: bool,
     pub json_hidden: bool,
+    pub folded_languages: std::collections::HashSet<String>,
+    pub editing_profile: Option<String>,
+    pub open_program: Option<&'static str>,
     pub folded_projects: std::collections::HashSet<String>,
     pub editor: Value,
     pub notice: String,
@@ -118,6 +122,40 @@ pub fn title(text: impl Into<SharedString>) -> Div {
         .text_lg()
         .font_weight(FontWeight::SEMIBOLD)
         .child(text.into())
+}
+pub fn list_panel(c: &App) -> Div {
+    v_flex()
+        .min_w_0()
+        .rounded_lg()
+        .border_1()
+        .border_color(c.theme().border)
+        .text_size(rems(13. / 16.))
+}
+pub fn list_row(c: &App) -> Div {
+    h_flex()
+        .min_w_0()
+        .gap_3()
+        .px_3()
+        .py_1p5()
+        .border_t_1()
+        .border_color(c.theme().border)
+}
+pub fn stamp(label: &'static str, c: &App) -> Div {
+    let tint = match label {
+        "Py" => c.theme().info,
+        "Rs" => c.theme().primary,
+        "JS" => c.theme().warning,
+        _ => c.theme().muted_foreground,
+    };
+    h_flex()
+        .justify_center()
+        .size_6()
+        .flex_none()
+        .rounded_md()
+        .text_xs()
+        .text_color(tint)
+        .bg(tint.opacity(0.12))
+        .child(label)
 }
 pub fn card(cx: &App) -> Div {
     stack().p_4().rounded_xl().bg(cx.theme().sidebar)
@@ -204,12 +242,18 @@ pub fn act(
     cx: &Cx,
     action: impl Fn(&mut Workspace, &mut Window, &mut Cx) + 'static,
 ) -> Button {
+    command(id, cx, action).label(label)
+}
+pub fn command(
+    id: impl Into<SharedString>,
+    cx: &Cx,
+    action: impl Fn(&mut Workspace, &mut Window, &mut Cx) + 'static,
+) -> Button {
     Button::new(id.into())
         .small()
         .px_3()
         .h_8()
         .outline()
-        .label(label)
         .on_click(cx.listener(move |s, _, w, c| {
             if !s.desk.busy && !s.pending && s.desk.confirm.is_none() {
                 s.error = None;
@@ -492,6 +536,7 @@ impl Workspace {
                 self.put("value", "", w, c)
             }
             Page::Profiles => {
+                self.desk.editing_profile = None;
                 self.put("profile-name", "", w, c);
                 self.desk.data = json!([])
             }

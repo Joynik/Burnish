@@ -55,7 +55,7 @@ fn valid_var(k: &str) -> bool {
                 | "prototype"
         )
 }
-fn scope<'a>(v: &'a mut Value, path: &str) -> &'a mut Value {
+pub(super) fn scope<'a>(v: &'a mut Value, path: &str) -> &'a mut Value {
     if path.is_empty() {
         v
     } else {
@@ -344,138 +344,6 @@ impl Workspace {
                                 c,
                                 move |s, w, c| s.save(next, w, c),
                             )
-                        },
-                    )),
-            )
-        }
-        body
-    }
-    pub fn levels(&self, c: &Cx) -> Div {
-        let mut body = stack();
-        let mut profiles = keys(&self.desk.settings["profiles"]);
-        if !self.desk.local.is_empty() {
-            profiles.extend(keys(&self.scoped()["profiles"]));
-            profiles.sort();
-            profiles.dedup();
-            profiles.insert(0, "—".into());
-        }
-        for k in keys(&self.desk.settings["levels"]) {
-            let inherited = string(&self.desk.settings["levels"][&k]);
-            let current = self.scoped()["levels"][&k].as_str().unwrap_or("—");
-            body = body.child(
-                line()
-                    .child(div().w_48().child(k.clone()))
-                    .child(select(
-                        format!("level-{k}"),
-                        current.to_owned(),
-                        profiles.clone(),
-                        c,
-                        move |s, v, w, c| {
-                            let mut next = s.desk.settings.clone();
-                            let levels = &mut scope(&mut next, &s.desk.local)["levels"];
-                            if v == "—" {
-                                remove(levels, &k)
-                            } else {
-                                levels[&k] = v.into()
-                            }
-                            s.save(next, w, c)
-                        },
-                    ))
-                    .when(current == "—", |v| v.child(hint(inherited, c))),
-            )
-        }
-        body
-    }
-    pub fn profiles(&self, c: &Cx) -> Div {
-        let l = self.locale;
-        let data = &self.desk.data;
-        let profiles = &self.scoped()["profiles"];
-        let choices = keys(&self.desk.settings["presets"])
-            .into_iter()
-            .filter(|k| {
-                !rows(data)
-                    .iter()
-                    .any(|v| string(v).split('-').next() == k.split('-').next())
-            })
-            .collect();
-        let mut edit = card(c).child(
-            field_row()
-                .child(self.field("profile-name", l.t("Profile name", "Название профиля"), c))
-                .child(select(
-                    "add-step",
-                    l.t("Add step", "Добавить шаг"),
-                    choices,
-                    c,
-                    |s, v, _, _| s.desk.data.as_array_mut().unwrap().push(v.into()),
-                ))
-                .child(
-                    act(
-                        "save-profile",
-                        l.t("Save", "Сохранить"),
-                        c,
-                        move |s, w, c| {
-                            let key = s.read("profile-name", c).trim().to_owned();
-                            if key.is_empty() || rows(&s.desk.data).is_empty() {
-                                s.error = Some(
-                                    l.t(
-                                        "Enter a name and add steps",
-                                        "Укажите имя и добавьте шаги",
-                                    )
-                                    .into(),
-                                );
-                                return;
-                            }
-                            let mut next = s.desk.settings.clone();
-                            scope(&mut next, &s.desk.local)["profiles"][key] = s.desk.data.clone();
-                            s.save(next, w, c)
-                        },
-                    )
-                    .primary(),
-                ),
-        );
-        for (i, step) in rows(data).iter().enumerate() {
-            edit = edit.child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .child(title(string(step)).min_w_0().flex_1())
-                    .child(
-                        named(
-                            act(format!("up-{i}"), "↑", c, move |s, _, _| {
-                                s.desk.data.as_array_mut().unwrap().swap(i, i - 1)
-                            }),
-                            format!(
-                                "{} · {}",
-                                l.t("Move step up", "Переместить шаг вверх"),
-                                i + 1
-                            ),
-                        )
-                        .disabled(i == 0),
-                    )
-                    .child(named(
-                        act(format!("remove-{i}"), "×", c, move |s, _, _| {
-                            s.desk.data.as_array_mut().unwrap().remove(i);
-                        }),
-                        format!("{} · {}", l.t("Remove step", "Удалить шаг"), i + 1),
-                    )),
-            )
-        }
-        let mut body = stack().child(edit);
-        for name in keys(profiles) {
-            let steps = profiles[&name].clone();
-            body = body.child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .child(div().w_48().truncate().child(name.clone()))
-                    .child(hint(join(&steps), c).flex_1().min_w_0())
-                    .child(act(
-                        format!("load-{name}"),
-                        l.t("Edit", "Изменить"),
-                        c,
-                        move |s, w, c| {
-                            s.desk.data = steps.clone();
-                            s.put("profile-name", name.clone(), w, c)
                         },
                     )),
             )

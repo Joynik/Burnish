@@ -1,14 +1,18 @@
 use anyhow::{Context, Result, ensure};
+use std::path::PathBuf;
 use std::{env, fs, path::Path};
-#[cfg(unix)]
-pub fn update(
-    home: &Path,
-    project: Option<&Path>,
-    target: &Path,
-    kind: &str,
-    install: bool,
-) -> Result<String> {
-    use std::os::unix::fs::symlink;
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum LinkState {
+    Available,
+    Linked,
+    Occupied,
+    MissingResource,
+    Broken,
+    Unavailable,
+}
+
+fn destination(home: &Path, project: Option<&Path>, kind: &str) -> Result<PathBuf> {
     let name = match kind {
         "cli" => ".local/bin/burnish",
         "agents" => ".agents/skills/burnish",
@@ -31,6 +35,36 @@ pub fn update(
         existing.canonicalize()?.starts_with(&root),
         "destination outside selected root"
     );
+    Ok(link)
+}
+
+fn inspect(link: &Path, target: &Path) -> Result<LinkState> {
+    use LinkState::*;
+    match link.symlink_metadata() {
+        Ok(meta) if meta.is_symlink() && link.read_link()? == target => {
+            Ok(if target.try_exists()? { Linked } else { Broken })
+        }
+        Ok(_) => Ok(Occupied),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(if target.try_exists()? {
+            Available
+        } else {
+            MissingResource
+        }),
+        Err(err) => Err(err.into()),
+    }
+}
+
+#[cfg(unix)]
+pub fn update(
+    home: &Path,
+    project: Option<&Path>,
+    target: &Path,
+    kind: &str,
+    install: bool,
+) -> Result<String> {
+    use std::os::unix::fs::symlink;
+    let link = destination(home, project, kind)?;
+    let parent = link.parent().context("missing parent")?;
     if install {
         ensure!(target.exists(), "missing bundled resource");
         fs::create_dir_all(parent)?;
@@ -44,8 +78,8 @@ pub fn update(
     }
     Ok(link.display().to_string())
 }
-#[cfg(unix)]
-pub fn manage(project: Option<&Path>, kind: &str, install: bool) -> Result<String> {
+
+fn resources(kind: &str) -> Result<(PathBuf, PathBuf)> {
     let exe = env::current_exe()?;
     let bin = exe.parent().context("missing application path")?;
     let target = if kind == "cli" {
@@ -55,13 +89,20 @@ pub fn manage(project: Option<&Path>, kind: &str, install: bool) -> Result<Strin
             .context("missing bundle")?
             .join("Resources/skills/burnish")
     };
-    update(
-        Path::new(&env::var_os("HOME").context("missing HOME")?),
-        project,
-        &target,
-        kind,
-        install,
-    )
+    ensure!(bin.ends_with("Contents/MacOS"), "not a bundled application");
+    Ok((env::var_os("HOME").context("missing HOME")?.into(), target))
+}
+
+pub fn status(project: Option<&Path>, kind: &str) -> LinkState {
+    resources(kind)
+        .and_then(|(home, target)| inspect(&destination(&home, project, kind)?, &target))
+        .unwrap_or(LinkState::Unavailable)
+}
+
+#[cfg(unix)]
+pub fn manage(project: Option<&Path>, kind: &str, install: bool) -> Result<String> {
+    let (home, target) = resources(kind)?;
+    update(&home, project, &target, kind, install)
 }
 #[cfg(all(test, unix))]
 mod tests {
@@ -105,4 +146,27 @@ fn skill_scopes_are_independent() {
         assert!(home.join(folder).join("skills/burnish").exists());
         update(&home, None, &target, kind, false).unwrap();
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn status_distinguishes_foreign_and_broken_links_without_writes() {
+    use LinkState::*;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let target = home.join("binary");
+    let link = destination(home, Some(&home.join("absent")), "cli").unwrap();
+    assert_eq!(inspect(&link, &target).unwrap(), MissingResource);
+    assert!(!link.parent().unwrap().exists());
+    fs::write(&target, "fixture").unwrap();
+    assert_eq!(inspect(&link, &target).unwrap(), Available);
+    update(home, None, &target, "cli", true).unwrap();
+    assert_eq!(inspect(&link, &target).unwrap(), Linked);
+    fs::remove_file(&target).unwrap();
+    assert_eq!(inspect(&link, &target).unwrap(), Broken);
+    update(home, None, &target, "cli", false).unwrap();
+    std::os::unix::fs::symlink("elsewhere", &link).unwrap();
+    assert_eq!(inspect(&link, &target).unwrap(), Occupied);
+    assert!(update(home, None, &target, "cli", false).is_err());
+    assert_eq!(link.read_link().unwrap(), Path::new("elsewhere"));
 }

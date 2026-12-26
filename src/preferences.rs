@@ -343,44 +343,173 @@ impl Workspace {
     }
     pub fn locations(&self, c: &Cx) -> Div {
         let l = self.locale;
-        let mut body = stack().child(line().child(hint(
-            l.t(
-                "Project paths take priority.",
-                "Пути проекта имеют приоритет.",
+        let mut panel = list_panel(c);
+        let open = self.desk.open_program.or_else(|| {
+            burnish::adapters::names()
+                .chain(["uv", "mise"])
+                .find(|name| {
+                    self.desk.settings["paths"][*name]
+                        .as_str()
+                        .is_some_and(|p| !p.is_empty())
+                })
+        });
+        for (heading, names) in [
+            (
+                l.t("Checkers", "Проверки"),
+                burnish::adapters::names().collect::<Vec<_>>(),
             ),
-            c,
-        )));
-        for name in burnish::adapters::names().chain(["uv", "mise"]) {
-            let key = format!("global-{name}");
-            let automatic = string(&self.desk.settings["paths"][name]).is_empty();
-            let status = if !self.desk.data["tools"][name].is_string() {
-                l.t("Not found", "Не найдено")
-            } else if automatic {
-                l.t("Automatic", "Автопоиск")
-            } else {
-                l.t("Manual", "Вручную")
-            };
-            body = body.child(
-                field_row()
-                    .child(div().w_24().child(title(name)).child(hint(status, c)))
-                    .child(self.field(&key, name, c))
-                    .children([true, false].map(|manual| {
-                        act(
-                            format!("path-{manual}-{name}"),
-                            if manual {
-                                l.t("Save", "Сохранить")
-                            } else if automatic {
-                                l.t("Detect", "Автопоиск")
-                            } else {
-                                l.t("Reset path", "Сбросить путь")
-                            },
-                            c,
-                            move |s, w, c| s.change_location(name, manual, w, c),
-                        )
-                    })),
-            )
+            (l.t("Launchers", "Запуск команд"), vec!["uv", "mise"]),
+        ] {
+            panel = panel.child(
+                hint(heading, c)
+                    .text_xs()
+                    .bg(c.theme().sidebar)
+                    .px_3()
+                    .py_2()
+                    .rounded_md(),
+            );
+            for name in names {
+                panel = panel.child(self.program(name, open == Some(name), c));
+            }
         }
-        body
+        stack()
+            .child(
+                hint(
+                    l.t(
+                        "Project paths take priority.",
+                        "Пути проекта имеют приоритет.",
+                    ),
+                    c,
+                )
+                .text_xs(),
+            )
+            .child(panel)
+    }
+    fn program(&self, name: &'static str, open: bool, c: &Cx) -> Div {
+        use gpui_kit::{
+            assets::IconName as A,
+            component::{Icon, IconName as I},
+        };
+        let l = self.locale;
+        let key = format!("global-{name}");
+        let configured = self.desk.settings["paths"][name]
+            .as_str()
+            .unwrap_or_default();
+        let found = self.desk.data["tools"][name].as_str();
+        let automatic = configured.is_empty();
+        let path = if automatic {
+            found.unwrap_or_default()
+        } else {
+            configured
+        };
+        let (status, color, icon) = if self.desk.data.is_null() && self.desk.busy {
+            (
+                l.t("Checking…", "Проверка…"),
+                c.theme().muted_foreground,
+                A::Search,
+            )
+        } else if found.is_none() {
+            (
+                l.t("Not found", "Не найдено"),
+                c.theme().danger,
+                A::TriangleAlert,
+            )
+        } else if automatic {
+            (
+                l.t("Automatic", "Автопоиск"),
+                c.theme().success,
+                A::CircleCheck,
+            )
+        } else {
+            (l.t("Manual", "Вручную"), c.theme().foreground, A::Pencil)
+        };
+        let short = match name {
+            "ruff" | "ty" => "Py",
+            "cargo" | "clippy" => "Rs",
+            "bunlint" | "bunfmt" => "JS",
+            _ => ">_",
+        };
+        let preview = if path.is_empty() {
+            l.t("Set path", "Указать путь")
+        } else {
+            path
+        };
+        let header = h_flex()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .child(stamp(short, c))
+            .child(div().w_20().child(name))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .w_32()
+                    .text_xs()
+                    .text_color(color)
+                    .child(Icon::new(icon).small())
+                    .child(status),
+            )
+            .child(
+                code(if open { String::new() } else { preview.into() }, c)
+                    .text_color(c.theme().muted_foreground)
+                    .min_w_0()
+                    .flex_1()
+                    .truncate(),
+            )
+            .child(
+                Icon::new(if open {
+                    I::ChevronDown
+                } else {
+                    I::ChevronRight
+                })
+                .small(),
+            );
+        let mut row = v_flex()
+            .border_t_1()
+            .border_color(c.theme().border)
+            .min_w_0()
+            .child(
+                command(format!("program-{name}"), c, move |s, _, _| {
+                    s.desk.open_program = Some(if open { "" } else { name });
+                })
+                .ghost()
+                .w_full()
+                .h_10()
+                .accessibility_label(format!("{name} · {status} · {preview}"))
+                .when(!path.is_empty(), |b| b.tooltip(path.to_owned()))
+                .when(open, |b| b.bg(c.theme().primary.opacity(0.10)))
+                .child(header),
+            );
+        if open {
+            let reset = if automatic {
+                l.t("Detect", "Автопоиск")
+            } else {
+                l.t("Reset path", "Сбросить путь")
+            };
+            row = row.child(
+                field_row()
+                    .px_3()
+                    .py_2()
+                    .child(self.field(&key, l.t("Executable path", "Путь к программе"), c))
+                    .child(
+                        act(format!("path-false-{name}"), reset, c, move |s, w, c| {
+                            s.change_location(name, false, w, c)
+                        })
+                        .icon(A::RotateCcw),
+                    )
+                    .child(
+                        act(
+                            format!("path-true-{name}"),
+                            l.t("Save", "Сохранить"),
+                            c,
+                            move |s, w, c| s.change_location(name, true, w, c),
+                        )
+                        .primary()
+                        .icon(I::Check),
+                    ),
+            );
+        }
+        row
     }
 }
 #[cfg(test)]

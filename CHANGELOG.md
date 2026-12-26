@@ -11,6 +11,8 @@
 
 ### Changed
 
+- Group profiles, levels and factory profiles by language. Expand one executable to edit its path.
+  Agents shows the current link state and offers only the applicable action for each destination.
 - Keep the filename and coordinates visible when shortening long folder paths in the inspector.
   Hover to read the full path. Give unsaved test changes explicit Keep editing and Discard changes
   actions.
