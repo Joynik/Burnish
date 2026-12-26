@@ -11,10 +11,12 @@
 
 ### Changed
 
-- Show project data totals and agent exclusions. Require an explicit destructive action in a
-  modal dialog before deleting data, settings, exclusions or saved tests.
-- Dock the resizable finding inspector below results in narrow windows. Remember manual
-  placement separately for narrow and wide windows during the session.
+- Synchronize the tool form and collapsible JSON editor. Keep incomplete JSON intact and block
+  execution until it is valid. Edits never grant trust.
+- Show project data totals and agent exclusions. Require an explicit destructive action in a modal
+  dialog before deleting data, settings, exclusions or saved tests.
+- Dock the resizable finding inspector below results in narrow windows. Remember manual placement
+  separately for narrow and wide windows during the session.
 - Run Doctor from the execution plan and inspect each step independently. An unavailable tool no
   longer hides diagnostics for the remaining steps.
 - Select files and folders explicitly, including paths with commas from the system picker. Empty

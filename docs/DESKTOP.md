@@ -53,8 +53,13 @@ preset and profile. Select a step to inspect its settings. **Recent** lists prev
 projects still in your project list. Select the last check below the plan to reopen it.
 
 Open **Scope** to choose a profile, languages, paths or Git changes and set quality gates. Expand
-**More** to control Doctor and incremental checks. **Files** opens scope settings for a regular
-project or previews a Git selection. See [the walkthrough](GUIDE.md#review-before-committing).
+**More** to control Doctor and incremental checks. In **Files and folders**, choose **Add paths…**
+to select multiple items, including names with commas. Remove a path with ×. An empty selection
+blocks the check. Select **Entire project** to check everything. Use **Preview files** to inspect a
+Git selection. See [the walkthrough](GUIDE.md#review-before-committing).
+
+Select **Doctor** to check the current plan. Each step shows its own status. Use **Details** to
+inspect the command and diagnostics. After correcting a missing path, run Doctor again.
 
 ## Find a project
 
@@ -62,6 +67,11 @@ Search **Projects** by folder path, language or the tools from the last check. C
 heading to reverse the order. Unchecked projects stay at the end. Select a folder to open it, the
 gear to configure it, or the menu to reopen its last check or remove it from the list. Removal also
 discards project overrides. Burnish asks before removing them.
+
+**Project data** shows run and exclusion counts and cache usage. You can revoke only agent
+exclusions or delete the project's history, pinned baselines, exclusions and caches together. The
+latter keeps source files and project settings. Check the path in the dialog before confirming.
+Escape cancels the action.
 
 ## Custom tools
 
@@ -90,6 +100,9 @@ The table sizes columns from their headers and a sample of up to 256 filtered fi
 divider to adjust it or double-click to fit its contents. The table recalculates widths when the
 panel, language or filter changes. The list and table render visible rows on demand. They keep the
 complete run in memory. Select the elapsed time for timings and baseline actions.
+
+The inspector opens below results in narrow windows and on the right in wide ones. Drag the divider
+to resize it. The layout button remembers your choice for each width during the session.
 
 The inspector follows the filtered list. Use its arrows to move between findings. Burnish highlights
 the reported line and underlines the name starting at the reported column when possible. Expand

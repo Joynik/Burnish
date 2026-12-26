@@ -4,6 +4,10 @@ Choose Tools → Tool editor. Start with a template or give a tool a unique lowe
 digits and underscores. Each argument occupies one row. Burnish passes the arguments directly to the
 executable. Shell quoting, pipes and redirects have no special meaning.
 
+The form and JSON update each other. **Hide JSON** keeps your draft, including incomplete edits.
+Correct invalid JSON to resume editing the form, testing or saving. Pasting a definition clears
+trust. The copy button exports an untrusted tool definition without the editor's ID and language.
+
 ## Check scope
 
 - `native` passes selected paths through a standalone `{target}` argument.
@@ -16,8 +20,8 @@ Older definitions with a standalone `{target}` use `native`. Others use `project
 ## Example
 
 This definition uses a locally installed MyPy. Check the executable path before trusting it. Use the
-editor to import JSON, inspect the arguments and confirm trust. Saving a tool adds it to the
-Standard profile for its language. Adjust the profile order under Tools → Profiles.
+editor to paste JSON and inspect the arguments. Confirm trust to add a new tool to its language's
+Standard profile when saving. Adjust the profile order under Tools → Profiles.
 
 ```json
 {

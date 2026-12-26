@@ -266,19 +266,17 @@ impl Workspace {
                     .disabled(self.job.is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
             } else {
+                let disabled = self.project.is_none()
+                    || self.needs_path(cx)
+                    || self.desk.busy
+                    || self.desk.confirm.is_some();
                 Button::new("check")
                     .primary()
-                    .bg(base)
-                    .text_color(accent::ink(base))
+                    .when(!disabled, |b| b.bg(base).text_color(accent::ink(base)))
                     .icon(IconName::Play)
                     .label(l.t("Run check", "Проверить"))
                     .tooltip("⌘↵")
-                    .disabled(
-                        self.project.is_none()
-                            || self.needs_path(cx)
-                            || self.desk.busy
-                            || self.desk.confirm.is_some(),
-                    )
+                    .disabled(disabled)
                     .on_click(cx.listener(|this, _, w, cx| this.check(&RunCheck, w, cx)))
             })
             .child(self.quick_settings(cx))

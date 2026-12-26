@@ -52,13 +52,14 @@ pub struct Desk {
     pub meta: Value,
     pub inspector_override: [Option<bool>; 2],
     pub grid: bool,
+    pub json_hidden: bool,
     pub folded_projects: std::collections::HashSet<String>,
     pub editor: Value,
     pub notice: String,
     pub confirm: Option<(String, Callback)>,
     pub(super) watchers: HashMap<String, Subscription>,
     pub(super) inputs: HashMap<String, Entity<InputState>>,
-    areas: HashMap<String, Entity<TextareaState>>,
+    pub(super) areas: HashMap<String, Entity<TextareaState>>,
 }
 impl Desk {
     pub fn inspector_below(&self, compact: bool) -> bool {
@@ -150,6 +151,7 @@ impl Workspace {
             let pending = pending.clone();
             dialog
                 .centered()
+                .entrance(gpui_kit::component::dialog::DialogEntrance::None)
                 .width(px(468.))
                 .overlay_closable(false)
                 .close_button(false)
@@ -280,14 +282,15 @@ impl Workspace {
                 }),
             );
         }
-        if command || matches!(key, "tool-name" | "test-target") {
+        let tool_field = command || key == "tool-name";
+        if tool_field || key == "test-target" {
             self.desk.watchers.insert(
                 key.into(),
-                c.subscribe(&input, move |s, _, event, c| {
+                c.subscribe_in(&input, w, move |s, _, event, w, c| {
                     if matches!(event, TextInputEvent::Change) && s.desk.page == Page::Tools {
                         s.desk.data["output"] = Value::Null;
-                        if command {
-                            s.desk.data["trusted"] = false.into();
+                        if tool_field {
+                            s.sync_tool_json(w, c);
                         }
                         c.notify();
                     }
@@ -307,13 +310,19 @@ impl Workspace {
         self.desk.inputs.insert(key.into(), input);
     }
     pub fn area(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
-        let rows = if key.starts_with("case-") { 6 } else { 5 };
+        let rows = if key == "advanced" {
+            12
+        } else if key.starts_with("case-") {
+            6
+        } else {
+            5
+        };
         let area = c.new(|c| TextareaState::new(w, c).rows(rows).default_value(value));
         if matches!(key, "advanced" | "signed") {
             let signed = key == "signed";
             self.desk.watchers.insert(
                 key.into(),
-                c.subscribe(&area, move |s, _, event, c| {
+                c.subscribe_in(&area, w, move |s, _, event, w, c| {
                     if !matches!(event, TextInputEvent::Change) {
                         return;
                     }
@@ -321,8 +330,7 @@ impl Workspace {
                         s.clear_verification();
                     }
                     if !signed && s.desk.page == Page::Tools {
-                        s.desk.data["output"] = Value::Null;
-                        s.desk.data["trusted"] = false.into()
+                        s.apply_tool_json(w, c)
                     }
                     c.notify()
                 }),
@@ -369,11 +377,13 @@ impl Workspace {
                     .disabled(self.desk.busy || self.desk.confirm.is_some()),
             )
         } else if let Some(v) = self.desk.inputs.get(key) {
-            el = el.child(
-                Input::new(v)
-                    .aria_label(label)
-                    .disabled(self.desk.busy || self.desk.confirm.is_some()),
-            )
+            el = el.child(Input::new(v).aria_label(label).disabled(
+                self.desk.busy
+                    || self.desk.confirm.is_some()
+                    || (self.desk.page == Page::Tools
+                        && self.desk.data["json_error"].is_string()
+                        && matches!(key, "command" | "tool-name")),
+            ))
         }
         el
     }

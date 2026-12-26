@@ -1,4 +1,6 @@
+mod view;
 use super::*;
+const LANGUAGES: [&str; 6] = ["python", "rust", "javascript", "shell", "markdown", "toml"];
 const FORMATS: [&str; 5] = ["text", "json", "jsonl", "regex", "sarif"];
 fn base() -> Value {
     json!({"executable":"","args":["{target}"],"scope":"native","parser":{"format":"json","fields":{},"records":"","pattern":""},"trusted":false,"config":"","extension":"toml","stream":"stdout","findings":[1],"variables":{}})
@@ -81,67 +83,128 @@ impl Workspace {
             .map(|i| self.read(&format!("arg-{i}"), c))
             .collect()
     }
-    fn set_args(&mut self, args: &[String], w: &mut Window, c: &mut Cx) {
-        self.desk.data["trusted"] = false.into();
-        self.desk.data["output"] = Value::Null;
+    fn populate_args(&mut self, args: &[String], w: &mut Window, c: &mut Cx) {
+        let old = self.desk.data["count"].as_u64().unwrap_or_default() as usize;
+        for i in args.len()..old {
+            let key = format!("arg-{i}");
+            self.desk.inputs.remove(&key);
+            self.desk.watchers.remove(&key);
+        }
         self.desk.data["count"] = json!(args.len());
         for (i, arg) in args.iter().enumerate() {
             self.put(&format!("arg-{i}"), arg.clone(), w, c)
         }
     }
-    pub(super) fn load_tool(
+    fn set_args(&mut self, args: &[String], w: &mut Window, c: &mut Cx) {
+        self.populate_args(args, w, c);
+        self.sync_tool_json(w, c)
+    }
+
+    // Only the editor uses id and language. Neither an import nor a pasted
+    // JSON document can authorize an executable.
+    fn populate_tool(
         &mut self,
         name: &str,
         mut d: Value,
-        editing: bool,
         w: &mut Window,
         c: &mut Cx,
-    ) {
-        if !d["executable"].is_string()
-            || !d["args"]
-                .as_array()
-                .is_some_and(|a| a.iter().all(Value::is_string))
-            || !FORMATS.contains(&string(&d["parser"]["format"]).as_str())
-        {
-            self.error = Some(
-                self.locale
-                    .t("Invalid definition", "Некорректное описание")
-                    .into(),
-            );
-            return;
-        }
-        self.desk.data["editing"] = json!(if editing { name } else { "" });
-        self.put("tool-name", name.to_owned(), w, c);
-        self.put("command", string(&d["executable"]), w, c);
-        let args = rows(&d["args"]).iter().map(string).collect::<Vec<_>>();
-        self.set_args(&args, w, c);
+    ) -> Result<()> {
+        let object = d.as_object_mut().context("Expected a JSON object")?;
+        let id = object.remove("id").unwrap_or_else(|| json!(name));
+        let language = object
+            .remove("language")
+            .unwrap_or_else(|| self.desk.data["language"].clone());
+        ensure!(id.is_string(), "Invalid id");
+        ensure!(
+            LANGUAGES.contains(&string(&language).as_str()),
+            "Invalid language"
+        );
+        ensure!(
+            d["executable"].is_string()
+                && d["args"].is_array()
+                && FORMATS.contains(&string(&d["parser"]["format"]).as_str()),
+            "Invalid executable, args or parser.format"
+        );
+        let tool: burnish::custom::Tool = serde_json::from_value(d.clone())?;
+        d["trusted"] = false.into();
+        self.put("tool-name", string(&id), w, c);
+        self.put("command", tool.executable, w, c);
+        self.populate_args(&tool.args, w, c);
         self.desk.data["scope"] = d["scope"]
             .as_str()
-            .unwrap_or(if args.iter().any(|v| v == "{target}") {
+            .unwrap_or(if tool.args.iter().any(|v| v == "{target}") {
                 "native"
             } else {
                 "project"
             })
             .into();
+        self.desk.data["language"] = language;
         self.desk.data["format"] = d["parser"]["format"].clone();
+        self.desk.data["definition"] = d;
+        self.desk.data["json_error"] = Value::Null;
+        Ok(())
+    }
+    pub(super) fn load_tool(
+        &mut self,
+        name: &str,
+        d: Value,
+        editing: bool,
+        w: &mut Window,
+        c: &mut Cx,
+    ) {
+        let trusted = editing && d["trusted"] == true;
+        if let Err(e) = self.populate_tool(name, d, w, c) {
+            self.error = Some(e.to_string());
+            return;
+        }
+        self.desk.data["editing"] = json!(if editing { name } else { "" });
         self.desk.data["output"] = Value::Null;
-        self.desk.data["trusted"] = if editing {
-            d["trusted"].clone()
-        } else {
-            false.into()
-        };
-        d["trusted"] = false.into();
-        self.area("advanced", format!("{d:#}"), w, c)
+        self.desk.data["trusted"] = trusted.into();
+        self.area("advanced", self.tool_json(c), w, c);
     }
     pub(super) fn definition(&self, c: &App) -> Result<Value> {
-        let mut d: Value = serde_json::from_str(&self.read("advanced", c))?;
-        ensure!(d.is_object() && d["parser"].is_object(), "Invalid parser");
+        ensure!(
+            self.desk.data["json_error"].is_null(),
+            "{}",
+            self.locale
+                .t("Fix the JSON first", "Сначала исправьте JSON")
+        );
+        Ok(self.form_definition(c))
+    }
+    fn form_definition(&self, c: &App) -> Value {
+        let mut d = self.desk.data["definition"].clone();
         d["executable"] = json!(self.read("command", c));
         d["args"] = json!(self.args(c));
         d["scope"] = self.desk.data["scope"].clone();
         d["parser"]["format"] = self.desk.data["format"].clone();
         d["trusted"] = false.into();
-        Ok(d)
+        d
+    }
+    fn tool_json(&self, c: &App) -> String {
+        let mut d = self.form_definition(c);
+        let mut draft = json!({"id": self.read("tool-name",c),"executable":d["executable"],"args":d["args"],"language":self.desk.data["language"],"scope":d["scope"]});
+        if let (Some(fields), Some(extra)) = (draft.as_object_mut(), d.as_object_mut()) {
+            fields.append(extra);
+        }
+        format!("{draft:#}")
+    }
+    pub(super) fn sync_tool_json(&mut self, w: &mut Window, c: &mut Cx) {
+        self.desk.data["trusted"] = false.into();
+        self.desk.data["output"] = Value::Null;
+        if self.desk.data["json_error"].is_null() {
+            let text = self.tool_json(c);
+            self.desk.areas["advanced"].update(c, |a, c| a.set_value(text, w, c));
+        }
+    }
+    pub(super) fn apply_tool_json(&mut self, w: &mut Window, c: &mut Cx) {
+        self.desk.data["trusted"] = false.into();
+        self.desk.data["output"] = Value::Null;
+        let result = serde_json::from_str(&self.read("advanced", c))
+            .map_err(anyhow::Error::from)
+            .and_then(|d| self.populate_tool(&self.read("tool-name", c), d, w, c));
+        if let Err(e) = result {
+            self.desk.data["json_error"] = e.to_string().into();
+        }
     }
     fn tool_op(&mut self, op: &str, w: &mut Window, c: &mut Cx) -> Result<()> {
         let mut d = self.definition(c)?;
@@ -155,7 +218,6 @@ impl Workspace {
                 c,
                 |s, v, _, _| s.desk.data["output"] = v,
             ),
-            "export" => self.area("advanced", format!("{d:#}"), w, c),
             "preview" => {
                 d["trusted"] = true.into();
                 let payload = json!({"project":data["project"],"target":self.read("test-target",c),"definition":d});
@@ -217,262 +279,6 @@ impl Workspace {
             }
         }
         Ok(())
-    }
-    pub fn tool_editor(&self, c: &Cx) -> Div {
-        let l = self.locale;
-        let d = &self.desk.data;
-        if let Some(book) = &self.desk.book {
-            return self.test_view(book, c);
-        }
-        let mut body = stack().child(
-            line()
-                .child(select(
-                    "templates",
-                    l.t("Template", "Шаблон"),
-                    keys(&templates()),
-                    c,
-                    |s, name, w, c| {
-                        let id = if name.starts_with("bun") {
-                            format!("{name}_custom")
-                        } else {
-                            name.clone()
-                        };
-                        s.desk.data["language"] = templates()[&name][0].clone();
-                        s.load_tool(&id, template(&name), false, w, c)
-                    },
-                ))
-                .child(select(
-                    "saved-tools",
-                    l.t("Edit tool", "Изменить инструмент"),
-                    keys(&self.desk.settings["tools"]),
-                    c,
-                    |s, name, w, c| {
-                        s.load_tool(&name, s.desk.settings["tools"][&name].clone(), true, w, c)
-                    },
-                ))
-                .child(act("new-tool", l.t("New", "Новый"), c, |s, w, c| {
-                    s.init_tool(w, c)
-                }))
-                .child(
-                    act("tool-tests", l.t("Tests", "Тесты"), c, |s, w, c| {
-                        if let Err(e) = s.open_tests(false, w, c) {
-                            s.error = Some(format!("{e:#}"))
-                        }
-                    })
-                    .icon(gpui_kit::component::IconName::Check),
-                )
-                .child(act(
-                    "packages",
-                    l.t("Signed packages", "Подписанные пакеты"),
-                    c,
-                    |s, _, _| s.desk.data["package"] = true.into(),
-                )),
-        );
-        if d["package"] == true {
-            return body.child(self.package_panel(false, c));
-        }
-        let mut settings = card(c).child(
-            line()
-                .child(self.field("tool-name", "ID", c))
-                .child(self.field("command", l.t("Executable", "Программа"), c)),
-        );
-        for i in 0..self.desk.data["count"].as_u64().unwrap_or_default() as usize {
-            settings = settings.child(
-                field_row()
-                    .child(self.field(&format!("arg-{i}"), format!("argv · {}", i + 1), c))
-                    .child(
-                        named(
-                            act(format!("move-arg-{i}"), "↑", c, move |s, w, c| {
-                                let mut a = s.args(c);
-                                a.swap(i, i - 1);
-                                s.set_args(&a, w, c)
-                            }),
-                            format!(
-                                "{} · {}",
-                                l.t("Move argument up", "Переместить аргумент вверх"),
-                                i + 1
-                            ),
-                        )
-                        .disabled(i == 0),
-                    )
-                    .child(named(
-                        act(format!("del-arg-{i}"), "×", c, move |s, w, c| {
-                            let mut a = s.args(c);
-                            a.remove(i);
-                            s.set_args(&a, w, c)
-                        }),
-                        format!("{} · {}", l.t("Remove argument", "Удалить аргумент"), i + 1),
-                    )),
-            )
-        }
-        let mut bar = line().child(act(
-            "append",
-            l.t("Add argument", "Добавить аргумент"),
-            c,
-            |s, w, c| {
-                let mut a = s.args(c);
-                a.push(String::new());
-                s.set_args(&a, w, c)
-            },
-        ));
-        for (k, items) in [
-            (
-                "language",
-                vec!["python", "rust", "javascript", "shell", "markdown", "toml"],
-            ),
-            ("scope", vec!["native", "filter", "project"]),
-            ("format", FORMATS.to_vec()),
-        ] {
-            bar = bar.child(select(
-                k,
-                string(&d[k]),
-                items.into_iter().map(String::from).collect(),
-                c,
-                move |s, v, _, _| {
-                    s.desk.data["output"] = Value::Null;
-                    s.desk.data[k] = v.into();
-                    s.desk.data["trusted"] = false.into()
-                },
-            ))
-        }
-        let members = keys(&self.desk.settings["profiles"])
-            .into_iter()
-            .filter(|p| {
-                rows(&self.desk.settings["profiles"][p])
-                    .iter()
-                    .any(|step| string(step).starts_with(&format!("{}-", string(&d["editing"]))))
-            })
-            .collect::<Vec<_>>();
-        let op = |k: &'static str, label: &'static str| {
-            act(k, label, c, move |s, w, c| {
-                if let Err(e) = s.tool_op(k, w, c) {
-                    s.error = Some(e.to_string())
-                }
-            })
-        };
-        body = body
-            .child(
-                settings
-                    .child(bar)
-                    .child(hint(
-                        if string(&d["editing"]).is_empty() {
-                            if d["trusted"] == true {
-                                format!(
-                                    "{} {}-standard",
-                                    l.t("Add to profile", "Добавить в профиль"),
-                                    string(&d["language"])
-                                )
-                            } else {
-                                l.t(
-                                    "Save without adding to a profile",
-                                    "Сохранить без добавления в профиль",
-                                )
-                                .into()
-                            }
-                        } else {
-                            members.join("  ·  ")
-                        },
-                        c,
-                    ))
-                    .child(
-                        line()
-                            .child(
-                                act(
-                                    "trusted",
-                                    l.t("Trust command", "Доверять команде"),
-                                    c,
-                                    |s, _, _| {
-                                        s.desk.data["trusted"] =
-                                            json!(s.desk.data["trusted"] != true)
-                                    },
-                                )
-                                .selected(d["trusted"] == true),
-                            )
-                            .child(op("save-tool", l.t("Save", "Сохранить")).primary()),
-                    ),
-            )
-            .child(
-                line()
-                    .child(self.field("sample", l.t("Parser sample", "Пример вывода"), c))
-                    .child(self.field(
-                        "advanced",
-                        l.t("Advanced definition · JSON", "Расширенное описание · JSON"),
-                        c,
-                    )),
-            )
-            .child(
-                line()
-                    .child(op("parse", l.t("Test parser", "Проверить разбор")))
-                    .child(op("export", l.t("Export JSON", "Экспорт JSON")))
-                    .child(act(
-                        "import-json",
-                        l.t("Import JSON", "Импорт JSON"),
-                        c,
-                        |s, w, c| match serde_json::from_str::<Value>(&s.read("advanced", c)) {
-                            Ok(mut v) => {
-                                if v.is_object() {
-                                    v["trusted"] = false.into()
-                                }
-                                s.load_tool(
-                                    &s.read("tool-name", c),
-                                    v,
-                                    s.desk.data["editing"] == s.read("tool-name", c),
-                                    w,
-                                    c,
-                                )
-                            }
-                            Err(e) => s.error = Some(e.to_string()),
-                        },
-                    )),
-            )
-            .child(
-                field_row()
-                    .child(select(
-                        "project-test",
-                        d["project"]
-                            .as_str()
-                            .unwrap_or(l.t("Project", "Проект"))
-                            .to_owned(),
-                        keys(&self.desk.settings["projects"]),
-                        c,
-                        |s, v, _, _| {
-                            s.desk.data["output"] = Value::Null;
-                            s.desk.data["project"] = v.into()
-                        },
-                    ))
-                    .child(self.field("test-target", l.t("Target", "Цель"), c))
-                    .child(op("preview", l.t("Test command", "Пробный запуск"))),
-            );
-        if !d["output"].is_null() {
-            body = body.child(
-                card(c)
-                    .when(
-                        d["output"]["event"].is_object() || d["output"]["event"] == "timeout",
-                        |v| {
-                            v.child(
-                                line().child(
-                                    act(
-                                        "test-from-result",
-                                        l.t(
-                                            "Create test from result",
-                                            "Создать тест из результата",
-                                        ),
-                                        c,
-                                        |s, w, c| {
-                                            if let Err(e) = s.open_tests(true, w, c) {
-                                                s.error = Some(format!("{e:#}"))
-                                            }
-                                        },
-                                    )
-                                    .icon(gpui_kit::component::IconName::Plus),
-                                ),
-                            )
-                        },
-                    )
-                    .child(code(format!("{:#}", d["output"]), c)),
-            )
-        }
-        body
     }
     pub(super) fn clear_verification(&mut self) {
         self.desk.data["diff"] = Value::Null;
@@ -703,6 +509,63 @@ mod tests {
 mod trust_tests {
     use super::{Workspace, base, json};
     use gpui_kit::{AppContext, TestAppContext, WindowOptions, test::TestWindowExt};
+
+    #[gpui_kit::test]
+    async fn edits_sync_in_both_directions_without_losing_a_broken_draft(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(crate::Page::Tools, w, c);
+                s.desk.inputs["command"].update(c, |input, c| input.replace_all("demo", w, c));
+            })
+        })
+        .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            let s = workspace.read(c);
+            let raw: serde_json::Value = serde_json::from_str(&s.read("advanced", c)).unwrap();
+            assert_eq!(raw["executable"], "demo");
+            s.desk.areas["advanced"]
+                .clone()
+                .update(c, |a, c| a.replace_all("{", w, c));
+        })
+        .unwrap();
+        cx.update_window(handle,|_,w,c|{
+            w.render_frame(c);
+            w.click("toggle-json",c);
+            assert_eq!(workspace.read(c).read("advanced",c),"{");
+            assert!(workspace.read(c).definition(c).is_err());
+            assert!(w.try_find("import-json").is_none());
+            w.click("toggle-json",c);
+            let raw=json!({"id":"shellcheck","language":"shell","executable":"shellcheck","args":["-f","json","{target}"],"parser":{"format":"json","fields":{"rule":"code"}},"trusted":true});
+            workspace.read(c).desk.areas["advanced"].clone().update(c,|a,c|a.replace_all(raw.to_string(),w,c));
+        }).unwrap();
+        cx.update_window(handle, |_, w, c| {
+            let s = workspace.read(c);
+            assert_eq!(s.read("tool-name", c), "shellcheck");
+            assert_eq!(s.read("command", c), "shellcheck");
+            assert_eq!(s.read("arg-1", c), "json");
+            assert_eq!(s.desk.data["language"], "shell");
+            assert_eq!(s.desk.data["trusted"], false);
+            w.render_frame(c);
+            w.click("append", c);
+            let s = workspace.read(c);
+            let d = s.definition(c).unwrap();
+            assert!(d.get("language").is_none() && d.get("id").is_none());
+            assert_eq!(d["trusted"], false);
+            assert_eq!(d["parser"]["fields"]["rule"], "code");
+            let raw: serde_json::Value = serde_json::from_str(&s.read("advanced", c)).unwrap();
+            assert_eq!(raw["args"], json!(["-f", "json", "{target}", ""]));
+        })
+        .unwrap();
+    }
 
     #[gpui_kit::test]
     async fn imported_definition_cannot_grant_itself_trust(cx: &mut TestAppContext) {
