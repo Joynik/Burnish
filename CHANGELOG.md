@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-26
+
 ### Added
 
 - Review findings in the [native GPUI desktop](docs/DESKTOP.md) using a list or a sortable table.
