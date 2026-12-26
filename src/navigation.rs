@@ -5,6 +5,7 @@ pub struct Visit {
     pub page: Page,
     local: String,
     snapshot: Value,
+    plan_request: Option<Value>,
 }
 
 impl Page {
@@ -44,20 +45,14 @@ impl Workspace {
 
     pub fn visit(&mut self, page: Page, local: String, w: &mut Window, c: &mut Cx) {
         if self.desk.book.as_ref().is_some_and(|b| b.dirty()) {
-            self.ask(
-                self.locale.t(
-                    "Discard unsaved test changes?",
-                    "Отменить несохранённые изменения теста?",
-                ),
-                move |s, w, c| {
-                    s.desk.book = None;
-                    s.clear_case_inputs();
-                    s.visit(page, local, w, c);
-                },
-            );
-            c.notify();
+            self.confirm_case_discard(c, move |s, w, c| s.visit(page, local, w, c));
             return;
         }
+        let plan_request = if self.desk.page == Page::Plan {
+            self.request(c).ok()
+        } else {
+            None
+        };
         let d = &mut self.desk;
         if (page != d.page || local != d.local)
             && (!d.page.run_specific() || d.page == Page::Plan || !d.meta.is_null())
@@ -67,6 +62,7 @@ impl Workspace {
             }
             d.trail.push(Visit {
                 page: d.page,
+                plan_request,
                 local: d.local.clone(),
                 snapshot: if matches!(d.page, Page::Plan | Page::Output) {
                     std::mem::take(&mut d.data)
@@ -95,7 +91,17 @@ impl Workspace {
             c.notify();
             return;
         }
+        if self.desk.page == Page::Tools && self.desk.data["package"] == true {
+            self.desk.data["package"] = false.into();
+            c.notify();
+            return;
+        }
         while let Some(v) = self.desk.trail.pop() {
+            if v.page == Page::Plan
+                && (v.plan_request.is_none() || v.plan_request != self.request(c).ok())
+            {
+                continue;
+            }
             if !v.local.is_empty() && self.desk.settings["projects"][&v.local].is_null() {
                 continue;
             }

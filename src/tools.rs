@@ -281,18 +281,28 @@ impl Workspace {
                 field_row()
                     .child(self.field(&format!("arg-{i}"), format!("argv · {}", i + 1), c))
                     .child(
-                        act(format!("move-arg-{i}"), "↑", c, move |s, w, c| {
-                            let mut a = s.args(c);
-                            a.swap(i, i - 1);
-                            s.set_args(&a, w, c)
-                        })
+                        named(
+                            act(format!("move-arg-{i}"), "↑", c, move |s, w, c| {
+                                let mut a = s.args(c);
+                                a.swap(i, i - 1);
+                                s.set_args(&a, w, c)
+                            }),
+                            format!(
+                                "{} · {}",
+                                l.t("Move argument up", "Переместить аргумент вверх"),
+                                i + 1
+                            ),
+                        )
                         .disabled(i == 0),
                     )
-                    .child(act(format!("del-arg-{i}"), "×", c, move |s, w, c| {
-                        let mut a = s.args(c);
-                        a.remove(i);
-                        s.set_args(&a, w, c)
-                    })),
+                    .child(named(
+                        act(format!("del-arg-{i}"), "×", c, move |s, w, c| {
+                            let mut a = s.args(c);
+                            a.remove(i);
+                            s.set_args(&a, w, c)
+                        }),
+                        format!("{} · {}", l.t("Remove argument", "Удалить аргумент"), i + 1),
+                    )),
             )
         }
         let mut bar = line().child(act(
@@ -464,6 +474,11 @@ impl Workspace {
         }
         body
     }
+    pub(super) fn clear_verification(&mut self) {
+        self.desk.data["diff"] = Value::Null;
+        self.desk.data["verified"] = Value::Null;
+    }
+
     fn package_action(&mut self, catalog: bool, action: &'static str, w: &mut Window, c: &mut Cx) {
         let kind = string(&self.desk.data["kind"]);
         let id = self.read("package-id", c);
@@ -484,7 +499,7 @@ impl Workspace {
                 } else {
                     "update_catalog"
                 },
-                json!({"tool":self.catalog_tool(),"text":(action!="rollback").then_some(text)}),
+                json!({"tool":self.catalog_tool(),"text":(action!="rollback").then_some(&text)}),
             )
         } else {
             (
@@ -503,6 +518,13 @@ impl Workspace {
                     return;
                 }
                 if action == "preview" {
+                    if s.read("package-id", c) != id
+                        || string(&s.desk.data["kind"]) != kind
+                        || s.read("signed", c) != text
+                    {
+                        s.clear_verification();
+                        return;
+                    }
                     s.desk.data["verified"] = key;
                     s.desk.data["diff"] = v;
                     return;
@@ -527,7 +549,7 @@ impl Workspace {
                 s.load_tool(&name, draft, editing, w, c);
                 s.desk.data["trusted"] = false.into();
                 s.desk.data["package"] = false.into();
-                s.desk.data["verified"] = Value::Null;
+                s.clear_verification();
                 s.area("signed", "", w, c);
             })
         };
@@ -572,7 +594,12 @@ impl Workspace {
                         string(&d["kind"]),
                         vec!["tool".into(), "parser".into()],
                         c,
-                        |s, v, _, _| s.desk.data["kind"] = v.into(),
+                        |s, v, _, _| {
+                            if s.desk.data["kind"] != v {
+                                s.clear_verification();
+                                s.desk.data["kind"] = v.into();
+                            }
+                        },
                     ))
                     .child(self.field("package-id", "ID", c))
                     .child(action("load", l.t("Load active", "Загрузить текущий"))),
@@ -708,6 +735,57 @@ mod trust_tests {
             assert_eq!(workspace.read(c).desk.data["trusted"], true);
             w.click("append", c);
             assert_eq!(workspace.read(c).desk.data["trusted"], false);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    async fn changing_package_id_hides_the_previous_install_action(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(crate::Page::Tools, w, c);
+                s.desk.data["package"] = true.into();
+                s.desk.data["verified"] = json!(["old", "tool", "signed"]);
+                s.desk.data["diff"] = json!({"id":"old"});
+                s.desk.inputs["package-id"].update(c, |input, c| input.set_value("next", w, c));
+            });
+        })
+        .unwrap();
+        cx.update(|c| {
+            let d = &workspace.read(c).desk.data;
+            assert!(d["diff"].is_null());
+            assert!(d["verified"].is_null());
+        });
+    }
+    #[gpui_kit::test]
+    async fn selecting_the_current_editor_preserves_the_draft(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.settings = json!(burnish::settings::Settings::default());
+                s.go(crate::Page::Tools, w, c);
+                s.put("tool-name", "draft", w, c);
+            });
+            w.render_frame(c);
+            w.click("tools-editor", c);
+            assert_eq!(workspace.read(c).read("tool-name", c), "draft");
         })
         .unwrap();
     }

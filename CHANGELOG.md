@@ -20,6 +20,11 @@
   revoked trust. Refresh clean-file results after replacing the Ruff executable.
 - Preserve quality limits in replay history, respect CLI output budgets and resolve snapshot names
   that start with a dash. Skip unrelated history pages when comparing checks.
+- Confirm before discarding an edited tool test on quit or project change. Preserve forms when
+  selecting their active tab. Ask before resetting a manual executable path.
+- Route the run shortcut to the open replay. Ignore outdated plans and package comparisons. Restore
+  Git export feedback and clarify filtered results, labels and keyboard focus.
+- Improve the contrast of warnings, errors and success messages on both desktop themes.
 
 ## 0.3.0 — 2026-12-26
 

@@ -297,6 +297,50 @@ impl Workspace {
             s.desk.data = v
         })
     }
+    fn change_location(&mut self, name: &'static str, manual: bool, w: &mut Window, c: &mut Cx) {
+        let l = self.locale;
+        let input = self.read(&format!("global-{name}"), c);
+        if !manual && string(&self.desk.settings["paths"][name]).is_empty() {
+            let refresh =
+                move |s: &mut Self, w: &mut Window, c: &mut Cx| s.locate(Some(name), w, c);
+            if input != string(&self.desk.data["tools"][name]) {
+                let message = l.t(
+                    "Discard the edited path and detect",
+                    "Отменить правки пути и найти",
+                );
+                self.ask(format!("{message} {name}?"), refresh);
+            } else {
+                refresh(self, w, c);
+            }
+            return;
+        }
+        let path = if manual { input.trim() } else { "" };
+        if manual && !path.starts_with('/') {
+            self.error = Some(
+                l.t("Use an absolute path", "Укажите абсолютный путь")
+                    .into(),
+            );
+            return;
+        }
+        let prompt = if manual {
+            format!("{} {path}?", l.t("Trust executable", "Доверять программе"))
+        } else {
+            let message = l.t(
+                "Remove the manual path and use automatic detection for",
+                "Сбросить ручной путь и включить автопоиск для",
+            );
+            format!("{message} {name}?")
+        };
+        let path = path.to_owned();
+        self.ask(prompt, move |s, w, c| {
+            let mut next = s.desk.settings.clone();
+            next["paths"][name] = json!(path);
+            s.call("save", next, w, c, move |s, v, w, c| {
+                s.desk.settings = v;
+                s.locate(Some(name), w, c)
+            })
+        });
+    }
     pub fn locations(&self, c: &Cx) -> Div {
         let l = self.locale;
         let mut body = stack().child(line().child(hint(
@@ -308,9 +352,10 @@ impl Workspace {
         )));
         for name in burnish::adapters::names().chain(["uv", "mise"]) {
             let key = format!("global-{name}");
+            let automatic = string(&self.desk.settings["paths"][name]).is_empty();
             let status = if !self.desk.data["tools"][name].is_string() {
                 l.t("Not found", "Не найдено")
-            } else if string(&self.desk.settings["paths"][name]).is_empty() {
+            } else if automatic {
                 l.t("Automatic", "Автопоиск")
             } else {
                 l.t("Manual", "Вручную")
@@ -324,43 +369,13 @@ impl Workspace {
                             format!("path-{manual}-{name}"),
                             if manual {
                                 l.t("Save", "Сохранить")
-                            } else {
+                            } else if automatic {
                                 l.t("Detect", "Автопоиск")
+                            } else {
+                                l.t("Reset path", "Сбросить путь")
                             },
                             c,
-                            move |s, w, c| {
-                                let path = if manual {
-                                    s.read(&format!("global-{name}"), c).trim().to_string()
-                                } else {
-                                    String::new()
-                                };
-                                if manual && !path.starts_with('/') {
-                                    s.error = Some(
-                                        l.t("Use an absolute path", "Укажите абсолютный путь")
-                                            .into(),
-                                    );
-                                    return;
-                                }
-                                let mut next = s.desk.settings.clone();
-                                next["paths"][name] = json!(path);
-                                let apply = move |s: &mut Self, w: &mut Window, c: &mut Cx| {
-                                    s.call("save", next, w, c, move |s, v, w, c| {
-                                        s.desk.settings = v;
-                                        s.locate(Some(name), w, c)
-                                    })
-                                };
-                                if manual {
-                                    s.ask(
-                                        format!(
-                                            "{} {path}?",
-                                            l.t("Trust executable", "Доверять программе")
-                                        ),
-                                        apply,
-                                    )
-                                } else {
-                                    apply(s, w, c)
-                                }
-                            },
+                            move |s, w, c| s.change_location(name, manual, w, c),
                         )
                     })),
             )
@@ -370,6 +385,39 @@ impl Workspace {
 }
 #[cfg(test)]
 mod tests {
+    use super::{Page, Workspace, json};
+    use gpui_kit::{AppContext, TestAppContext, WindowOptions, test::TestWindowExt};
+    #[gpui_kit::test]
+    async fn resetting_a_manual_program_requires_confirmation(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.page = Page::Locations;
+                s.desk.settings = json!(burnish::settings::Settings::default());
+                s.desk.settings["paths"]["ruff"] = json!("/custom/ruff");
+                s.put("global-ruff", "/custom/ruff", w, c);
+            });
+            w.render_frame(c);
+            w.click("path-false-ruff", c);
+            assert!(workspace.read(c).desk.confirm.is_some());
+            w.render_frame(c);
+            w.click("abort", c);
+            let s = workspace.read(c);
+            assert!(!s.desk.busy);
+            assert_eq!(s.desk.settings["paths"]["ruff"], "/custom/ruff");
+            assert_eq!(s.read("global-ruff", c), "/custom/ruff");
+        })
+        .unwrap();
+    }
+
     #[test]
     fn storage_limits() {
         for (s, ok) in [

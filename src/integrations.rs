@@ -30,10 +30,15 @@ impl Workspace {
                         s.desk.drafts.clear();
                         s.init_options(w, c);
                         s.reset(w, c)
-                    } else {
-                        s.desk.notice = string(&v)
                     }
-                    s.go(Page::Repository, w, c)
+                    s.go(Page::Repository, w, c);
+                    s.desk.notice = if action == "push" {
+                        s.locale
+                            .t("Profiles pushed to origin", "Профили отправлены в origin")
+                    } else {
+                        s.locale.t("Profiles imported", "Профили импортированы")
+                    }
+                    .into()
                 }
                 _ => {
                     s.desk.data["next"] = json!(if action == "preview" {

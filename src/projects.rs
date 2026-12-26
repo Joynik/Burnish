@@ -174,11 +174,11 @@ impl Workspace {
         let l = self.locale;
         let data = &self.desk.data;
         let mut body = stack().child(title(format!(
-            "{}   {}    ·    {}   {}",
+            "{} · {}     {} · {}",
+            l.t("Runs", "Проверки"),
             data["runs"],
-            l.t("runs", "проверок"),
-            data["exclusions"],
-            l.t("exclusions", "исключений")
+            l.t("Exclusions", "Исключения"),
+            data["exclusions"]
         )));
         for item in rows(&data["caches"]) {
             body = body.child(code(format!("{}  {} B", string(&item[0]), item[1]), c))
@@ -375,14 +375,24 @@ impl Workspace {
                     .gap_2()
                     .child(title(string(step)).min_w_0().flex_1())
                     .child(
-                        act(format!("up-{i}"), "↑", c, move |s, _, _| {
-                            s.desk.data.as_array_mut().unwrap().swap(i, i - 1)
-                        })
+                        named(
+                            act(format!("up-{i}"), "↑", c, move |s, _, _| {
+                                s.desk.data.as_array_mut().unwrap().swap(i, i - 1)
+                            }),
+                            format!(
+                                "{} · {}",
+                                l.t("Move step up", "Переместить шаг вверх"),
+                                i + 1
+                            ),
+                        )
                         .disabled(i == 0),
                     )
-                    .child(act(format!("remove-{i}"), "×", c, move |s, _, _| {
-                        s.desk.data.as_array_mut().unwrap().remove(i);
-                    })),
+                    .child(named(
+                        act(format!("remove-{i}"), "×", c, move |s, _, _| {
+                            s.desk.data.as_array_mut().unwrap().remove(i);
+                        }),
+                        format!("{} · {}", l.t("Remove step", "Удалить шаг"), i + 1),
+                    )),
             )
         }
         let mut body = stack().child(edit);

@@ -468,22 +468,30 @@ impl Workspace {
         }
         c.notify();
     }
+    pub(super) fn confirm_case_discard(
+        &mut self,
+        c: &mut Cx,
+        done: impl FnOnce(&mut Self, &mut Window, &mut Cx) + 'static,
+    ) {
+        self.ask(
+            self.locale.t(
+                "Discard unsaved test changes?",
+                "Отменить несохранённые изменения теста?",
+            ),
+            move |s, w, c| {
+                if let Some(e) = s.editor_mut() {
+                    e.dirty = false;
+                }
+                done(s, w, c);
+            },
+        );
+        c.notify();
+    }
+
     pub(super) fn back_tests(&mut self, w: &mut Window, c: &mut Cx) {
         if let Some(e) = self.editor_mut() {
             if e.dirty {
-                self.ask(
-                    self.locale.t(
-                        "Discard unsaved test changes?",
-                        "Отменить несохранённые изменения теста?",
-                    ),
-                    |s, w, c| {
-                        if let Some(e) = s.editor_mut() {
-                            e.dirty = false
-                        }
-                        s.back_tests(w, c);
-                    },
-                );
-                c.notify();
+                self.confirm_case_discard(c, Self::back_tests);
                 return;
             }
             if let Some(b) = self.desk.book.as_mut() {
@@ -550,6 +558,45 @@ mod tests {
                 assert!(s.desk.page == Page::Check);
                 assert!(s.desk.book.is_none());
                 assert!(s.read("case-stdout", c).is_empty());
+            })
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    async fn changing_project_or_quitting_waits_for_the_test_draft(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        let project = tempfile::tempdir().unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.settings = json!(burnish::settings::Settings::default());
+                s.go(Page::Tools, w, c);
+                s.desk.book = Some(Book::new("demo".into(), Tool::default(), vec![]));
+                s.edit_case(None, clean("Unsaved".into(), true), false, w, c);
+                s.case_changed(c);
+                s.desk.meta = json!({"id":17});
+                s.choose(project.path().into(), w, c);
+                assert!(s.desk.confirm.take().is_some());
+                assert!(s.project.is_none());
+                assert_eq!(s.desk.meta["id"], 17);
+                assert!(!s.can_close(c));
+                assert!(!s.can_close(c));
+                assert!(s.desk.confirm.take().is_some());
+                assert_eq!(s.read("case-name", c), "Unsaved");
+                s.choose(project.path().into(), w, c);
+                let (_, discard) = s.desk.confirm.take().unwrap();
+                discard(s, w, c);
+                assert_eq!(s.project, Some(project.path().canonicalize().unwrap()));
+                assert_eq!(s.desk.page, Page::Check);
+                assert!(s.desk.book.is_none());
             })
         })
         .unwrap();

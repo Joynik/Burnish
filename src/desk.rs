@@ -117,6 +117,11 @@ pub fn code(text: impl Into<SharedString>, cx: &App) -> Div {
         .text_xs()
         .child(text.into())
 }
+pub fn named(button: Button, name: impl Into<SharedString>) -> Button {
+    let name = name.into();
+    button.accessibility_label(name.clone()).tooltip(name)
+}
+
 pub fn act(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -175,7 +180,15 @@ pub fn choice_menu<K: Clone + 'static>(
 }
 
 pub fn nav(id: &'static str, label: impl Into<SharedString>, page: Page, cx: &Cx) -> Button {
-    act(id, label, cx, move |s, w, c| s.go(page, w, c))
+    act(id, label, cx, move |s, w, c| {
+        if s.desk.page == page && s.desk.book.is_none() && s.desk.replay.is_none() {
+            if page == Page::Tools {
+                s.desk.data["package"] = false.into();
+            }
+            return;
+        }
+        s.go(page, w, c)
+    })
 }
 impl Workspace {
     pub fn path(&self) -> String {
@@ -187,6 +200,20 @@ impl Workspace {
     pub fn put(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
         let input = c.new(|c| InputState::new(w, c).default_value(value));
         let command = key == "command" || key.starts_with("arg-");
+        if key == "package-id" {
+            self.desk.watchers.insert(
+                key.into(),
+                c.observe(&input, |s, input, c| {
+                    if s.desk.page == Page::Tools
+                        && let Some(id) = s.desk.data["verified"][0].as_str()
+                        && input.read(c).value().as_ref() != id
+                    {
+                        s.clear_verification();
+                        c.notify();
+                    }
+                }),
+            );
+        }
         if command || matches!(key, "tool-name" | "test-target") {
             self.desk.watchers.insert(
                 key.into(),
@@ -225,8 +252,7 @@ impl Workspace {
                         return;
                     }
                     if signed && matches!(s.desk.page, Page::Catalog | Page::Tools) {
-                        s.desk.data["diff"] = Value::Null;
-                        s.desk.data["verified"] = Value::Null
+                        s.clear_verification();
                     }
                     if !signed && s.desk.page == Page::Tools {
                         s.desk.data["output"] = Value::Null;
@@ -315,7 +341,12 @@ impl Workspace {
             this.update_in(c, |s, w, c| {
                 s.desk.busy = false;
                 match result {
-                    Ok(v) => done(s, v, w, c),
+                    Ok(v) => {
+                        if op == "save" && v != s.desk.settings {
+                            s.desk.trail.retain(|visit| visit.page != Page::Plan);
+                        }
+                        done(s, v, w, c)
+                    }
                     Err(e) => s.error = Some(format!("{e:#}")),
                 }
                 c.notify()
@@ -505,14 +536,14 @@ impl Workspace {
                             } else {
                                 c.theme().danger
                             })
-                            .child(if cancelled { l.label(e) } else { e.clone() })
+                            .child(l.label(e))
                             .overflow_y_scrollbar()
                             .id("error"),
                     )
-                    .child(
-                        act("dismiss", "×", c, |s, _, _| s.error = None)
-                            .accessibility_label(l.t("Dismiss message", "Закрыть сообщение")),
-                    ),
+                    .child(named(
+                        act("dismiss", "×", c, |s, _, _| s.error = None),
+                        l.t("Dismiss message", "Закрыть сообщение"),
+                    )),
             )
         }
         bar

@@ -279,8 +279,15 @@ impl Workspace {
                     .into(),
             );
             cx.notify();
+            return false;
         }
-        !self.pending && !self.desk.busy
+        if self.desk.book.as_ref().is_some_and(|b| b.dirty()) {
+            if self.desk.confirm.is_none() {
+                self.confirm_case_discard(cx, |_, _, c| c.quit());
+            }
+            return false;
+        }
+        true
     }
 
     fn pick(&mut self, _: &PickProject, window: &mut Window, cx: &mut Context<Self>) {
@@ -329,6 +336,10 @@ impl Workspace {
         }
         match path.canonicalize() {
             Ok(path) if path.is_dir() => {
+                if self.desk.book.as_ref().is_some_and(|b| b.dirty()) {
+                    self.confirm_case_discard(cx, move |s, w, c| s.choose(path, w, c));
+                    return;
+                }
                 self.project = Some(path);
                 self.reset(window, cx);
                 self.init_options(window, cx);
@@ -390,7 +401,14 @@ impl Workspace {
             self.test_shortcut(window, cx);
             return;
         }
-        if self.project.is_none() || self.pending || self.desk.busy || self.desk.confirm.is_some() {
+        if self.pending || self.desk.busy || self.desk.confirm.is_some() {
+            return;
+        }
+        if self.desk.replay.is_some() {
+            self.start_replay(window, cx);
+            return;
+        }
+        if self.project.is_none() {
             return;
         }
         let data = match self.request(cx) {
@@ -634,6 +652,9 @@ impl Workspace {
     }
 
     fn focus_results(&self, _: &FocusResults, window: &mut Window, cx: &mut Context<Self>) {
+        if self.desk.page != Page::Check || self.desk.confirm.is_some() {
+            return;
+        }
         if self.desk.grid && self.table.read(cx).delegate().count() > 0 {
             self.table.read(cx).focus_handle(cx).focus(window, cx);
         } else {
@@ -765,6 +786,34 @@ mod request_tests {
 mod navigation_tests {
     use super::{AppContext, Page, WindowOptions, Workspace};
     use gpui_kit::{TestAppContext, test::TestWindowExt};
+    #[gpui_kit::test]
+    async fn back_only_restores_a_matching_plan(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(Page::Plan, w, c);
+                s.desk.data = serde_json::json!({"op":"doctor"});
+                s.go(Page::Scope, w, c);
+                s.back(w, c);
+                assert_eq!(s.desk.page, Page::Plan);
+                s.go(Page::Scope, w, c);
+                s.put("target", "src/main.rs", w, c);
+                s.back(w, c);
+                assert_eq!(s.desk.page, Page::Check);
+                assert!(s.desk.data["op"].is_null());
+            })
+        })
+        .unwrap();
+    }
+
     #[gpui_kit::test]
     async fn changing_project_discards_the_previous_doctor_plan(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);

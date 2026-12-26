@@ -137,21 +137,31 @@ pub struct Palette {
     pub sidebar: Hsla,
 }
 
+// Mixing with a neutral in Oklab preserves hue. Leave a small margin
+// for rounding when the renderer converts to 8-bit channels.
+pub fn readable(base: Hsla, sidebar: Hsla, dark: bool, tint: f32) -> Hsla {
+    let target = rgb(if dark { 0xffffff } else { 0 }).into();
+    for step in 0..50 {
+        let text = if step == 0 {
+            base
+        } else {
+            base.mix_oklab(target, 1. - step as f32 / 50.)
+        };
+        if contrast(text, sidebar.blend(text.opacity(tint))) >= 4.6 {
+            return text;
+        }
+    }
+    target
+}
+
 impl Palette {
     pub fn new(value: u32, dark: bool) -> Self {
         let background = rgb(if dark { 0x191921 } else { 0xfffefd }).into();
         let sidebar: Hsla = rgb(if dark { 0x22222d } else { 0xf5f5f9 }).into();
         let base: Hsla = rgb(value).into();
         let target = rgb(if dark { 0xffffff } else { 0 }).into();
-        // Mixing with a neutral in Oklab keeps the OKLCH hue constant and scales
-        // chroma toward zero. Preserve the exact base for swatches and filled segments.
-        let shade = |amount: f32| base.mix_oklab(target, 1. - amount);
-        let readable = |text: Hsla| contrast(text, sidebar.blend(text.opacity(0.20))) >= 4.6;
-        let mut amount = 0.;
-        while amount < 1. && !readable(shade(amount)) {
-            amount += 0.02;
-        }
-        let primary = shade(amount);
+        // Preserve the exact base for swatches and filled segments.
+        let primary = readable(base, sidebar, dark, 0.20);
         let foreground = ink(primary);
         // Leave room for visibly different states even when the source is pure black or white.
         let direction = if contrast(primary.mix_oklab(foreground, 0.84), foreground) >= 4.5 {
@@ -176,6 +186,40 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[gpui_kit::test]
+    async fn status_text_is_readable_on_both_surfaces(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{AppContext, WindowOptions, component::ActiveTheme};
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| crate::Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                for dark in [false, true] {
+                    s.desk.settings["dark"] = dark.into();
+                    s.apply_theme(w, c);
+                    let t = c.theme();
+                    for text in [t.warning, t.danger, t.success] {
+                        for bg in [t.background, t.sidebar] {
+                            let ratio = contrast(text, bg.blend(text.opacity(0.10)));
+                            assert!(
+                                ratio >= 4.5,
+                                "{} on {} in dark={dark}: {ratio}",
+                                text.to_hex(),
+                                bg.to_hex()
+                            );
+                        }
+                    }
+                }
+            })
+        })
+        .unwrap();
+    }
     #[test]
     fn both_themes_use_the_brand_accent_for_default_and_unknown_settings() {
         for index in [None, Some(0), Some(1), Some(99)] {

@@ -24,6 +24,15 @@ impl Locale {
             "parse failed" => "Ошибка разбора",
             "cancelled" => "Отменено",
             "cancelled while queued" => "Проверка отменена в очереди",
+            "settings changed on disk; reload before saving" => {
+                "Настройки изменились на диске. Перезапустите Burnish перед сохранением."
+            }
+            "check settings changed while queued; review and retry" => {
+                "Настройки изменились в очереди. Проверьте параметры и запустите проверку снова."
+            }
+            "test cases changed on disk; reopen tests" => {
+                "Тесты изменились на диске. Откройте их заново."
+            }
             "timed out" => "Время проверки истекло",
             "skipped" => "Пропущено",
             "active" => "Действует",

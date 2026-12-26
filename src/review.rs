@@ -376,15 +376,21 @@ impl Workspace {
                     c,
                 ))
                 .child(
-                    act("prev", "←", c, move |s, w, c| {
-                        s.output(format, offset.saturating_sub(50), w, c)
-                    })
+                    named(
+                        act("prev", "←", c, move |s, w, c| {
+                            s.output(format, offset.saturating_sub(50), w, c)
+                        }),
+                        l.t("Previous page", "Предыдущая страница"),
+                    )
                     .disabled(offset == 0),
                 )
                 .child(
-                    act("next", "→", c, move |s, w, c| {
-                        s.output(format, offset + 50, w, c)
-                    })
+                    named(
+                        act("next", "→", c, move |s, w, c| {
+                            s.output(format, offset + 50, w, c)
+                        }),
+                        l.t("Next page", "Следующая страница"),
+                    )
                     .disabled(v["remaining"].as_u64().unwrap_or(0) == 0),
                 )
         }

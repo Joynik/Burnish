@@ -394,7 +394,7 @@ impl Workspace {
             self.load_tool(tool, definition, true, w, c);
         }
     }
-    fn start_replay(&mut self, w: &mut Window, c: &mut Cx) {
+    pub(super) fn start_replay(&mut self, w: &mut Window, c: &mut Cx) {
         let Some(Ok(preview)) = self.desk.replay.as_ref().and_then(|p| p.result.as_ref()) else {
             return;
         };
@@ -640,5 +640,46 @@ impl Workspace {
             )
             .when(!details, |v| v.child(hint(note, c).text_xs()))
             .child(footer)
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::{AppContext, Page, Replay, RunCheck, WindowOptions, Workspace};
+    use gpui_kit::TestAppContext;
+    #[gpui_kit::test]
+    async fn shortcut_waits_for_replay_instead_of_starting_the_active_project(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        let project = tempfile::tempdir().unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.desk.page = Page::History;
+                s.project = Some(project.path().into());
+                s.desk.replay = Some(Replay {
+                    id: 2,
+                    details: true,
+                    saved: false,
+                    unchanged: false,
+                    expanded: Default::default(),
+                    result: None,
+                    _loading: c.spawn(async |_, _| {}),
+                });
+                s.check(&RunCheck, w, c);
+                assert!(!s.pending);
+                assert_eq!(s.desk.page, Page::History);
+                assert!(s.desk.replay.is_some());
+            })
+        })
+        .unwrap();
     }
 }

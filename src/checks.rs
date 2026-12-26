@@ -420,7 +420,7 @@ impl Workspace {
                     format!(
                         "{}   {}  ·  {}",
                         string(&row["version"]),
-                        string(&row["source"]),
+                        l.label(&string(&row["source"])),
                         string(&row["directory"])
                     ),
                     c,

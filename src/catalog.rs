@@ -283,6 +283,11 @@ impl Workspace {
         for r in filtered.iter().skip(page * 30).take(30) {
             let id = string(&r["code"]);
             let enabled = selected(&tool, draft, parent, r);
+            let description = string(if l == Locale::Russian && r["ru"].is_string() {
+                &r["ru"]
+            } else {
+                &r["en"]
+            });
             body = body.child(
                 line()
                     .child(
@@ -293,7 +298,7 @@ impl Workspace {
                         .disabled(!can_edit(r))
                         .tooltip(format!(
                             "{}\n{}",
-                            string(&r["en"]),
+                            description,
                             string(&r["url"])
                         )),
                     )
@@ -305,13 +310,7 @@ impl Workspace {
                         ),
                         c,
                     ))
-                    .child(div().flex_1().child(string(
-                        if l == Locale::Russian && r["ru"].is_string() {
-                            &r["ru"]
-                        } else {
-                            &r["en"]
-                        },
-                    ))),
+                    .child(div().flex_1().child(description)),
             )
         }
         body

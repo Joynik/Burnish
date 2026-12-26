@@ -42,6 +42,9 @@ impl Workspace {
             colors.button_primary_active = palette.active;
             colors.background = palette.background;
             colors.sidebar = palette.sidebar;
+            for color in [&mut colors.warning, &mut colors.danger, &mut colors.success] {
+                *color = accent::readable(*color, palette.sidebar, dark, 0.10);
+            }
             colors.accent_foreground = palette.primary;
             colors.accent = colors.primary.opacity(0.12);
             colors.ring = colors.primary;
@@ -395,10 +398,7 @@ impl Workspace {
         let d = self.table.read(cx).delegate();
         let count = d.count();
         v_flex().size_full().min_w_0().child(if count == 0 {
-            let has_findings = d
-                .run
-                .as_ref()
-                .is_some_and(|r| r.steps.iter().any(|s| s.count > 0));
+            let has_findings = d.mode_total > 0;
             let incomplete = d.run.as_ref().is_some_and(|r| {
                 r.steps
                     .iter()
