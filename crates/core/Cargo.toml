@@ -18,5 +18,5 @@ serde_json = "1.0.157"
 tempfile = "3.27.0"
 nix = { version = "0.32.0", features = ["signal", "resource"] }
 toml = "1.2.3"
-rusqlite = "0.44.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 regex = "1.13.2"

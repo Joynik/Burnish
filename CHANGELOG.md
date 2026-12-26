@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Bundle SQLite with the desktop and CLI so both work on macOS versions whose system SQLite lacks
+  functions required by Burnish.
+
 ## 0.4.0 — 2026-12-26
 
 ### Added

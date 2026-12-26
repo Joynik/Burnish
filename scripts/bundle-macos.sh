@@ -45,6 +45,14 @@ PY
 exe=$(artifact "$binary")
 cli=$(artifact burnish)
 [ "$exe" != "$cli" ] || { echo "RUST_BINARY must select the desktop" >&2; exit 2; }
+# A newer SDK can link SQLite symbols missing on supported macOS versions.
+for executable in "$cli" "$exe"; do
+    libraries=$(otool -L "$executable")
+    if printf '%s\n' "$libraries" | grep -Eq '^[[:space:]]+.*libsqlite3(\.[0-9]+)*\.dylib[[:space:]]'; then
+        echo "$executable must use bundled SQLite" >&2
+        exit 1
+    fi
+done
 version=$("$cli" --version | awk '{print $NF}')
 case "$version" in ""|.*|*.|*..*|*[!0-9.]*) echo "Expected a numeric application version" >&2; exit 2 ;; esac
 if [ -n "${GPUI_APP_VERSION:-}" ] && [ "$GPUI_APP_VERSION" != "$version" ]; then
