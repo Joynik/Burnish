@@ -178,6 +178,35 @@ fn output_limit_combines_stdout_and_stderr() {
 }
 
 #[test]
+fn deadline_terminates_background_descendants() {
+    use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+    use std::time::{Duration, Instant};
+    let f = Fixture::new();
+    let err = burnish::sandbox::timed(
+        &f.project(),
+        &f.work(),
+        Path::new("/bin/sh"),
+        &[
+            "-c".as_ref(),
+            r#"/bin/sleep 30 & echo $! > "$HOME/pid"; wait"#.as_ref(),
+        ],
+        1,
+    )
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    let id = fs::read_to_string(f.work().join("pid")).unwrap();
+    let pid = Pid::from_raw(id.trim().parse().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while kill(pid, None) != Err(Errno::ESRCH) {
+        assert!(
+            Instant::now() < deadline,
+            "descendant {pid} survived the timeout"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn timeout_stops_the_tool() {
     let f = Fixture::new();
     let err = burnish::sandbox::timed(
