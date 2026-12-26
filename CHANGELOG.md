@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.1 — 2026-12-26
+
+This build brings check replay, offline tool tests and faster Doctor checks to macOS. See the
+[full list of changes in 0.4.0](https://github.com/Joynik/Burnish/blob/0.4.0/CHANGELOG.md).
+
 ### Fixed
 
 - Bundle SQLite with the desktop and CLI so both work on macOS versions whose system SQLite lacks
