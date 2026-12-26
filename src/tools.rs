@@ -31,12 +31,7 @@ fn template(name: &str) -> Value {
 }
 fn register(mut next: Value, editing: &str, id: &str, lang: &str, d: Value) -> Result<Value> {
     ensure!(
-        id.starts_with(|ch: char| ch.is_ascii_lowercase())
-            && id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-            && !burnish::adapters::names().any(|k| k == id)
-            && !string(&d["executable"]).is_empty(),
+        burnish::cases::valid_id(id) && !string(&d["executable"]).is_empty(),
         "Invalid ID or executable"
     );
     ensure!(
@@ -88,6 +83,7 @@ impl Workspace {
     }
     fn set_args(&mut self, args: &[String], w: &mut Window, c: &mut Cx) {
         self.desk.data["trusted"] = false.into();
+        self.desk.data["output"] = Value::Null;
         self.desk.data["count"] = json!(args.len());
         for (i, arg) in args.iter().enumerate() {
             self.put(&format!("arg-{i}"), arg.clone(), w, c)
@@ -137,7 +133,7 @@ impl Workspace {
         d["trusted"] = false.into();
         self.area("advanced", format!("{d:#}"), w, c)
     }
-    fn definition(&self, c: &App) -> Result<Value> {
+    pub(super) fn definition(&self, c: &App) -> Result<Value> {
         let mut d: Value = serde_json::from_str(&self.read("advanced", c))?;
         ensure!(d.is_object() && d["parser"].is_object(), "Invalid parser");
         d["executable"] = json!(self.read("command", c));
@@ -172,6 +168,7 @@ impl Workspace {
                         string(&data["project"])
                     ),
                     move |s, w, c| {
+                        s.desk.data["output"] = Value::Null;
                         s.call("preview_tool", payload, w, c, |s, v, _, _| {
                             s.desk.data["output"] = v
                         })
@@ -224,6 +221,9 @@ impl Workspace {
     pub fn tool_editor(&self, c: &Cx) -> Div {
         let l = self.locale;
         let d = &self.desk.data;
+        if let Some(book) = &self.desk.book {
+            return self.test_view(book, c);
+        }
         let mut body = stack().child(
             line()
                 .child(select(
@@ -253,6 +253,14 @@ impl Workspace {
                 .child(act("new-tool", l.t("New", "Новый"), c, |s, w, c| {
                     s.init_tool(w, c)
                 }))
+                .child(
+                    act("tool-tests", l.t("Tests", "Тесты"), c, |s, w, c| {
+                        if let Err(e) = s.open_tests(false, w, c) {
+                            s.error = Some(format!("{e:#}"))
+                        }
+                    })
+                    .icon(gpui_kit::component::IconName::Check),
+                )
                 .child(act(
                     "packages",
                     l.t("Signed packages", "Подписанные пакеты"),
@@ -311,6 +319,7 @@ impl Workspace {
                 items.into_iter().map(String::from).collect(),
                 c,
                 move |s, v, _, _| {
+                    s.desk.data["output"] = Value::Null;
                     s.desk.data[k] = v.into();
                     s.desk.data["trusted"] = false.into()
                 },
@@ -416,13 +425,42 @@ impl Workspace {
                             .to_owned(),
                         keys(&self.desk.settings["projects"]),
                         c,
-                        |s, v, _, _| s.desk.data["project"] = v.into(),
+                        |s, v, _, _| {
+                            s.desk.data["output"] = Value::Null;
+                            s.desk.data["project"] = v.into()
+                        },
                     ))
                     .child(self.field("test-target", l.t("Target", "Цель"), c))
                     .child(op("preview", l.t("Test command", "Пробный запуск"))),
             );
         if !d["output"].is_null() {
-            body = body.child(card(c).child(code(format!("{:#}", d["output"]), c)))
+            body = body.child(
+                card(c)
+                    .when(
+                        d["output"]["event"].is_object() || d["output"]["event"] == "timeout",
+                        |v| {
+                            v.child(
+                                line().child(
+                                    act(
+                                        "test-from-result",
+                                        l.t(
+                                            "Create test from result",
+                                            "Создать тест из результата",
+                                        ),
+                                        c,
+                                        |s, w, c| {
+                                            if let Err(e) = s.open_tests(true, w, c) {
+                                                s.error = Some(format!("{e:#}"))
+                                            }
+                                        },
+                                    )
+                                    .icon(gpui_kit::component::IconName::Plus),
+                                ),
+                            )
+                        },
+                    )
+                    .child(code(format!("{:#}", d["output"]), c)),
+            )
         }
         body
     }

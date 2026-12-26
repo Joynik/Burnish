@@ -19,7 +19,7 @@ def wait_for(description, probe):
     raise TimeoutError(description)
 
 
-def journey(binaries, root, lang, *, replay=False):
+def journey(binaries, root, lang, *, replay=False, cases=False):
     ru = lang == "ru"
     home, project = root / "home", root / "project"
     home.mkdir()
@@ -189,13 +189,76 @@ parser = { format = "text" }
         assert read("results", "5", "--format", "json")["total"] == 0
         assert source.read_text() == original
 
+    def exercise_cases():
+        if ru:
+            click("language")
+            click("theme")
+        click("tools")
+        click("tools-editor")
+        click("saved-tools")
+        wait_for("tool menu", lambda: drive("find role:menuitem")["elements"])
+        drive("key down")
+        drive("key enter")
+        drive("frame 3")
+        before = settings.read_bytes()
+        click("tool-tests")
+        click("case-examples")
+        element("case-run-all")
+        saved = home / "tool-tests" / "shellcheck.json"
+        suite = json.loads(saved.read_text())
+        assert len(suite) == 6
+        click("case-run-all")
+        element("case-run")
+        click("case-row-1", "Предупреждение · Расхождение" if ru else "Warning · Mismatch")
+        click("case-edit")
+        click("case-raw")
+        click("case-form")
+        click("case-try")
+        element("case-save")
+        click("case-save")
+        element("case-run-all")
+        assert json.loads(saved.read_text()) == suite
+        click("case-back")
+        click("tool-tests")
+        click("case-row-5")
+        click("case-run")
+        element("case-edit")
+        assert element("case-row-5")["label"].endswith("Пройден" if ru else "Passed")
+        click("case-back")
+        if not ru:
+            click("preview")
+            click("confirm")
+            click("test-from-result")
+            element("case-save")
+            assert len(json.loads(saved.read_text())) == 6
+            click("case-save")
+            element("case-row-6")
+            fresh = json.loads(saved.read_text())[-1]
+            assert fresh["sample"]["event"] == {"exit": 0}
+            assert fresh["sample"]["stdout"] == "[]\n"
+            assert fresh["expected"]["status"] == "passed"
+            click("case-delete")
+            click("confirm")
+            element("case-run-all")
+            assert json.loads(saved.read_text()) == suite
+        assert settings.read_bytes() == before
+        assert not read("history")
+        assert source.read_text() == original
+
+    if cases:
+        settings = home / "settings.toml"
+        settings.write_text(
+            f'[projects."{project}"]\nlanguages = ["shell"]\n'
+            '[tools.shellcheck]\nexecutable = "/bin/echo"\nargs = ["[]"]\n'
+            'trusted = false\nfindings = [1]\nparser = {format = "json", severity = {warning = "info"}}\n'
+        )
     if replay:
         for _ in range(3):
             read("check", project, "--level", "light", "--format", "json", code=1)
         (home / "settings.toml").write_text(
             '[presets.ruff-light]\nrules = ["F401", "E501", "F841"]\n'
         )
-    size = "960x580" if ru else "1280x800"
+    size = "960x580" if ru else ("1250x1200" if cases else "1280x800")
     with subprocess.Popen(
         [binaries / "burnish-desktop", project],
         env=dict(env, GPUI_KIT_DRIVER="stdin", GPUI_KIT_DRIVER_SIZE=size),
@@ -204,7 +267,9 @@ parser = { format = "text" }
         text=True,
     ) as app:
         try:
-            if replay:
+            if cases:
+                exercise_cases()
+            elif replay:
                 exercise_replay()
             else:
                 exercise()
@@ -233,3 +298,6 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as directory:
             journey(binaries, Path(directory).resolve(), language, replay=True)
             print(f"{language} replay journey passed")
+        with tempfile.TemporaryDirectory() as directory:
+            journey(binaries, Path(directory).resolve(), language, cases=True)
+            print(f"{language} tool tests journey passed")

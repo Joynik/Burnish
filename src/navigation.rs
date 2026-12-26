@@ -43,6 +43,21 @@ impl Workspace {
     }
 
     pub fn visit(&mut self, page: Page, local: String, w: &mut Window, c: &mut Cx) {
+        if self.desk.book.as_ref().is_some_and(|b| b.dirty()) {
+            self.ask(
+                self.locale.t(
+                    "Discard unsaved test changes?",
+                    "Отменить несохранённые изменения теста?",
+                ),
+                move |s, w, c| {
+                    s.desk.book = None;
+                    s.clear_case_inputs();
+                    s.visit(page, local, w, c);
+                },
+            );
+            c.notify();
+            return;
+        }
         let d = &mut self.desk;
         if (page != d.page || local != d.local)
             && (!d.page.run_specific() || d.page == Page::Plan || !d.meta.is_null())
@@ -65,6 +80,10 @@ impl Workspace {
 
     pub fn back(&mut self, w: &mut Window, c: &mut Cx) {
         if self.pending || self.desk.busy || self.desk.confirm.is_some() {
+            return;
+        }
+        if self.desk.book.is_some() {
+            self.back_tests(w, c);
             return;
         }
         if let Some(p) = self.desk.replay.as_mut() {

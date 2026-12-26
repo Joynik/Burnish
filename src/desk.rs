@@ -33,6 +33,7 @@ pub enum Page {
 }
 #[derive(Default)]
 pub struct Desk {
+    pub book: Option<crate::tool_tests::Book>,
     pub replay: Option<crate::replay_view::Replay>,
     pub settings: Value,
     pub local: String,
@@ -185,13 +186,27 @@ impl Workspace {
     }
     pub fn put(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
         let input = c.new(|c| InputState::new(w, c).default_value(value));
-        if key == "command" || key.starts_with("arg-") {
+        let command = key == "command" || key.starts_with("arg-");
+        if command || matches!(key, "tool-name" | "test-target") {
+            self.desk.watchers.insert(
+                key.into(),
+                c.subscribe(&input, move |s, _, event, c| {
+                    if matches!(event, TextInputEvent::Change) && s.desk.page == Page::Tools {
+                        s.desk.data["output"] = Value::Null;
+                        if command {
+                            s.desk.data["trusted"] = false.into();
+                        }
+                        c.notify();
+                    }
+                }),
+            );
+        }
+        if key.starts_with("case-") {
             self.desk.watchers.insert(
                 key.into(),
                 c.subscribe(&input, |s, _, event, c| {
-                    if matches!(event, TextInputEvent::Change) && s.desk.page == Page::Tools {
-                        s.desk.data["trusted"] = false.into();
-                        c.notify();
+                    if matches!(event, TextInputEvent::Change) {
+                        s.case_changed(c)
                     }
                 }),
             );
@@ -199,7 +214,8 @@ impl Workspace {
         self.desk.inputs.insert(key.into(), input);
     }
     pub fn area(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
-        let area = c.new(|c| TextareaState::new(w, c).rows(5).default_value(value));
+        let rows = if key.starts_with("case-") { 6 } else { 5 };
+        let area = c.new(|c| TextareaState::new(w, c).rows(rows).default_value(value));
         if matches!(key, "advanced" | "signed") {
             let signed = key == "signed";
             self.desk.watchers.insert(
@@ -213,13 +229,29 @@ impl Workspace {
                         s.desk.data["verified"] = Value::Null
                     }
                     if !signed && s.desk.page == Page::Tools {
+                        s.desk.data["output"] = Value::Null;
                         s.desk.data["trusted"] = false.into()
                     }
                     c.notify()
                 }),
             );
         }
+        if key.starts_with("case-") {
+            self.desk.watchers.insert(
+                key.into(),
+                c.subscribe(&area, |s, _, event, c| {
+                    if matches!(event, TextInputEvent::Change) {
+                        s.case_changed(c)
+                    }
+                }),
+            );
+        }
         self.desk.areas.insert(key.into(), area);
+    }
+    pub(super) fn clear_case_inputs(&mut self) {
+        self.desk.watchers.retain(|k, _| !k.starts_with("case-"));
+        self.desk.inputs.retain(|k, _| !k.starts_with("case-"));
+        self.desk.areas.retain(|k, _| !k.starts_with("case-"));
     }
     pub fn read(&self, key: &str, c: &App) -> String {
         if let Some(v) = self.desk.areas.get(key) {
@@ -302,6 +334,9 @@ impl Workspace {
         self.desk.notice.clear();
         self.desk.page = page;
         self.desk.replay = None;
+        if self.desk.book.take().is_some() {
+            self.clear_case_inputs()
+        }
         self.desk.local = local;
         self.desk.data = Value::Null;
         self.error = None;
@@ -384,13 +419,18 @@ impl Workspace {
             Page::Storage => (l.t("Storage", "Хранилище"), self.storage(c)),
             Page::Check => unreachable!(),
         };
+        let scroll = match self.desk.book.as_ref() {
+            Some(b) if b.editor.is_some() => "case-editor".to_owned(),
+            Some(_) => "case-list".to_owned(),
+            None => format!("page-{:?}", self.desk.page),
+        };
         let body = div()
             .flex_1()
             .min_w_0()
             .h_full()
             .child(stack().p_5().child(content))
             .overflow_y_scrollbar()
-            .id(SharedString::from(format!("page-{:?}", self.desk.page)));
+            .id(SharedString::from(scroll));
         v_flex()
             .flex_1()
             .min_h_0()

@@ -19,6 +19,7 @@ mod report_bar;
 mod results;
 mod review;
 mod status;
+mod tool_tests;
 mod tools;
 mod view;
 
@@ -385,6 +386,10 @@ impl Workspace {
     }
 
     fn check(&mut self, _: &RunCheck, window: &mut Window, cx: &mut Context<Self>) {
+        if self.desk.book.is_some() {
+            self.test_shortcut(window, cx);
+            return;
+        }
         if self.project.is_none() || self.pending || self.desk.busy || self.desk.confirm.is_some() {
             return;
         }
