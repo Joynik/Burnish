@@ -34,19 +34,17 @@ impl Workspace {
             },
         );
         let choice = |button: Button, active: bool| {
-            button
-                .h(px(40.))
-                .px_3()
-                .rounded_lg()
-                .selected(active)
-                .bg(c.theme().background)
-                .border_1()
-                .border_color(c.theme().border)
-                .when(active, |b| {
-                    b.border_color(c.theme().primary)
-                        .bg(c.theme().primary.opacity(0.14))
-                        .text_color(c.theme().primary)
-                })
+            selected_action(
+                button
+                    .h(px(40.))
+                    .px_3()
+                    .rounded_lg()
+                    .bg(c.theme().background)
+                    .border_1()
+                    .border_color(c.theme().border),
+                active,
+                c,
+            )
         };
         let themes = line().children(
             [

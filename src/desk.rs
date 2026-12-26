@@ -185,6 +185,14 @@ impl Workspace {
     }
 }
 
+pub fn selected_action(button: Button, active: bool, c: &App) -> Button {
+    button.selected(active).when(active, |b| {
+        b.border_color(c.theme().primary)
+            .bg(c.theme().primary.opacity(0.14))
+            .text_color(c.theme().primary)
+    })
+}
+
 pub fn act(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,

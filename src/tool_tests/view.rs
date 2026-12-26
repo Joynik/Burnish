@@ -59,6 +59,13 @@ fn badge(result: Option<bool>, l: Locale, c: &Cx) -> Div {
 type Field = (&'static str, &'static str, Option<String>, Option<String>);
 fn fields(expected: &Expected, got: &Expected, l: Locale) -> [Field; 4] {
     let count = |v: Option<usize>| v.map(|n| n.to_string());
+    let mut before = expected.severity.as_deref().map(|s| severity(s, l));
+    let mut after = got.severity.as_deref().map(|s| severity(s, l));
+    // A custom severity may be identical to the translated built-in label.
+    if expected.severity != got.severity && before == after {
+        before.clone_from(&expected.severity);
+        after.clone_from(&got.severity);
+    }
     [
         (
             "status",
@@ -78,12 +85,7 @@ fn fields(expected: &Expected, got: &Expected, l: Locale) -> [Field; 4] {
             expected.rule.clone(),
             got.rule.clone(),
         ),
-        (
-            "severity",
-            l.t("Severity", "Уровень"),
-            expected.severity.as_deref().map(|s| severity(s, l)),
-            got.severity.as_deref().map(|s| severity(s, l)),
-        ),
+        ("severity", l.t("Severity", "Уровень"), before, after),
     ]
 }
 fn differences(expected: &Expected, got: &Expected, raw: bool, l: Locale, c: &Cx) -> Div {
@@ -804,5 +806,28 @@ impl Workspace {
                 )
             })
             .child(footer)
+    }
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::{Expected, Locale, StepStatus, fields};
+    #[test]
+    fn translated_severity_cannot_hide_a_case_mismatch() {
+        let expected = Expected {
+            status: StepStatus::Findings,
+            count: None,
+            rule: None,
+            severity: Some("Warning".into()),
+        };
+        let got = Expected {
+            severity: Some("warning".into()),
+            ..expected.clone()
+        };
+        assert!(!expected.matches(&got));
+        for l in Locale::OPTIONS {
+            let (_, _, before, after) = fields(&expected, &got, l)[3].clone();
+            assert_ne!(before, after);
+        }
     }
 }

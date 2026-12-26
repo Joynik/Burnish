@@ -48,6 +48,11 @@ impl Workspace {
             self.confirm_case_discard(c, move |s, w, c| s.visit(page, local, w, c));
             return;
         }
+        if page == Page::Tools && self.desk.page == page && self.desk.book.is_some() {
+            self.desk.book = None;
+            self.finish_test_navigation(w, c);
+            return;
+        }
         let plan_request = if self.desk.page == Page::Plan {
             self.request(c).ok()
         } else {

@@ -144,6 +144,18 @@ impl Workspace {
         self.desk.data["json_error"] = Value::Null;
         Ok(())
     }
+    fn tool_profiles(&self, id: &str) -> Vec<String> {
+        let profiles = &self.desk.settings["profiles"];
+        keys(profiles)
+            .into_iter()
+            .filter(|name| {
+                rows(&profiles[name])
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|step| step.split('-').next() == Some(id))
+            })
+            .collect()
+    }
     pub(super) fn load_tool(
         &mut self,
         name: &str,
@@ -157,6 +169,18 @@ impl Workspace {
             self.error = Some(e.to_string());
             return;
         }
+        if editing {
+            let profiles = self.tool_profiles(name);
+            // Language is a suggestion for a new ID. Never move existing profile entries.
+            let language = LANGUAGES
+                .into_iter()
+                .find(|lang| profiles.contains(&format!("{lang}-standard")))
+                .map(Value::from)
+                .or_else(|| templates().get(name).map(|t| t[0].clone()))
+                .unwrap_or_else(|| "python".into());
+            self.desk.data["language"] = language;
+        }
+        self.desk.data["package"] = false.into();
         self.desk.data["editing"] = json!(if editing { name } else { "" });
         self.desk.data["output"] = Value::Null;
         self.desk.data["trusted"] = trusted.into();
@@ -180,13 +204,29 @@ impl Workspace {
         d["trusted"] = false.into();
         d
     }
-    fn tool_json(&self, c: &App) -> String {
+    fn tool_draft(&self, c: &App) -> Value {
         let mut d = self.form_definition(c);
         let mut draft = json!({"id": self.read("tool-name",c),"executable":d["executable"],"args":d["args"],"language":self.desk.data["language"],"scope":d["scope"]});
         if let (Some(fields), Some(extra)) = (draft.as_object_mut(), d.as_object_mut()) {
             fields.append(extra);
         }
-        format!("{draft:#}")
+        draft
+    }
+    fn tool_json(&self, c: &App) -> String {
+        format!("{:#}", self.tool_draft(c))
+    }
+    fn format_tool_json(&mut self, w: &mut Window, c: &mut Cx) {
+        let text = self.read("advanced", c);
+        let draft = self.tool_draft(c);
+        if serde_json::from_str::<Value>(&text).is_ok_and(|raw| raw == draft) {
+            let formatted = format!("{draft:#}");
+            if formatted != text {
+                self.area("advanced", formatted, w, c);
+            }
+        } else {
+            self.apply_tool_json(w, c);
+            self.sync_tool_json(w, c);
+        }
     }
     pub(super) fn sync_tool_json(&mut self, w: &mut Window, c: &mut Cx) {
         self.desk.data["trusted"] = false.into();
@@ -651,5 +691,71 @@ mod trust_tests {
             assert_eq!(workspace.read(c).read("tool-name", c), "draft");
         })
         .unwrap();
+    }
+    #[gpui_kit::test]
+    async fn formatting_unchanged_json_preserves_trust_and_output(cx: &mut TestAppContext) {
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(crate::Page::Tools, w, c);
+                let mut tool = super::template("mypy");
+                tool["trusted"] = true.into();
+                s.load_tool("mypy", tool, true, w, c);
+                s.desk.data["output"] = json!({"status":"passed"});
+            });
+            w.render_frame(c);
+            w.click("import-json", c);
+            let d = &workspace.read(c).desk.data;
+            assert_eq!(d["trusted"], true);
+            assert_eq!(d["output"]["status"], "passed");
+        })
+        .await;
+    }
+    #[gpui_kit::test]
+    async fn loading_a_template_opens_the_form_from_packages(cx: &mut TestAppContext) {
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(crate::Page::Tools, w, c);
+                s.desk.data["package"] = true.into();
+                s.load_tool("mypy", super::template("mypy"), false, w, c);
+                assert_ne!(s.desk.data["package"], true);
+                assert_eq!(s.read("command", c), "mypy");
+            });
+        })
+        .await;
+    }
+    #[gpui_kit::test]
+    async fn new_tool_id_does_not_inherit_old_profile_labels(cx: &mut TestAppContext) {
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(crate::Page::Tools, w, c);
+                s.desk.settings = json!({"profiles":{
+                    "custom":["shellcheck-test"],
+                    "shell-standard":["shellcheck-standard"]
+                }});
+                s.load_tool("shellcheck", super::template("shellcheck"), true, w, c);
+                assert!(s.profile_description(c).contains("custom"));
+                s.put("tool-name", "copy", w, c);
+                assert!(!s.profile_description(c).contains("custom"));
+                s.desk.data["trusted"] = true.into();
+                assert!(s.profile_description(c).contains("shell-standard"));
+            });
+        })
+        .await;
+    }
+    #[gpui_kit::test]
+    async fn saved_template_without_profiles_does_not_reuse_the_previous_language(
+        cx: &mut TestAppContext,
+    ) {
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(crate::Page::Tools, w, c);
+                s.desk.settings = json!({"profiles": {}});
+                s.desk.data["language"] = "rust".into();
+                s.load_tool("shellcheck", super::template("shellcheck"), true, w, c);
+                let raw: serde_json::Value = serde_json::from_str(&s.read("advanced", c)).unwrap();
+                assert_eq!(raw["language"], "shell");
+            })
+        })
+        .await;
     }
 }

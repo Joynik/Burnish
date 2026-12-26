@@ -26,6 +26,13 @@
 
 ### Fixed
 
+- Restore quality limits and required tools after replay. Cancel pending command confirmation when
+  closing the replay panel.
+- Preserve tool drafts when returning from tests and keep trust when formatting unchanged JSON. Open
+  the selected tool from packages and suggest a profile for a new ID using the original profile or
+  template language.
+- Show severity differences even when translations match. Highlight direct and managed project
+  runners consistently.
 - Keep replay previews from locking an active check's cache. Ask for review when a custom program or
   launcher is replaced, even if its size and modification time match.
 - Stop queued checks if their project path now points elsewhere. Show only matching Git steps in the

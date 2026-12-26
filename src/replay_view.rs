@@ -418,10 +418,23 @@ impl Workspace {
         let Some(Ok(preview)) = self.desk.replay.take().and_then(|p| p.result) else {
             return;
         };
-        let req = preview.request();
+        self.restore_replay(preview.request(), w, c);
+        self.launch(Value::Null, Some((preview, confirmed)), w, c);
+    }
+    fn restore_replay(&mut self, req: &Request, w: &mut Window, c: &mut Cx) {
         self.project = Some(req.project.clone());
         self.level = history_view::saved_level(&json!({"level":req.level})).unwrap_or("standard");
         self.init_options(w, c);
+        let policy = &req.policy;
+        if policy.enabled() {
+            // CLI policies without a named gate use the strict defaults.
+            self.desk.options["gate"] = policy.gate.as_deref().unwrap_or("strict").into();
+            self.desk.options["deny"] = policy.deny_excluded.into();
+            let (errors, warnings) = policy.limits();
+            self.put("errors", errors.to_string(), w, c);
+            self.put("warnings", warnings.to_string(), w, c);
+            self.put("required", policy.require_tool.join(", "), w, c);
+        }
         self.desk.options["scope"] = json!(if req.git.staged {
             "staged"
         } else if req.git.since.is_some() {
@@ -447,7 +460,6 @@ impl Workspace {
             self.put("revision", revision.clone(), w, c);
         }
         self.desk.paths = req.path.clone();
-        self.launch(Value::Null, Some((preview, confirmed)), w, c);
     }
     pub fn replay_panel(&self, p: &Replay, c: &Cx) -> Div {
         let l = self.locale;
@@ -491,6 +503,7 @@ impl Workspace {
                         .tooltip(close)
                         .on_click(c.listener(|s, _, _, c| {
                             s.desk.replay = None;
+                            s.desk.confirm = None;
                             c.notify()
                         })),
                 )
@@ -677,5 +690,60 @@ mod shortcut_tests {
             })
         })
         .unwrap();
+    }
+    #[gpui_kit::test]
+    async fn replay_restores_quality_gate_for_the_next_check(cx: &mut TestAppContext) {
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            workspace.update(c, |s, c| {
+                for (gate, warnings) in [("strict", 2), ("standard", 5), ("off", 0)] {
+                    let mut req = super::Request::default();
+                    if gate != "off" {
+                        req.policy.gate = Some(gate.to_owned());
+                        req.policy.max_new_errors = Some(1);
+                        req.policy.max_new_warnings = (gate == "strict").then_some(2);
+                        req.policy.require_tool = vec!["ruff".into(), "mypy".into()];
+                        req.policy.deny_excluded = true;
+                    }
+                    s.restore_replay(&req, w, c);
+                    let next = s.request(c).unwrap();
+                    if gate == "off" {
+                        assert_eq!(next["policy"], serde_json::json!({}));
+                    } else {
+                        let expected = serde_json::json!({
+                            "gate":gate, "max_new_errors":1, "max_new_warnings":warnings,
+                            "deny_excluded":true, "require_tool":["ruff","mypy"]
+                        });
+                        assert_eq!(next["policy"], expected);
+                    }
+                }
+            });
+        })
+        .await;
+    }
+    #[gpui_kit::test]
+    async fn closing_replay_cancels_its_pending_confirmation(cx: &mut TestAppContext) {
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            use gpui_kit::test::TestWindowExt;
+            workspace.update(c, |s, c| {
+                s.desk.page = Page::History;
+                s.desk.replay = Some(Replay {
+                    id: 1,
+                    details: false,
+                    saved: false,
+                    unchanged: false,
+                    expanded: Default::default(),
+                    result: None,
+                    _loading: c.spawn(async |_, _| {}),
+                });
+                s.ask("Run changed command?", |_, _, _| {
+                    panic!("unexpected execution")
+                });
+            });
+            w.render_frame(c);
+            w.click("replay-close", c);
+            assert!(workspace.read(c).desk.replay.is_none());
+            assert!(workspace.read(c).desk.confirm.is_none());
+        })
+        .await;
     }
 }

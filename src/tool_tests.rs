@@ -500,6 +500,9 @@ impl Workspace {
         } else {
             self.desk.book = None
         }
+        self.finish_test_navigation(w, c);
+    }
+    pub(super) fn finish_test_navigation(&mut self, w: &mut Window, c: &mut Cx) {
         self.clear_case_inputs();
         self.error = None;
         self.desk.notice.clear();
@@ -600,5 +603,24 @@ mod tests {
             })
         })
         .unwrap();
+    }
+    #[gpui_kit::test]
+    async fn returning_via_the_editor_tab_keeps_the_tool_draft(cx: &mut TestAppContext) {
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            use gpui_kit::test::TestWindowExt;
+            workspace.update(c, |s, c| {
+                s.go(Page::Tools, w, c);
+                s.put("tool-name", "draft", w, c);
+                s.area("sample", "my output", w, c);
+                s.desk.book = Some(Book::new("draft".into(), Tool::default(), vec![]));
+            });
+            w.render_frame(c);
+            w.click("tools-editor", c);
+            let s = workspace.read(c);
+            assert!(s.desk.book.is_none());
+            assert_eq!(s.read("tool-name", c), "draft");
+            assert_eq!(s.read("sample", c), "my output");
+        })
+        .await;
     }
 }

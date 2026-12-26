@@ -79,6 +79,18 @@ impl Policy {
         }
         Ok(())
     }
+    /// Effective limits, including defaults for a gate saved by the CLI.
+    pub fn limits(&self) -> (usize, usize) {
+        let warnings = if self.gate.as_deref() == Some("standard") {
+            5
+        } else {
+            0
+        };
+        (
+            self.max_new_errors.unwrap_or(0),
+            self.max_new_warnings.unwrap_or(warnings),
+        )
+    }
     pub fn evaluate(&self, run: &Run) -> Summary {
         let mut q = Summary {
             files: run.targets.len(),
@@ -116,13 +128,7 @@ impl Policy {
             })
             .cloned()
             .collect();
-        let allowed =
-            self.max_new_warnings
-                .unwrap_or(if self.gate.as_deref() == Some("standard") {
-                    5
-                } else {
-                    0
-                });
+        let (errors, warnings) = self.limits();
         let (code, reason) = if !structured(run) {
             (2, "incomplete")
         } else if !q.missing.is_empty() {
@@ -133,7 +139,7 @@ impl Policy {
             (2, "ambiguous")
         } else if self.deny_excluded && q.excluded > 0 {
             (1, "excluded")
-        } else if q.new_errors > self.max_new_errors.unwrap_or(0) || q.new_warnings > allowed {
+        } else if q.new_errors > errors || q.new_warnings > warnings {
             (1, "threshold")
         } else {
             (0, "passed")

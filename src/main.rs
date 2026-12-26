@@ -753,6 +753,24 @@ mod ui_tests {
 }
 
 #[cfg(test)]
+async fn with_test_workspace(
+    cx: &mut gpui_kit::TestAppContext,
+    test: impl FnOnce(Entity<Workspace>, &mut Window, &mut App),
+) {
+    cx.update(gpui_kit::init);
+    let (handle, workspace) = cx
+        .update(|c| {
+            gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                c.new(|c| Workspace::new(None, w, c))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(handle, |_, w, c| test(workspace, w, c))
+        .unwrap();
+}
+
+#[cfg(test)]
 mod request_tests {
     use super::{Policy, Request, Value, Workspace, json};
     use gpui_kit::{AppContext, TestAppContext, WindowOptions};

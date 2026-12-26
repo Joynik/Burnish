@@ -62,6 +62,13 @@ fn scope<'a>(v: &'a mut Value, path: &str) -> &'a mut Value {
         &mut v["projects"][path]
     }
 }
+fn runner_selected(value: &Value, key: &str) -> bool {
+    match value.as_str().unwrap_or_default() {
+        "direct" => key.is_empty(),
+        runner => runner == key,
+    }
+}
+
 impl Workspace {
     pub fn tools(&self) -> Vec<String> {
         burnish::adapters::names()
@@ -138,8 +145,8 @@ impl Workspace {
                 field_row().child(div().w_24().h_8().flex().items_center().child(tool.clone()));
             for key in ["", "uv", "mise"] {
                 let tool = tool.clone();
-                let active = string(&p["runners"][&tool]) == key;
-                group = group.child(
+                let active = runner_selected(&p["runners"][&tool], key);
+                group = group.child(selected_action(
                     act(
                         format!("runner-{tool}-{key}"),
                         if key.is_empty() {
@@ -149,9 +156,10 @@ impl Workspace {
                         },
                         c,
                         move |s, _, _| s.desk.data["runners"][&tool] = key.into(),
-                    )
-                    .selected(active),
-                );
+                    ),
+                    active,
+                    c,
+                ));
             }
             body = body.child(group.child(self.field(
                 &format!("path-{tool}"),
@@ -477,11 +485,20 @@ impl Workspace {
 }
 #[cfg(test)]
 mod tests {
+    use super::{Value, json, runner_selected};
+
     #[test]
     fn variable_names() {
         assert!(super::valid_var("MY_PATH2"));
         for key in ["", "2x", "config", "ve-nv", "project", "target"] {
             assert!(!super::valid_var(key))
         }
+    }
+
+    #[test]
+    fn explicit_direct_runner_selects_the_default_button() {
+        assert!(runner_selected(&json!("direct"), ""));
+        assert!(runner_selected(&Value::Null, ""));
+        assert!(!runner_selected(&json!("uv"), ""));
     }
 }

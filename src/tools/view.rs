@@ -75,7 +75,18 @@ impl Workspace {
         }
         let mut bar = line();
         for (key, label, items) in [
-            ("language", l.t("Language", "Язык"), LANGUAGES.as_slice()),
+            (
+                "language",
+                if d["editing"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty() && id == self.read("tool-name", c))
+                {
+                    l.t("Copy language", "Язык копии")
+                } else {
+                    l.t("Language", "Язык")
+                },
+                LANGUAGES.as_slice(),
+            ),
             (
                 "scope",
                 l.t("Scope", "Область"),
@@ -121,16 +132,32 @@ impl Workspace {
             );
             bar = bar.child(v_flex().gap_1().child(hint(label, c)).child(menu));
         }
-        let members = keys(&self.desk.settings["profiles"])
-            .into_iter()
-            .filter(|p| {
-                rows(&self.desk.settings["profiles"][p])
-                    .iter()
-                    .any(|step| string(step).starts_with(&format!("{}-", string(&d["editing"]))))
+        let description = self.profile_description(c);
+        settings
+            .child(bar)
+            .child(
+                line().child(selected_action(
+                    act(
+                        "trusted",
+                        l.t("Trust command", "Доверять команде"),
+                        c,
+                        |s, _, _| s.desk.data["trusted"] = json!(s.desk.data["trusted"] != true),
+                    )
+                    .disabled(invalid),
+                    d["trusted"] == true,
+                    c,
+                )),
+            )
+            .when(!description.is_empty(), |v| {
+                v.child(hint(description, c).text_xs())
             })
-            .collect::<Vec<_>>();
-        let description = if !string(&d["editing"]).is_empty() {
-            members.join("  ·  ")
+    }
+    pub(super) fn profile_description(&self, c: &App) -> String {
+        let l = self.locale;
+        let d = &self.desk.data;
+        let id = self.read("tool-name", c);
+        if !id.is_empty() && d["editing"] == id {
+            self.tool_profiles(&id).join("  ·  ")
         } else if d["trusted"] == true {
             format!(
                 "{} {}-standard",
@@ -143,24 +170,7 @@ impl Workspace {
                 "Сохранить без добавления в профиль",
             )
             .into()
-        };
-        settings
-            .child(bar)
-            .child(
-                line().child(
-                    act(
-                        "trusted",
-                        l.t("Trust command", "Доверять команде"),
-                        c,
-                        |s, _, _| s.desk.data["trusted"] = json!(s.desk.data["trusted"] != true),
-                    )
-                    .disabled(invalid)
-                    .selected(d["trusted"] == true),
-                ),
-            )
-            .when(!description.is_empty(), |v| {
-                v.child(hint(description, c).text_xs())
-            })
+        }
     }
     fn json_panel(&self, invalid: bool, c: &Cx) -> Div {
         let l = self.locale;
@@ -181,10 +191,7 @@ impl Workspace {
                             "import-json",
                             l.t("Format", "Форматировать"),
                             c,
-                            |s, w, c| {
-                                s.apply_tool_json(w, c);
-                                s.sync_tool_json(w, c)
-                            },
+                            Self::format_tool_json,
                         )
                         .ghost()
                         .disabled(invalid),
