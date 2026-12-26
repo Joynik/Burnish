@@ -162,6 +162,22 @@ fn failed_tool_leaves_no_fixture_or_temporary_data() {
 }
 
 #[test]
+fn output_limit_combines_stdout_and_stderr() {
+    let f = Fixture::new();
+    let err = run(
+        &f.project(),
+        &f.work(),
+        Path::new("/bin/sh"),
+        &[
+            "-c".as_ref(),
+            "head -c 8388608 /dev/zero && head -c 8388609 /dev/zero >&2".as_ref(),
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), "output limit exceeded");
+}
+
+#[test]
 fn timeout_stops_the_tool() {
     let f = Fixture::new();
     let err = burnish::sandbox::timed(

@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- Report incomplete Cargo and Clippy diagnostics when a compiler message lacks a valid level.
 - Keep catalog arrows together, align profile actions and preserve other executable drafts on save.
 - Discard obsolete plans on project or mode changes. Confirm the exact custom editor command.
 - Reject stale exclusion edits and prevent text-only diagnostics from acting as a clean baseline.

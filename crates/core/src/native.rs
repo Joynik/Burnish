@@ -38,8 +38,13 @@ fn cargo(raw: &str, tool: &str) -> Result<(Vec<Finding>, usize, bool)> {
             Some("build-finished") => finished = Some(row["success"].as_bool().unwrap_or(false)),
             Some("compiler-message") => {
                 let m = &row["message"];
-                if !matches!(m["level"].as_str(), Some("error" | "warning")) {
-                    continue;
+                match m["level"].as_str() {
+                    Some("error" | "warning") => {}
+                    Some("note" | "help" | "failure-note") => continue,
+                    _ => {
+                        bad += 1;
+                        continue;
+                    }
                 }
                 let Some(message) = m["message"].as_str() else {
                     bad += 1;

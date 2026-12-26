@@ -171,6 +171,60 @@ fn bundled_and_rollback() {
 }
 
 #[test]
+fn catalog_update_and_rollback_preserve_profile_with_removed_rule() {
+    use crate::settings::{Preset, Settings};
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let mut settings = Settings::default();
+    settings.presets.insert(
+        "ruff-local".into(),
+        Preset {
+            rules: vec!["F821".into()],
+            ..Default::default()
+        },
+    );
+    settings
+        .profiles
+        .insert("local".into(), vec!["ruff-local".into()]);
+    settings
+        .projects
+        .entry("/fixture".into())
+        .or_default()
+        .profiles
+        .insert("override".into(), vec!["ruff-local".into()]);
+    settings.save(root).unwrap();
+    let config = root.join("settings.toml");
+    let saved = std::fs::read(&config).unwrap();
+    let mut data = read(root, "ruff").unwrap();
+    data["version"] = "1.1.0".into();
+    data["rules"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["code"] != "F821");
+    let signed = crate::signed::fixture(root, "catalog", "ruff", data);
+    for update in [Some(signed.as_str()), None] {
+        install(root, "ruff", update).unwrap();
+        let catalog = read(root, "ruff").unwrap();
+        assert_eq!(
+            catalog["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["code"] == "F821"),
+            update.is_none()
+        );
+        assert_eq!(std::fs::read(&config).unwrap(), saved);
+        let loaded = Settings::load(root).unwrap();
+        assert_eq!(loaded.preset("ruff-local").unwrap().rules, ["F821"]);
+        assert_eq!(loaded.profiles["local"], ["ruff-local"]);
+        assert_eq!(
+            loaded.projects["/fixture"].profiles["override"],
+            ["ruff-local"]
+        );
+    }
+}
+
+#[test]
 fn russian_resources_match_source_codes() {
     let dir = tempfile::tempdir().unwrap();
     for (name, translations) in [
