@@ -434,6 +434,7 @@ impl Workspace {
                     ),
             )
         } else if let Some(e) = &self.error {
+            let cancelled = matches!(e.as_str(), "cancelled" | "cancelled while queued");
             bar = bar.child(
                 line()
                     .px_4()
@@ -442,12 +443,19 @@ impl Workspace {
                         div()
                             .flex_1()
                             .max_h_24()
-                            .text_color(c.theme().danger)
-                            .child(e.clone())
+                            .text_color(if cancelled {
+                                c.theme().foreground
+                            } else {
+                                c.theme().danger
+                            })
+                            .child(if cancelled { l.label(e) } else { e.clone() })
                             .overflow_y_scrollbar()
                             .id("error"),
                     )
-                    .child(act("dismiss", "×", c, |s, _, _| s.error = None)),
+                    .child(
+                        act("dismiss", "×", c, |s, _, _| s.error = None)
+                            .accessibility_label(l.t("Dismiss message", "Закрыть сообщение")),
+                    ),
             )
         }
         bar

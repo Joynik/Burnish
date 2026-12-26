@@ -23,6 +23,7 @@ impl Locale {
             "partial" => "Частичный результат",
             "parse failed" => "Ошибка разбора",
             "cancelled" => "Отменено",
+            "cancelled while queued" => "Проверка отменена в очереди",
             "timed out" => "Время проверки истекло",
             "skipped" => "Пропущено",
             "active" => "Действует",
@@ -196,6 +197,15 @@ mod tests {
             }
         }
         assert!(count > 80);
+    }
+
+    #[test]
+    fn queue_cancellation_is_localized_without_rewriting_external_messages() {
+        let reason = "cancelled while queued";
+        assert_eq!(Russian.label(reason), "Проверка отменена в очереди");
+        assert_eq!(English.label(reason), reason);
+        let raw = "ruff: cancelled while queued in demo.py";
+        assert_eq!(Russian.label(raw), raw);
     }
 
     #[test]

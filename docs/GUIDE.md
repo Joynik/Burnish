@@ -80,6 +80,10 @@ project defaults work without a local `.env`. Use `BURNISH_HOME` for an isolated
 Run `mise run verify` in a terminal that can start sandbox-exec. Integration tests require Ruff, ty,
 Bun and a rustup toolchain with Clippy. The release build omits the GPUI test driver.
 
+Run `python3 scripts/test-desktop.py` in a macOS graphical session to test English and Russian. It
+builds the debug desktop and CLI, runs Ruff in temporary projects and verifies comparisons, history,
+exclusions and cancellation while the CLI holds the queue.
+
 ## Guides
 
 - [Desktop and shortcuts](DESKTOP.md)
