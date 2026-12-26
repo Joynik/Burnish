@@ -59,3 +59,26 @@ Use Test command in isolation to select a registered project and optional relati
 command and confirm trust. The test runs directly with a disposable cache and a 30-second timeout.
 It does not save the command or add a run to history. Editing the executable, arguments or advanced
 configuration clears trust.
+
+## Saved tests
+
+In Tools → Tool editor, select a custom tool or enter its ID. Open **Tests**. Burnish uses the
+current draft, even if the tool has never been trusted or saved.
+
+1. Choose **New test**. For an empty JSON suite you can also add six editable examples.
+2. Paste the output into stdout or stderr. Set the exit code or choose Timeout.
+3. Use **Fields** or **JSON** to set the expected status. Optionally check the finding count and the
+   first finding’s rule and severity. Leave a field empty to ignore it.
+4. Choose **Check** to try the draft or **Save test** to keep it. Use **Check all** after changing
+   the parser. The inspector highlights each mismatch.
+
+Tests use the tool’s stream, exit codes and parser before project path filtering. They never start
+the command, grant trust, change a profile or add a history entry. A simulated timeout is immediate.
+
+To capture real output, confirm **Test command** once and choose **Create test from result**. Review
+both streams for sensitive data and verify the proposed expectations before saving. Only this live
+command needs permission to run.
+
+Burnish stores up to 256 tests per tool in `~/.config/.burnish/tool-tests/<id>.json` (8 MiB per
+file). A different ID opens a separate set. Samples stay local and outside exported tool
+definitions.

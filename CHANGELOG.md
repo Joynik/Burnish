@@ -4,6 +4,8 @@
 
 ### Added
 
+- Save custom tool output as a test. Check one sample or a full set offline and compare the expected
+  result with the parser output in the tool editor.
 - Replay a check from History or the CLI with current settings or a one-time copy of its saved
   presets. Review environment differences and expand rule changes before running.
 
