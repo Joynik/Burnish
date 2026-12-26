@@ -84,18 +84,27 @@ impl Cache {
 pub fn clean(base: &Path, limit: u64, days: u32) -> Result<u64> {
     clean_with(base, limit, days, &[])
 }
+// Metadata lives beside the writable tool directory, under the same lease and quota.
+const SIDECARS: [&str; 2] = ["clean", "doctor"];
 fn index_bytes(path: &Path) -> u64 {
-    path.with_extension("clean")
-        .symlink_metadata()
-        .ok()
-        .filter(|m| m.is_file())
-        .map_or(0, |m| m.len())
+    SIDECARS
+        .iter()
+        .map(|ext| {
+            path.with_extension(ext)
+                .symlink_metadata()
+                .ok()
+                .filter(|m| m.is_file())
+                .map_or(0, |m| m.len())
+        })
+        .sum()
 }
 fn remove_index(path: &Path) -> Result<()> {
-    if let Err(err) = fs::remove_file(path.with_extension("clean"))
-        && err.kind() != std::io::ErrorKind::NotFound
-    {
-        return Err(err.into());
+    for ext in SIDECARS {
+        if let Err(err) = fs::remove_file(path.with_extension(ext))
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(err.into());
+        }
     }
     Ok(())
 }

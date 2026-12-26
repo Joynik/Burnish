@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- Speed up repeated desktop and CLI checks by reusing stable Doctor probes. Run Doctor manually to
+  check tool versions and rule coverage again.
+
 ## 0.3.0 — 2026-12-26
 
 ### Added

@@ -101,6 +101,7 @@ pub struct Timings {
     pub setup_ms: u64,
     pub queue_ms: u64,
     pub doctor_ms: Option<u64>,
+    pub doctor_reused: usize,
     pub steps: Vec<StepTime>,
     pub total_ms: u64,
 }
@@ -228,12 +229,17 @@ pub fn execute_tracked(
         );
     }
     timings.setup_ms += elapsed(setup);
+    let cache = settings.directory(&root, "cache")?;
     if !req.no_doctor {
         let probe = Instant::now();
-        crate::doctor::inspect(&mut plan, &settings, &project)?;
+        timings.doctor_reused = crate::doctor::preflight(
+            &mut plan,
+            &settings,
+            &project,
+            (settings.cache_mb > 0).then_some(cache.as_path()),
+        )?;
         timings.doctor_ms = Some(elapsed(probe));
     }
-    let cache = settings.directory(&root, "cache")?;
     let mut warning = plan
         .iter()
         .flat_map(|s| s.notes.iter().cloned())

@@ -124,7 +124,10 @@ fn resolve(root: &Path, tool: &str, pair: Pair) -> Result<Value> {
 pub fn read(root: &Path, tool: &str) -> Result<Value> {
     builtin(tool)?;
     let slot = crate::signed::slot(root, "rules", tool)?;
-    resolve(root, tool, pair(slot.active.as_deref())?)
+    read_active(root, tool, slot.active.as_deref())
+}
+pub(crate) fn read_active(root: &Path, tool: &str, active: Option<&str>) -> Result<Value> {
+    resolve(root, tool, pair(active)?)
 }
 fn candidate(root: &Path, tool: &str, text: &str) -> Result<Pair> {
     let m = crate::signed::verify(root, text)?;
