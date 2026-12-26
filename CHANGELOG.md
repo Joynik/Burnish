@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-26
+
 ### Added
 
 - Save custom tool output as a test. Check one sample or a full set offline and compare the expected
