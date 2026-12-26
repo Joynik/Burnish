@@ -1,7 +1,7 @@
 # Burnish CLI
 
-Use the bundled executable or install its optional link in `~/.local/bin` from Settings. The desktop
-can remain closed.
+Use the bundled executable or create its optional link in `~/.local/bin` from
+[Agents](DESKTOP.md#agent-links). The desktop can remain closed.
 
 ## Check a project
 
@@ -62,6 +62,9 @@ differences. For rule changes, compare the `added` and `removed` arrays even whe
 `--accept-changes` with `--run` only after reviewing differences or a missing snapshot. A changed
 custom command also requires `--accept-commands`. Neither option grants trust. Review the live
 definition in the tool editor first.
+
+If a report lacks a settings snapshot, the preview shows `"legacy": true`. Review it before using
+`--run --accept-changes` with current settings. These reports reject `--saved`.
 
 The default uses current profiles. `--saved` applies the recorded tool selection and effective
 presets once. Both modes use the original request scope, current files, installed tools and live

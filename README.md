@@ -44,8 +44,8 @@ drag Burnish to Applications.
 2. Open **Scope** to narrow the check, then select **Run check** (⌘Return).
 3. Select a finding to see the code. Select the total time to review steps or pin a baseline.
 
-The [desktop guide](docs/DESKTOP.md) covers the GPUI interface introduced in Burnish 0.3.0. See
-[Build on macOS](docs/GUIDE.md#build-on-macos) to run Burnish from source.
+The [desktop guide](docs/DESKTOP.md) covers profiles, tool paths and agent links. To run Burnish
+from source, see [Build on macOS](docs/GUIDE.md#build-on-macos).
 
 [Tool setup](docs/TOOLS.md) · [Isolation limits](docs/ISOLATION.md) ·
 [Release notes](CHANGELOG.md)

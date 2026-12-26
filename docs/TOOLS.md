@@ -49,13 +49,18 @@ execution failure. Use [parser templates](PARSERS.md) for structured results.
 
 ## Environment runners
 
-Choose Direct, uv or mise in Projects → Project overrides. The launcher receives an absolute tool
-path. Use the information button on Checks to review discovered project executables. Confirm a
-trusted path before selecting it. Set global launcher paths in Tools if necessary.
+Open the gear in **Projects**. Choose **Direct**, **uv** or **mise** for each tool, then select
+**Save languages and tools**. The launcher receives an absolute tool path. In the execution plan,
+open **Details** and select **Use for project** to confirm a discovered path. Change global launcher
+paths under [Settings → Executables](DESKTOP.md#executable-paths).
 
 Burnish requests offline mode and disables environment synchronization for uv and automatic
 installation for mise. The sandbox still enforces the write and network restrictions. Shell profiles
 and user-level mise state may be unavailable. Use a direct path if a runner needs that state.
+
+If Doctor is slow with uv, check whether the project needs the runner. Outside a Python project, uv
+can spend most of the version probe locating Python, even for Ruff. Burnish starts the runner again
+for the check. Choose **Direct** only if the tool works without the runner's environment.
 
 ## Test a draft
 

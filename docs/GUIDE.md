@@ -82,7 +82,8 @@ Bun and a rustup toolchain with Clippy. The release build omits the GPUI test dr
 
 Run `python3 scripts/test-desktop.py` in a macOS graphical session to test English and Russian. It
 builds the debug desktop and CLI, runs Ruff in temporary projects and verifies comparisons, history,
-exclusions and cancellation while the CLI holds the queue.
+exclusions and cancellation while the CLI holds the queue. It also exercises replay and custom tool
+tests in both languages.
 
 ## Guides
 

@@ -58,8 +58,41 @@ to select multiple items, including names with commas. Remove a path with ×. An
 blocks the check. Select **Entire project** to check everything. Use **Preview files** to inspect a
 Git selection. See [the walkthrough](GUIDE.md#review-before-committing).
 
-Select **Doctor** to check the current plan. Each step shows its own status. Use **Details** to
-inspect the command and diagnostics. After correcting a missing path, run Doctor again.
+Select **Run Doctor** in the execution plan. Each step shows its own status. Use **Details** to
+inspect the command and diagnostics. After correcting a missing path, select **Refresh Doctor**.
+
+## Profiles and levels
+
+Expand a language in **Tools → Profiles** to see the checks in execution order. Select the pencil to
+edit a profile, or **+ Profile** to start one. Give it a name, add steps and select **Save**.
+Collapsing a language keeps the open draft. Closing the editor discards unsaved edits.
+
+| Section under Tools | Effect |
+| --- | --- |
+| Profiles | Edit the ordered list of presets. Arrows show the order of execution. |
+| Levels | Assign a profile to a language and level. Each choice saves immediately. |
+| Factory profiles | Copy a built-in profile and its presets without changing the original. |
+
+Copies appear in **Profiles**. Assign one in **Levels** to use it by default. For one project, open
+the gear in **Projects** and use its **Profiles** and **Levels** sections. Choose the dash in a
+project level to inherit the global assignment.
+
+## Executable paths
+
+Open **Settings → Executables**. Expand a checker or launcher to edit its path. Enter a trusted
+absolute path, select **Save** and confirm. **Reset path** removes the manual override after
+confirmation. **Detect** repeats automatic discovery. Project paths take priority.
+
+## Agent links
+
+Open **Agents** in the bundled app. **Skill scope** selects your home directory or one project for
+the Skill links. The CLI link always uses `~/.local/bin/burnish`.
+
+Select the link icon to create a link or the unlink icon to remove one. Check the destination before
+confirming. **Path occupied** means another file or link already uses that location. Burnish leaves
+it in place. A broken link to this installation can still be removed.
+
+**Running checks** lists desktop and CLI jobs. Use the stop button on a row to cancel that job.
 
 ## Find a project
 
