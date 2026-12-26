@@ -18,8 +18,10 @@ fn run_mode(row: &Value, l: Locale) -> String {
 }
 
 impl Workspace {
-    fn clear_project_history(&mut self, path: String) {
-        self.ask(
+    fn clear_project_history(&mut self, path: String, w: &mut Window, c: &mut Cx) {
+        self.danger(
+            self.locale
+                .t("Delete project history?", "Удалить историю проекта?"),
             format!(
                 "{}  {path}?",
                 self.locale.t(
@@ -27,6 +29,9 @@ impl Workspace {
                     "Удалить все проверки и закрепления для"
                 )
             ),
+            self.locale.t("Delete history", "Удалить историю"),
+            w,
+            c,
             move |s, w, c| {
                 s.call("clear_history", json!(path), w, c, move |s, _, w, c| {
                     if s.path() == path {
@@ -236,7 +241,7 @@ impl Workspace {
                         false,
                     )],
                     c,
-                    |s, path, _, _| s.clear_project_history(path),
+                    |s, path, w, c| s.clear_project_history(path, w, c),
                 ));
             let mut group = v_flex()
                 .border_1()

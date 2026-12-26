@@ -281,11 +281,22 @@ impl Workspace {
                     json!({"id":id,"expected":item,"project":self.path(),"disabled":!disabled}),
                 ),
             ] {
-                row = row.child(act(format!("{op}-{id}"), label, c, move |s, _, _| {
+                row = row.child(act(format!("{op}-{id}"), label, c, move |s, w, c| {
                     let data = payload.clone();
-                    s.ask(format!("{label} #{id}?"), move |s, w, c| {
+                    let title = format!("{label} #{id}?");
+                    let detail = format!(
+                        "{} · {}",
+                        string(&data["expected"]["rule"]),
+                        string(&data["expected"]["path"])
+                    );
+                    let apply = move |s: &mut Workspace, w: &mut Window, c: &mut Cx| {
                         s.call(op, data, w, c, |s, _, w, c| s.refresh_run(w, c))
-                    })
+                    };
+                    if op == "revoke" {
+                        s.danger(title, detail, label, w, c, apply)
+                    } else {
+                        s.ask(title, apply)
+                    }
                 }))
             }
             body = body.child(

@@ -473,14 +473,16 @@ impl Workspace {
                             "case-delete",
                             l.t("Delete", "Удалить"),
                             c,
-                            move |s, _, _| {
+                            move |s, w, c| {
                                 if let Some(b) = &s.desk.book {
-                                    s.ask(
+                                    s.danger(
                                         format!(
                                             "{} «{}»?",
                                             s.locale.t("Delete test", "Удалить тест"),
                                             b.tests[i].name
                                         ),
+                                        l.t("This removes the saved example and its expected findings.", "Burnish удалит сохранённый пример и ожидаемые замечания."),
+                                        l.t("Delete test","Удалить тест"),w,c,
                                         move |s, w, c| {
                                             if let Some(b) = &s.desk.book {
                                                 let mut next = b.tests.as_ref().clone();

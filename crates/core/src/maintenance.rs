@@ -262,6 +262,7 @@ pub fn project_data(
     let count = |sql: &str| tx.query_row(sql, [project], |row| row.get::<_, i64>(0));
     let runs = count("SELECT count(*) FROM runs WHERE project=?")?;
     let exclusions = count("SELECT count(*) FROM exclusions WHERE project=?")?;
+    let agents = count("SELECT count(*) FROM exclusions WHERE project=? AND author='Agent'")?;
     if reset {
         ensure!(
             count("SELECT count(*) FROM jobs WHERE project=?")? == 0,
@@ -302,7 +303,7 @@ pub fn project_data(
         tx.execute("DELETE FROM exclusions WHERE project=?", [project])?;
     }
     tx.commit()?;
-    Ok(serde_json::json!({"runs":runs,"exclusions":exclusions,"caches":caches}))
+    Ok(serde_json::json!({"runs":runs,"exclusions":exclusions,"agents":agents,"caches":caches}))
 }
 
 #[test]

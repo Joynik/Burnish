@@ -127,6 +127,62 @@ pub fn named(button: Button, name: impl Into<SharedString>) -> Button {
     button.accessibility_label(name.clone()).tooltip(name)
 }
 
+impl Workspace {
+    /// Only an explicit activation of the destructive button can run the action.
+    /// The dialog focuses the first control (Cancel). Escape and backdrop never commit.
+    pub fn danger(
+        &self,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        verb: &'static str,
+        w: &mut Window,
+        c: &mut Cx,
+        done: impl FnOnce(&mut Workspace, &mut Window, &mut Cx) + 'static,
+    ) {
+        use gpui_kit::component::{IconName, WindowExt};
+        use std::{cell::RefCell, rc::Rc};
+        let owner = c.weak_entity();
+        let cancel = self.locale.t("Cancel", "Отмена");
+        let (title, detail) = (title.into(), detail.into());
+        let pending = Rc::new(RefCell::new(Some(done)));
+        w.open_dialog(c, move |dialog, _, _| {
+            let owner = owner.clone();
+            let pending = pending.clone();
+            dialog
+                .centered()
+                .width(px(468.))
+                .overlay_closable(false)
+                .close_button(false)
+                .title(title.clone())
+                .child(div().text_sm().child(detail.clone()))
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("abort")
+                                .outline()
+                                .label(cancel)
+                                .on_click(|_, w, c| w.close_dialog(c)),
+                        )
+                        .child(
+                            Button::new("confirm")
+                                .danger()
+                                .icon(IconName::TriangleAlert)
+                                .label(verb)
+                                .on_click(move |_, w, c| {
+                                    if let Some(run) = pending.take() {
+                                        w.close_dialog(c);
+                                        let _ = owner.update(c, |s, c| run(s, w, c));
+                                    }
+                                }),
+                        ),
+                )
+        });
+    }
+}
+
 pub fn act(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -557,5 +613,54 @@ impl Workspace {
             )
         }
         bar
+    }
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::Workspace;
+    use gpui_kit::{AppContext, TestAppContext, WindowOptions, test::TestWindowExt};
+    #[gpui_kit::test]
+    async fn deleting_requires_explicit_confirmation(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        for action in ["escape", "enter", "abort", "confirm"] {
+            cx.update_window(handle, |_, w, c| {
+                workspace.update(c, |s, c| {
+                    s.danger(
+                        "Delete Atlas?",
+                        "Remove history",
+                        "Delete",
+                        w,
+                        c,
+                        |s, _, _| s.desk.notice = "Deleted".into(),
+                    )
+                });
+                w.render_frame(c);
+            })
+            .unwrap();
+            cx.update_window(handle, |_, w, c| {
+                w.render_frame(c);
+                assert!(w.try_find("confirm").is_some());
+                match action {
+                    "escape" | "enter" => w.press(action, c),
+                    _ => w.click(action, c),
+                }
+                w.render_frame(c);
+                assert!(w.try_find("confirm").is_none(), "{action}");
+                assert_eq!(
+                    workspace.read(c).desk.notice == "Deleted",
+                    action == "confirm"
+                );
+            })
+            .unwrap();
+        }
     }
 }

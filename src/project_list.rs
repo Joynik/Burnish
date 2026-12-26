@@ -77,8 +77,9 @@ impl Workspace {
             })
         }
     }
-    fn forget_project(&mut self, path: String) {
-        self.ask(
+    fn forget_project(&mut self, path: String, w: &mut Window, c: &mut Cx) {
+        self.danger(
+            self.locale.t("Forget project?", "Забыть проект?"),
             format!(
                 "{}  {path}?",
                 self.locale.t(
@@ -86,6 +87,9 @@ impl Workspace {
                     "Убрать из списка и удалить настройки"
                 )
             ),
+            self.locale.t("Forget project", "Забыть проект"),
+            w,
+            c,
             move |s, w, c| {
                 let mut next = s.desk.settings.clone();
                 crate::projects::remove(&mut next["projects"], &path);
@@ -287,7 +291,7 @@ impl Workspace {
                                     c,
                                     move |s, key, w, c| match key {
                                         Some(id) => s.load_run(id, level, w, c),
-                                        None => s.forget_project(remove.clone()),
+                                        None => s.forget_project(remove.clone(), w, c),
                                     },
                                 )),
                         ),

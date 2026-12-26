@@ -1,5 +1,5 @@
 use super::*;
-fn bytes(n: u64) -> String {
+pub(super) fn bytes(n: u64) -> String {
     format!("{:.2} MB", n as f64 / 1048576.)
 }
 pub(super) fn local_time(v: &Value) -> String {
@@ -187,9 +187,11 @@ impl Workspace {
                         "clear-cache",
                         l.t("Clear cache", "Очистить кеш"),
                         c,
-                        move |s, _, _| {
-                            s.ask(
-                                l.t("Remove cached tool data?", "Удалить кеш инструментов?"),
+                        move |s, w, c| {
+                            s.danger(
+                                l.t("Clear the tool cache?", "Очистить кеш инструментов?"),
+                                l.t("This clears cached data for all projects. Future checks may take longer.", "Burnish удалит кеши всех проектов. Следующие проверки могут занять больше времени."),
+                                l.t("Clear cache","Очистить кеш"), w,c,
                                 |s, w, c| {
                                     s.call("clear_cache", Value::Null, w, c, |s, v, w, c| {
                                         s.desk.notice = format!(

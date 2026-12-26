@@ -173,45 +173,94 @@ impl Workspace {
     pub fn usage_view(&self, c: &Cx) -> Div {
         let l = self.locale;
         let data = &self.desk.data;
-        let mut body = stack().child(title(format!(
-            "{} · {}     {} · {}",
-            l.t("Runs", "Проверки"),
-            data["runs"],
-            l.t("Exclusions", "Исключения"),
-            data["exclusions"]
-        )));
-        for item in rows(&data["caches"]) {
-            body = body.child(code(format!("{}  {} B", string(&item[0]), item[1]), c))
+        if data.is_null() {
+            return div();
         }
-        body.child(
-            line().children(
-                [
-                    (
-                        "revoke_agents",
-                        l.t("Revoke agent exclusions", "Отозвать исключения агентов"),
-                    ),
-                    (
-                        "reset_project",
-                        l.t(
-                            "Delete runs, pins, exclusions and caches",
-                            "Удалить историю, базу, исключения и кеши",
-                        ),
-                    ),
-                ]
-                .map(|(op, label)| {
-                    act(op, label, c, move |s, _, _| {
-                        s.ask(format!("{label} · {}?", s.desk.local), move |s, w, c| {
-                            s.call(op, json!(s.desk.local), w, c, |s, _, w, c| {
-                                if s.desk.local == s.path() {
-                                    s.reset(w, c)
-                                }
-                                s.usage(w, c)
-                            })
-                        })
+        let caches = rows(&data["caches"]);
+        let size =
+            crate::preferences::bytes(caches.iter().filter_map(|item| item[1].as_u64()).sum());
+        let runs = &data["runs"];
+        let exclusions = &data["exclusions"];
+        let agents = &data["agents"];
+        let metrics = h_flex().gap_4().children(
+            [
+                (l.t("Runs", "Проверки"), runs.to_string()),
+                (l.t("Exclusions", "Исключения"), exclusions.to_string()),
+                (l.t("Cache", "Кеш"), size.clone()),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (label, value))| {
+                stack()
+                    .gap_1()
+                    .flex_1()
+                    .when(i > 0, |v| {
+                        v.pl_4().border_l_1().border_color(c.theme().border)
                     })
-                }),
-            ),
-        )
+                    .child(hint(label, c))
+                    .child(title(value))
+            }),
+        );
+        let revoke = l.t("Revoke", "Отозвать");
+        let delete = l.t("Delete data", "Удалить данные");
+        let project = &self.desk.local;
+        let name = project.rsplit('/').next().unwrap_or(project);
+        let confirm = |op, heading: String, detail: String, verb| {
+            act(op, format!("{verb}…"), c, move |s, w, c| {
+                let project = s.desk.local.clone();
+                s.danger(
+                    heading.clone(),
+                    format!("{detail}\n\n{project}"),
+                    verb,
+                    w,
+                    c,
+                    move |s, w, c| {
+                        s.call(op, json!(project), w, c, |s, _, w, c| {
+                            if s.desk.local == s.path() {
+                                s.reset(w, c)
+                            }
+                            s.usage(w, c)
+                        })
+                    },
+                )
+            })
+        };
+        let row = |title: &'static str, subtitle: String, button: Button| {
+            h_flex()
+                .gap_3()
+                .border_t_1()
+                .border_color(c.theme().border)
+                .pt_4()
+                .child(
+                    stack()
+                        .flex_1()
+                        .gap_1()
+                        .child(title)
+                        .child(hint(subtitle, c)),
+                )
+                .child(button)
+        };
+        let summary = format!(
+            "{} · {runs}    {} · {exclusions}    {} · {size}",
+            l.t("Runs", "Проверки"),
+            l.t("Exclusions", "Исключения"),
+            l.t("Cache", "Кеш")
+        );
+        card(c).gap_4().child(metrics)
+            .when(!caches.is_empty(),|v|v.child(line().children(caches.iter().map(|item|{
+                code(format!("{}  {}",string(&item[0]),crate::preferences::bytes(item[1].as_u64().unwrap_or_default())),c)
+            }))))
+            .child(row(l.t("Agent exclusions","Исключения агентов"),
+                format!("{agents} {} {exclusions}",l.t("of","из")),
+                confirm("revoke_agents",format!("{} «{name}»?",l.t("Revoke agent exclusions for","Отозвать исключения агентов для")),
+                    format!("{} · {agents}",l.t("Only exclusions created by agents will be removed","Будут удалены только исключения агентов")),revoke)
+                    .disabled(agents==0)))
+            .child(row(l.t("Data deletion","Удаление данных"),
+                l.t("History, pinned baselines, exclusions and cache","История, закреплённые базы, исключения и кеш").into(),
+                confirm("reset_project",format!("{} «{name}»?",l.t("Delete data for","Удалить данные")),
+                    format!("{summary}\n{}",l.t("Pinned baselines will also be removed. Project files and settings will stay intact. This cannot be undone.",
+                      "Закреплённые базы тоже будут удалены. Файлы и настройки проекта сохранятся. Отменить удаление нельзя.")),delete)
+                    .text_color(c.theme().danger)))
     }
     pub fn scoped(&self) -> &Value {
         if self.desk.local.is_empty() {
@@ -272,11 +321,19 @@ impl Workspace {
                         format!("del-{name}"),
                         l.t("Remove", "Удалить"),
                         c,
-                        move |s, _, _| {
+                        move |s, w, c| {
                             let mut next = s.desk.settings.clone();
                             remove(&mut scope(&mut next, &s.desk.local)["variables"], &name);
-                            s.ask(
-                                format!("{} {name}?", l.t("Remove", "Удалить")),
+                            s.danger(
+                                format!("{} {name}?", l.t("Remove variable", "Удалить переменную")),
+                                if s.desk.local.is_empty() {
+                                    l.t("Global settings", "Общие настройки")
+                                } else {
+                                    &s.desk.local
+                                },
+                                l.t("Remove variable", "Удалить переменную"),
+                                w,
+                                c,
                                 move |s, w, c| s.save(next, w, c),
                             )
                         },
