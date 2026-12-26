@@ -245,3 +245,38 @@ fn stale_desktop_save_cannot_restore_revoked_trust() {
     assert_eq!(saved["tools"]["sample"]["trusted"], false);
     assert_eq!(saved["dark"], true);
 }
+
+#[test]
+fn desktop_doctor_keeps_later_steps_when_one_program_is_missing() {
+    if std::env::var_os("BURNISH_PLAN_FIXTURE").is_none() {
+        let t = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "desktop_doctor_keeps_later_steps_when_one_program_is_missing",
+                "--nocapture",
+            ])
+            .env("BURNISH_PLAN_FIXTURE", "1")
+            .env("BURNISH_HOME", t.path().join("state"))
+            .current_dir(t.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        return;
+    }
+    let project = std::env::current_dir().unwrap().join("demo");
+    std::fs::create_dir(&project).unwrap();
+    let mut settings = dispatch("load", Value::Null).unwrap();
+    settings["paths"]["ty"] = json!(project.join("missing"));
+    settings["presets"]["ty-local"] = json!({});
+    settings["profiles"]["demo"] = json!(["ty-local", "ruff-light"]);
+    dispatch("save", settings).unwrap();
+    let req = json!({"project":project,"level":"light","profile":"demo","path":[]});
+    let plan = dispatch("explain", req.clone()).unwrap();
+    assert!(plan[1]["version"].as_str().unwrap_or_default().is_empty());
+    let checked = dispatch("plan_doctor", req.clone()).unwrap();
+    assert_eq!(checked[0]["probe"], "missing");
+    assert_eq!(checked[1]["probe"], "ready");
+    assert!(!checked[1]["version"].as_str().unwrap().is_empty());
+    assert!(dispatch("doctor", req).is_err());
+}

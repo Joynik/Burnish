@@ -219,7 +219,12 @@ impl Workspace {
         body = body.child(
             h_flex()
                 .gap_2()
-                .child(act("doctor", "Doctor", c, |s, w, c| s.preview("doctor", w, c)).ghost())
+                .child(
+                    act("doctor", "Doctor", c, |s, w, c| {
+                        s.preview("plan_doctor", w, c)
+                    })
+                    .ghost(),
+                )
                 .child(div().flex_1())
                 .child(nav("home-history", l.t("History", "История"), Page::History, c).ghost()),
         );

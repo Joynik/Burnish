@@ -216,8 +216,10 @@ impl Workspace {
                 .disabled(self.needs_path(c)),
             )
             .child(
-                act("doctor", "Doctor", c, |s, w, c| s.preview("doctor", w, c))
-                    .disabled(self.needs_path(c)),
+                act("doctor", "Doctor", c, |s, w, c| {
+                    s.preview("plan_doctor", w, c)
+                })
+                .disabled(self.needs_path(c)),
             )
     }
     fn scope_switch(&self, k: &'static str, label: &'static str, c: &Cx) -> Switch {
@@ -493,131 +495,261 @@ impl Workspace {
     }
     pub fn plan(&self, c: &Cx) -> Div {
         let l = self.locale;
-        let mut body = stack().child(
-            line()
-                .child(nav(
-                    "edit-scope",
-                    l.t("Edit scope", "Область проверки"),
-                    Page::Scope,
-                    c,
-                ))
-                .child(self.preview_buttons(c)),
-        );
         let data = &self.desk.data["value"];
+        let top = line().child(nav(
+            "edit-scope",
+            l.t("Edit scope", "Область проверки"),
+            Page::Scope,
+            c,
+        ));
         if self.desk.data["op"] == "git_files" {
-            return body
+            return stack()
+                .child(top.child(self.preview_buttons(c)))
                 .child(title(format!("Git · {}", rows(data).len())))
                 .child(code(
                     rows(data).iter().map(string).collect::<Vec<_>>().join("\n"),
                     c,
                 ));
         }
+        let checked = self.desk.data["op"] == "plan_doctor";
+        let ready = rows(data)
+            .iter()
+            .filter(|row| row["probe_error"].is_null())
+            .count();
+        let count = rows(data).len();
+        let mut body = stack().child(
+            top.child(hint(format!("{} · {count}", l.t("Steps", "Шаги")), c))
+                .child(div().flex_1())
+                .when(checked, |v| {
+                    v.child(
+                        div()
+                            .text_color(if ready == count {
+                                c.theme().success
+                            } else {
+                                c.theme().warning
+                            })
+                            .child(format!(
+                                "{} · {ready} / {count}",
+                                l.t("Available", "Доступно")
+                            )),
+                    )
+                })
+                .child(
+                    act(
+                        "doctor",
+                        if checked {
+                            l.t("Refresh Doctor", "Обновить Doctor")
+                        } else {
+                            l.t("Run Doctor", "Запустить Doctor")
+                        },
+                        c,
+                        |s, w, c| s.preview("plan_doctor", w, c),
+                    )
+                    .disabled(self.desk.busy),
+                ),
+        );
+        let mut list = v_flex().rounded_xl().bg(c.theme().sidebar);
         for (i, row) in rows(data).iter().enumerate() {
-            let mut step = card(c)
-                .child(title(format!(
-                    "{}    /    {} → {}",
-                    string(&row["tool"]),
-                    string(&row["profile"]),
-                    string(&row["preset"])
-                )))
-                .child(code(string(&row["executable"]), c))
-                .child(hint(
-                    format!(
-                        "{}   {}  ·  {}",
-                        string(&row["version"]),
-                        l.label(&string(&row["source"])),
-                        string(&row["directory"])
-                    ),
-                    c,
-                ));
-            for (j, p) in rows(&row["candidates"])
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| **p != row["executable"])
-            {
-                let tool = string(&row["tool"]);
-                let path = string(p);
-                step = step.child(line().child(code(path.clone(), c)).child(act(
-                    format!("trust-{i}-{j}"),
-                    l.t("Use for project", "Для проекта"),
-                    c,
-                    move |s, _, _| {
-                        let mut next = s.desk.settings.clone();
-                        next["projects"][s.path()]["paths"][&tool] = json!(path);
-                        s.ask(
-                            format!(
-                                "{}  {}",
-                                l.t("Trust executable?", "Доверять программе?"),
-                                path
-                            ),
-                            move |s, w, c| {
-                                s.go(Page::Scope, w, c);
-                                s.save(next, w, c)
-                            },
+            let expanded = self.desk.data["expanded"] == i;
+            let (label, color) = match row["probe"].as_str() {
+                Some("missing") => (l.t("Not found", "Не найден"), c.theme().warning),
+                Some("failed") => (l.t("Failed", "Ошибка"), c.theme().danger),
+                Some("ready") => (l.t("Ready", "Готов"), c.theme().success),
+                Some("validated") => (l.t("Validated", "Настройки верны"), c.theme().foreground),
+                _ => (
+                    l.t("Not checked", "Не проверено"),
+                    c.theme().muted_foreground,
+                ),
+            };
+            let missing = row["probe"] == "missing";
+            let tool =
+                crate::report_bar::tool_name(row["tool"].as_str().unwrap_or_default()).to_owned();
+            let summary = h_flex()
+                .gap_3()
+                .px_4()
+                .py_3()
+                .child(hint((i + 1).to_string(), c).w_5())
+                .child(div().w_32().min_w_0().truncate().child(tool))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().child(string(&row["preset"])))
+                        .child(hint(string(&row["profile"]), c).truncate()),
+                )
+                .child(
+                    v_flex()
+                        .w_40()
+                        .child(div().text_color(color).child(label))
+                        .when(!string(&row["version"]).is_empty(), |v| {
+                            v.child(hint(string(&row["version"]), c).truncate())
+                        }),
+                )
+                .child(
+                    act(
+                        format!("details-{i}"),
+                        if expanded {
+                            l.t("Hide", "Скрыть")
+                        } else {
+                            l.t("Details", "Подробнее")
+                        },
+                        c,
+                        move |s, _, _| {
+                            s.desk.data["expanded"] = if expanded { Value::Null } else { json!(i) }
+                        },
+                    )
+                    .ghost()
+                    .w_32()
+                    .icon(if expanded {
+                        I::ChevronUp
+                    } else {
+                        I::ChevronDown
+                    }),
+                );
+            let mut item = v_flex()
+                .when(i > 0, |v| v.border_t_1().border_color(c.theme().border))
+                .child(summary);
+            if let Some(error) = row["probe_error"].as_str() {
+                item = item.child(
+                    line()
+                        .px_4()
+                        .pb_3()
+                        .child(
+                            hint(
+                                if missing {
+                                    string(&row["executable"])
+                                } else {
+                                    error.to_owned()
+                                },
+                                c,
+                            )
+                            .min_w_0()
+                            .flex_1(),
                         )
-                    },
-                )))
+                        .when(missing, |v| {
+                            v.child(act(
+                                format!("locate-step-{i}"),
+                                l.t("Set path…", "Указать путь…"),
+                                c,
+                                |s, w, c| {
+                                    let path = s.path();
+                                    if s.desk.settings["projects"][&path].is_object() {
+                                        s.visit(Page::Project, path, w, c)
+                                    } else {
+                                        s.go(Page::Locations, w, c)
+                                    }
+                                },
+                            ))
+                        }),
+                );
             }
-            for note in rows(&row["notes"]) {
-                step = step.child(l.warning(&string(note)))
+            if expanded {
+                item = item.child(self.plan_detail(i, row, c));
             }
-            let detail = self.desk.data["expanded"] == i;
-            step = step
-                .child(facts(
-                    l,
-                    row,
-                    &[
-                        ("runner", "Runner", "Запуск"),
-                        ("launcher", "Launcher", "Программа запуска"),
-                        ("catalog", "Catalog", "Каталог"),
-                        ("profile_source", "Profile source", "Источник профиля"),
-                        (
-                            "definition_source",
-                            "Definition source",
-                            "Источник настроек",
-                        ),
-                    ],
-                    c,
-                ))
-                .child(facts(
-                    l,
-                    &row["coverage"],
-                    &[
-                        ("requested", "Requested selectors", "Запрошено селекторов"),
-                        (
-                            "catalog_matches",
-                            "Catalog matches",
-                            "Совпадения в каталоге",
-                        ),
-                        (
-                            "verified_active",
-                            "Verified active",
-                            "Подтверждено активных",
-                        ),
-                        ("missing", "Missing", "Не найдены"),
-                        (
-                            "preview_required",
-                            "Preview required",
-                            "Нужен режим preview",
-                        ),
-                    ],
-                    c,
-                ));
-            step = step.child(line().child(act(
-                format!("details-{i}"),
-                if detail {
-                    l.t("Hide details", "Скрыть детали")
-                } else {
-                    l.t("Show full plan", "Показать все параметры")
-                },
+            list = list.child(item);
+        }
+        body = body.child(list);
+        body
+    }
+    fn plan_detail(&self, i: usize, row: &Value, c: &Cx) -> Div {
+        let l = self.locale;
+        let mut step = stack()
+            .px_4()
+            .pb_4()
+            .child(code(string(&row["executable"]), c))
+            .child(hint(
+                format!(
+                    "{}  ·  {}",
+                    l.label(&string(&row["source"])),
+                    string(&row["directory"])
+                ),
+                c,
+            ));
+        for (j, p) in rows(&row["candidates"])
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| **p != row["executable"])
+        {
+            let tool = string(&row["tool"]);
+            let path = string(p);
+            step = step.child(line().child(code(path.clone(), c)).child(act(
+                format!("trust-{i}-{j}"),
+                l.t("Use for project", "Для проекта"),
                 c,
                 move |s, _, _| {
-                    s.desk.data["expanded"] = if detail { Value::Null } else { json!(i) }
+                    let mut next = s.desk.settings.clone();
+                    next["projects"][s.path()]["paths"][&tool] = json!(path);
+                    s.ask(
+                        format!(
+                            "{}  {}",
+                            l.t("Trust executable?", "Доверять программе?"),
+                            path
+                        ),
+                        move |s, w, c| {
+                            s.go(Page::Scope, w, c);
+                            s.save(next, w, c)
+                        },
+                    )
                 },
-            )));
-            body = body.child(step.when(detail, |v| v.child(code(format!("{row:#}"), c))));
+            )))
         }
-        body
+        for note in rows(&row["notes"]) {
+            step = step.child(l.warning(&string(note)))
+        }
+        step = step
+            .child(facts(
+                l,
+                row,
+                &[
+                    ("runner", "Runner", "Запуск"),
+                    ("launcher", "Launcher", "Программа запуска"),
+                    ("catalog", "Catalog", "Каталог"),
+                    ("profile_source", "Profile source", "Источник профиля"),
+                    (
+                        "definition_source",
+                        "Definition source",
+                        "Источник настроек",
+                    ),
+                ],
+                c,
+            ))
+            .child(facts(
+                l,
+                &row["coverage"],
+                &[
+                    ("requested", "Requested selectors", "Запрошено селекторов"),
+                    (
+                        "catalog_matches",
+                        "Catalog matches",
+                        "Совпадения в каталоге",
+                    ),
+                    (
+                        "verified_active",
+                        "Verified active",
+                        "Подтверждено активных",
+                    ),
+                    ("missing", "Missing", "Не найдены"),
+                    (
+                        "preview_required",
+                        "Preview required",
+                        "Нужен режим preview",
+                    ),
+                ],
+                c,
+            ));
+
+        let raw = self.desk.data["raw"] == i;
+        step.child(line().child(act(
+            format!("raw-{i}"),
+            if raw {
+                l.t("Hide JSON", "Скрыть JSON")
+            } else {
+                l.t("Show full plan", "Показать все параметры")
+            },
+            c,
+            move |s, _, _| s.desk.data["raw"] = if raw { Value::Null } else { json!(i) },
+        )))
+        .when(raw, |v| v.child(code(format!("{row:#}"), c)))
     }
 }
 

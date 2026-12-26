@@ -11,6 +11,8 @@
 
 ### Changed
 
+- Run Doctor from the execution plan and inspect each step independently. An unavailable tool no
+  longer hides diagnostics for the remaining steps.
 - Select files and folders explicitly, including paths with commas from the system picker. Empty
   selections cannot start a project-wide check.
 - Speed up repeated desktop and CLI checks by reusing stable Doctor probes. Run Doctor manually to

@@ -76,7 +76,13 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
     let root = engine::home()?;
     if matches!(
         op,
-        "check" | "explain" | "doctor" | "git_files" | "preview_tool" | "preview_preset"
+        "check"
+            | "explain"
+            | "doctor"
+            | "plan_doctor"
+            | "git_files"
+            | "preview_tool"
+            | "preview_preset"
     ) && let Some(project) = data["project"].as_str()
     {
         engine::validate_storage(&Path::new(project).canonicalize()?, &root)?;
@@ -212,7 +218,7 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
             }
             Ok(json!(rows))
         }
-        "check" | "explain" | "doctor" => {
+        "check" | "explain" | "doctor" | "plan_doctor" => {
             let policy: crate::quality::Policy =
                 serde_json::from_value(data.get("policy").cloned().unwrap_or_else(|| json!({})))?;
             let mut req: Request = serde_json::from_value(data)?;
@@ -224,6 +230,33 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
                 )
             } else {
                 let mut steps = plan::build(&req, &settings)?;
+                if op == "plan_doctor" {
+                    // Diagnostic rows are independent. The execution preflight remains strict.
+                    let mut rows = Vec::with_capacity(steps.len());
+                    for step in &mut steps {
+                        let result = crate::doctor::inspect(
+                            std::slice::from_mut(step),
+                            &settings,
+                            &req.project,
+                        );
+                        let mut row = json!(step);
+                        row["probe"] = match result {
+                            Ok(()) if step.version.is_empty() => "validated",
+                            Ok(()) => "ready",
+                            Err(e) => {
+                                row["probe_error"] = json!(format!("{e:#}"));
+                                if !step.executable.is_absolute() || !step.executable.is_file() {
+                                    "missing"
+                                } else {
+                                    "failed"
+                                }
+                            }
+                        }
+                        .into();
+                        rows.push(row);
+                    }
+                    return Ok(Value::Array(rows));
+                }
                 if op == "doctor" {
                     crate::doctor::inspect(&mut steps, &settings, &req.project)?;
                 }
