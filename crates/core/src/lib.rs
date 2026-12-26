@@ -27,6 +27,7 @@ pub mod packs;
 pub mod parser;
 pub mod plan;
 pub mod quality;
+pub mod replay;
 mod ruff;
 pub mod sandbox;
 pub mod settings;

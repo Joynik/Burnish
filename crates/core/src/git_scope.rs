@@ -46,6 +46,11 @@ struct Git<'a> {
 }
 impl Git<'_> {
     fn command(&self, work: &Path, args: &[&str]) -> Result<String> {
+        let timeout = if args.first() == Some(&"status") {
+            2
+        } else {
+            60
+        };
         let args: Vec<_> = [
             "--no-optional-locks",
             "--literal-pathspecs",
@@ -58,7 +63,7 @@ impl Git<'_> {
         .chain(args.iter().copied())
         .map(OsStr::new)
         .collect();
-        let out = sandbox::timed(self.project, work, self.executable, &args, 60)?;
+        let out = sandbox::timed(self.project, work, self.executable, &args, timeout)?;
         ensure!(
             out.status.success(),
             "Git scope failed: {}",
@@ -91,14 +96,9 @@ fn ranges_for(patch: &str, index: usize, sign: char) -> Result<Vec<(u64, u64)>> 
         .collect()
 }
 
-pub fn select(
-    project: &Path,
-    temp: &Path,
-    options: &GitOptions,
-    configured: Option<&str>,
-) -> Result<Selection> {
+fn binary(configured: Option<&str>) -> &Path {
     let tools = Path::new("/Library/Developer/CommandLineTools/usr/bin/git");
-    let executable = configured
+    configured
         .filter(|s| !s.is_empty())
         .map(Path::new)
         .unwrap_or_else(|| {
@@ -107,7 +107,47 @@ pub fn select(
             } else {
                 Path::new("/usr/bin/git")
             }
-        });
+        })
+}
+
+// Do not save file names, remote URLs or the contents of the working tree.
+pub(crate) fn state(project: &Path, temp: &Path) -> Option<String> {
+    if !project.ancestors().any(|p| p.join(".git").exists()) {
+        return None;
+    }
+    let git = Git {
+        project,
+        temp,
+        executable: binary(None),
+    };
+    let status = git
+        .read(&[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--no-ahead-behind",
+            "--untracked-files=normal",
+            "--ignore-submodules=all",
+        ])
+        .ok()?;
+    let mut lines = status.lines();
+    let oid = lines.next()?.strip_prefix("# branch.oid ")?;
+    let branch = lines.next()?.strip_prefix("# branch.head ")?;
+    let suffix = if lines.any(|l| !l.starts_with("# ")) {
+        " *"
+    } else {
+        ""
+    };
+    Some(format!("{branch} · {oid}{suffix}"))
+}
+
+pub fn select(
+    project: &Path,
+    temp: &Path,
+    options: &GitOptions,
+    configured: Option<&str>,
+) -> Result<Selection> {
+    let executable = binary(configured);
     ensure!(
         executable.is_absolute() && executable.is_file(),
         "Git executable unavailable"

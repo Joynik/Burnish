@@ -47,6 +47,26 @@ always probe again. Launchers, script wrappers and installed catalog packs use f
 Burnish still checks paths, trust and isolation on every run. Doctor caching does not reuse findings
 or enable incremental checks. Set the cache quota to zero to disable reuse.
 
+## Replay a check
+
+```sh
+burnish history
+burnish replay 42
+burnish replay 42 --saved
+burnish replay 42 --saved --run
+```
+
+Without `--run`, the CLI prints a JSON preview. Review the project, scope, selected settings and
+differences. For rule changes, compare the `added` and `removed` arrays even when counts match. Use
+`--accept-changes` with `--run` only after reviewing differences or a missing snapshot. A changed
+custom command also requires `--accept-commands`. Neither option grants trust. Review the live
+definition in the tool editor first.
+
+The default uses current profiles. `--saved` applies the recorded tool selection and effective
+presets once. Both modes use the original request scope, current files, installed tools and live
+command definitions. A replay creates a new run and never reassigns a session name. A named
+comparison uses the original comparison run ID. That run must still exist.
+
 ## Read saved results
 
 ```sh

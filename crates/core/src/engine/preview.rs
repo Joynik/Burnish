@@ -132,6 +132,7 @@ pub fn preview_preset(draft: Draft) -> Result<Value> {
             worker.run(&mut plan, None, &[], false, &mut Timings::default())?
         };
         let run = Run {
+            snapshot: None,
             id: 0,
             project: project.display().to_string(),
             plan,

@@ -93,6 +93,7 @@ pub struct StepTime {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Timings {
+    pub arguments: std::collections::BTreeMap<String, Vec<String>>,
     pub git_ms: u64,
     pub reference_ms: u64,
     pub history_ms: u64,
@@ -111,6 +112,8 @@ fn elapsed(start: Instant) -> u64 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Run {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<Box<crate::replay::Snapshot>>,
     #[serde(default)]
     pub timings: Option<Timings>,
     #[serde(default)]
@@ -128,6 +131,71 @@ pub struct Run {
     pub plan: Vec<Step>,
     pub reports: Vec<Report>,
 }
+pub(crate) fn scope(
+    req: &Request,
+    project: &Path,
+    temp: &Path,
+    settings: &Settings,
+) -> Result<(Option<crate::git_scope::Selection>, Vec<String>)> {
+    let mut targets = vec![];
+    for target in &req.path {
+        let path = project.join(target).canonicalize()?;
+        ensure!(path.starts_with(project), "target outside project");
+        targets.push(path.to_string_lossy().into_owned());
+    }
+    ensure!(
+        !req.git.lines || req.git.active(),
+        "--lines needs --staged, --changed or --since"
+    );
+
+    let selection = if req.git.active() {
+        ensure!(
+            req.path.is_empty(),
+            "Git scope conflicts with explicit paths"
+        );
+        let scope = crate::git_scope::select(
+            project,
+            temp,
+            &req.git,
+            settings.paths.get("git").map(String::as_str),
+        )?;
+        targets = scope
+            .files
+            .iter()
+            .map(|p| project.join(p).display().to_string())
+            .collect();
+        Some(scope)
+    } else {
+        None
+    };
+    Ok((selection, targets))
+}
+
+pub(crate) fn checked_plan(
+    req: &Request,
+    settings: &Settings,
+    check_root: &Path,
+    selection: Option<&crate::git_scope::Selection>,
+    saved: Option<&[Step]>,
+) -> Result<Vec<Step>> {
+    let mut plan = crate::replay::build(req, settings, check_root, saved)?;
+    if let Some(scope) = selection {
+        plan.retain(|step| {
+            !scope
+                .targets(step, settings.tools.contains_key(&step.tool))
+                .is_empty()
+        });
+        ensure!(!plan.is_empty(), "no matching tools for changed files");
+    }
+    if req.git.review || req.comparison.save_as.is_some() || req.comparison.compare.is_some() {
+        ensure!(
+            !plan.iter().any(|s| s.settings.project_mode),
+            "external project settings cannot be compared"
+        );
+    }
+    Ok(plan)
+}
+
 pub fn execute(req: &Request) -> Result<Run> {
     execute_from(req, crate::outcome::Source::Cli)
 }
@@ -158,6 +226,16 @@ pub fn execute_tracked(
     registered: impl FnOnce(i64),
     progress: &dyn Fn(Progress<'_>),
 ) -> Result<Run> {
+    execute_inner(req, source, registered, progress, None)
+}
+
+pub(crate) fn execute_inner(
+    req: &Request,
+    source: crate::outcome::Source,
+    registered: impl FnOnce(i64),
+    progress: &dyn Fn(Progress<'_>),
+    replay: Option<&crate::replay::Preview>,
+) -> Result<Run> {
     let started = Instant::now();
     req.comparison.validate()?;
     let project = req.project.canonicalize()?;
@@ -166,12 +244,6 @@ pub fn execute_tracked(
     storage(&project, &root)?;
     let guard = store::location_guard(&root, false)?;
     let settings = Settings::load_locked(&root)?;
-    let mut targets = vec![];
-    for target in &req.path {
-        let path = project.join(target).canonicalize()?;
-        ensure!(path.starts_with(&project), "target outside project");
-        targets.push(path.to_string_lossy().into_owned());
-    }
     let temp = settings.directory(&root, "temporary")?;
     storage(&project, &temp)?;
     let db = store::open(&root, &project, &settings)?;
@@ -182,54 +254,38 @@ pub fn execute_tracked(
     let queued = Instant::now();
     let job = crate::jobs::Job::start_notifying(&db, &root, &project, source, registered)?;
     timings.queue_ms = elapsed(queued);
-    drop(guard);
-    ensure!(
-        !req.git.lines || req.git.active(),
-        "--lines needs --staged, --changed or --since"
-    );
-    let git_start = Instant::now();
-    let selection = if req.git.active() {
+    let settings = if let Some(preview) = replay {
+        preview.validate_source(&db)?;
+        let live = Settings::load_locked(&root)?;
         ensure!(
-            req.path.is_empty(),
-            "Git scope conflicts with explicit paths"
+            live.directory(&root, "temporary")? == temp && live.database == settings.database,
+            "storage changed; refresh replay"
         );
-        let scope = crate::git_scope::select(
-            &project,
-            &temp,
-            &req.git,
-            settings.paths.get("git").map(String::as_str),
-        )?;
-        targets = scope
-            .files
-            .iter()
-            .map(|p| project.join(p).display().to_string())
-            .collect();
-        Some(scope)
+        live
     } else {
-        None
+        settings
     };
+    drop(guard);
+    let git_start = Instant::now();
+    let (selection, targets) = scope(req, &project, &temp, &settings)?;
     timings.git_ms = elapsed(git_start);
     let setup = Instant::now();
     let check_root = selection
         .as_ref()
         .map_or(project.as_path(), |scope| scope.root.as_path());
-    let mut plan = plan::build_in(req, &settings, check_root)?;
-    if let Some(scope) = &selection {
-        plan.retain(|step| {
-            !scope
-                .targets(step, settings.tools.contains_key(&step.tool))
-                .is_empty()
-        });
-        ensure!(!plan.is_empty(), "no matching tools for changed files");
-    }
-    if req.git.review || req.comparison.save_as.is_some() || req.comparison.compare.is_some() {
-        ensure!(
-            !plan.iter().any(|s| s.settings.project_mode),
-            "external project settings cannot be compared"
-        );
-    }
+    let mut plan = checked_plan(
+        req,
+        &settings,
+        check_root,
+        selection.as_ref(),
+        replay.and_then(|p| p.saved_plan()),
+    )?;
+
     timings.setup_ms += elapsed(setup);
     let cache = settings.directory(&root, "cache")?;
+    if let Some(preview) = replay {
+        preview.check_plan(&plan, check_root)?;
+    }
     if !req.no_doctor {
         let probe = Instant::now();
         timings.doctor_reused = crate::doctor::preflight(
@@ -239,6 +295,21 @@ pub fn execute_tracked(
             (settings.cache_mb > 0).then_some(cache.as_path()),
         )?;
         timings.doctor_ms = Some(elapsed(probe));
+    }
+    let snapshot = crate::replay::capture(
+        req,
+        &plan,
+        crate::replay::Paths {
+            project: &project,
+            root: check_root,
+            temp: &temp,
+            cache: &cache,
+        },
+        &settings,
+        replay,
+    );
+    if let Some(preview) = replay {
+        preview.check_environment(&snapshot, &plan, &targets)?;
     }
     let mut warning = plan
         .iter()
@@ -319,6 +390,7 @@ pub fn execute_tracked(
                 .join(" ")
         );
         Some(Run {
+            snapshot: None,
             id: 0,
             timings: Some(base_times),
             git_scope: Some(serde_json::json!({"reference":git.base,"ranges":before.lines})),
@@ -352,6 +424,7 @@ pub fn execute_tracked(
     }
     timings.total_ms = elapsed(started);
     let mut run = Run {
+        snapshot: Some(Box::new(snapshot)),
         timings: Some(timings),
         git_scope: selection.as_ref().map(|scope| {
             let mut meta = serde_json::json!({"options":req.git,"ranges":scope.lines});
@@ -492,11 +565,12 @@ impl Worker<'_> {
                     settings,
                 };
                 let adapter = crate::adapters::resolve(&step.tool, settings)?;
+                let recorded = timings.arguments.entry(step.tool.clone()).or_default();
                 if incremental && step.tool == "ruff" && !settings.tools.contains_key("ruff") {
                     adapter.validate(step, !step_targets.is_empty())?;
-                    crate::incremental::run(&ctx, &mut reused)
+                    crate::incremental::run(&ctx, &mut reused, recorded)
                 } else {
-                    crate::adapters::execute(adapter.as_ref(), &ctx)
+                    crate::adapters::execute_observed(adapter.as_ref(), &ctx, recorded)
                 }
             })();
             let mut report = res.unwrap_or_else(|e| Report {

@@ -45,9 +45,14 @@ fn inventory(c: &Context<'_>) -> Result<Option<Vec<String>>> {
             .collect(),
     ))
 }
-pub fn run(c: &Context<'_>, reused: &mut usize) -> Result<Report> {
-    let normal =
-        || crate::adapters::execute(crate::adapters::resolve("ruff", c.settings)?.as_ref(), c);
+pub fn run(c: &Context<'_>, reused: &mut usize, recorded: &mut Vec<String>) -> Result<Report> {
+    let mut normal = || {
+        crate::adapters::execute_observed(
+            crate::adapters::resolve("ruff", c.settings)?.as_ref(),
+            c,
+            recorded,
+        )
+    };
     let step = c.step;
     if c.identity != c.project
         || step.settings.project_mode
@@ -104,6 +109,7 @@ pub fn run(c: &Context<'_>, reused: &mut usize) -> Result<Report> {
     } else {
         let mut args = crate::ruff::prepare(step, if *reused == 0 { c.targets } else { &dirty });
         args.insert(1, "--no-cache".into());
+        *recorded = crate::replay::arguments(c, &args);
         crate::ruff::parse(step, c.project, step.launch(c.work, Some(c.cache), &args)?)?
     };
     ensure!(

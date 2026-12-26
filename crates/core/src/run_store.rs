@@ -121,7 +121,7 @@ pub fn write(db: &Connection, run: &Run) -> Result<()> {
         .iter()
         .map(|r| r.original.len() + r.stderr.len())
         .sum::<usize>();
-    let body=json!({"id":run.id,"project":run.project,"targets":run.targets,"timings":run.timings,
+    let body=json!({"id":run.id,"project":run.project,"targets":run.targets,"timings":run.timings,"snapshot":run.snapshot,
         "git_scope":run.git_scope,"warning":run.warning,"compared_to":run.compared_to,"resolved_count":run.resolved.len(),
         "incomplete":!history::complete(run),"plan":[],"reports":reports}).to_string();
     let coverage = if history::pin_blocker(run).is_none() {
@@ -136,7 +136,7 @@ pub fn write(db: &Connection, run: &Run) -> Result<()> {
     Ok(())
 }
 
-fn metadata(db: &Connection, id: i64) -> Result<(Run, serde_json::Value)> {
+pub(crate) fn metadata(db: &Connection, id: i64) -> Result<(Run, serde_json::Value)> {
     let (body, plan): (String, String) = db.query_row(
         "SELECT r.body,p.body FROM runs r JOIN run_plans p ON p.run=r.id WHERE r.id=?",
         [id],

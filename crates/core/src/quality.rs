@@ -6,7 +6,7 @@ use crate::{
     plan::Request,
 };
 use serde::{Deserialize, Serialize};
-#[derive(Default, Clone, clap::Args, Deserialize, Serialize)]
+#[derive(Default, Debug, Clone, clap::Args, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Policy {
     /// Strict allows no new errors or warnings. Standard allows five new warnings.
@@ -73,6 +73,7 @@ impl Policy {
             matches!(self.gate.as_deref(), None | Some("strict" | "standard")),
             "invalid gate"
         );
+        req.policy = self.clone();
         if self.enabled() && req.git.active() && req.comparison.compare.is_none() {
             req.git.review = true;
         }

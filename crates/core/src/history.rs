@@ -332,6 +332,7 @@ mod tests {
         let step:Step=serde_json::from_value(json!({"tool":"ruff","executable":"ruff","source":"global","profile":"a","profile_source":"global","preset":"a","settings":{},"directory":"/project"})).unwrap();
         let finding:Finding=serde_json::from_value(json!({"tool":"ruff","file":"dir/a.py","code":"F821","line":1,"column":2,"message":"name","severity":"error"})).unwrap();
         Run {
+            snapshot: None,
             timings: None,
             git_scope: None,
             id: 0,

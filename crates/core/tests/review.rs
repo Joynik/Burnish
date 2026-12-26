@@ -569,3 +569,28 @@ fn combined_output_limit_covers_both_streams() {
         "{error}"
     );
 }
+
+#[test]
+fn replay_reads_the_current_index_and_preserves_the_worktree() {
+    let r = Repo::new();
+    r.write("demo.py", "print(1)\n");
+    r.commit();
+    r.write("demo.py", "print(missing)\n");
+    r.git(&["add", "demo.py"]);
+    let report = r.json(&["check", "--staged", "--level", "light"], 1);
+    let id = report["id"].to_string();
+    let db = rusqlite::Connection::open(r.home.join("database/runs.sqlite")).unwrap();
+    let initial = burnish::history::read(&db, report["id"].as_i64().unwrap()).unwrap();
+    let snapshot = initial.snapshot.unwrap();
+    assert!(snapshot.git.unwrap().ends_with(" *"));
+    r.write("demo.py", "print(2)\n");
+    r.git(&["add", "demo.py"]);
+    r.write("demo.py", "print(worktree_only)\n");
+    let copy = r.json(&["replay", &id, "--saved", "--run", "--accept-changes"], 0);
+    assert_eq!(copy["total"], 0);
+    assert_eq!(copy["git_scope"]["options"]["staged"], true);
+    assert_eq!(
+        fs::read_to_string(r.p.join("demo.py")).unwrap(),
+        "print(worktree_only)\n"
+    );
+}

@@ -120,8 +120,17 @@ impl ToolAdapter for Builtin {
 }
 
 pub(crate) fn execute(adapter: &dyn ToolAdapter, ctx: &Context<'_>) -> Result<Report> {
+    execute_observed(adapter, ctx, &mut vec![])
+}
+
+pub(crate) fn execute_observed(
+    adapter: &dyn ToolAdapter,
+    ctx: &Context<'_>,
+    recorded: &mut Vec<String>,
+) -> Result<Report> {
     adapter.validate(ctx.step, !ctx.targets.is_empty())?;
     let args = adapter.prepare(ctx)?;
+    *recorded = crate::replay::arguments(ctx, &args);
     let output = ctx.step.launch(ctx.work, Some(ctx.cache), &args)?;
     adapter.parse(ctx, output)
 }

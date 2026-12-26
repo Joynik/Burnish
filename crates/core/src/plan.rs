@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default, Debug, Deserialize, Serialize, Clone)]
 #[serde(default)]
 pub struct Request {
+    pub policy: crate::quality::Policy,
     pub project: PathBuf,
     pub level: String,
     pub profile: Option<String>,
@@ -23,6 +24,8 @@ pub struct Request {
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Step {
+    #[serde(skip)]
+    pub(crate) matched: Option<std::collections::BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub source_hashes: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -266,6 +269,7 @@ pub fn build_in(req: &Request, s: &Settings, root: &Path) -> Result<Vec<Step>> {
                 _ => anyhow::bail!("unknown runner {runner}"),
             };
             out.push(Step {
+                matched: None,
                 source_hashes: Default::default(),
                 runner,
                 launcher,

@@ -115,7 +115,7 @@ fn key(step: &Step, catalog: bool) -> Option<String> {
     };
     // Hash the resolved step (including effective preset and rule sources), not the settings file.
     let data = serde_json::to_vec(&(
-        "doctor-v1",
+        "doctor-v2",
         env!("CARGO_PKG_VERSION"),
         env::consts::OS,
         env::consts::ARCH,

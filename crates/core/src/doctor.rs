@@ -11,6 +11,7 @@ mod cache;
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Probe {
+    matched: Option<std::collections::BTreeSet<String>>,
     version: String,
     catalog: String,
     notes: Vec<String>,
@@ -65,6 +66,7 @@ pub(crate) fn preflight(
         };
         step.version = probe.version;
         step.catalog = probe.catalog;
+        step.matched = probe.matched;
         step.coverage = probe.coverage;
         step.notes.extend(probe.notes);
     }
@@ -122,6 +124,7 @@ fn probe(
             for code in &coverage.preview_required {
                 result.notes.push(format!("{code} requires Ruff preview"));
             }
+            result.matched = Some(crate::coverage::selected(&step.tool, &step.settings, rules));
             result.coverage = Some(coverage);
         }
     }

@@ -40,6 +40,21 @@ enum Action {
         format: String,
     },
     History,
+    /// Preview drift as JSON. Execute only with --run.
+    Replay {
+        id: i64,
+        /// Use the saved profile and presets once.
+        #[arg(long)]
+        saved: bool,
+        #[arg(long)]
+        run: bool,
+        #[arg(long, requires = "run")]
+        accept_changes: bool,
+        #[arg(long, requires = "run")]
+        accept_commands: bool,
+        #[command(flatten)]
+        output: Options,
+    },
     Exclusions {
         #[arg(long, default_value = ".")]
         project: PathBuf,
@@ -193,6 +208,34 @@ fn run() -> anyhow::Result<u8> {
             );
             return Ok(0);
         }
+        Action::Replay {
+            id,
+            saved,
+            run,
+            accept_changes,
+            accept_commands,
+            mut output,
+        } => {
+            let preview = burnish::replay::preview(id, saved)?;
+            if !run {
+                println!("{}", serde_json::to_string_pretty(&preview)?);
+                return Ok(0);
+            }
+            anyhow::ensure!(
+                accept_changes || (!preview.legacy && preview.changes() == 0),
+                "review replay differences first, then pass --accept-changes"
+            );
+            if !output.policy.enabled() {
+                output.policy = preview.request().policy.clone();
+            }
+            let result = preview.execute(
+                accept_commands,
+                burnish::outcome::Source::Cli,
+                |_| {},
+                &|_| {},
+            )?;
+            return render(result, output);
+        }
         Action::History => {
             println!("{}", history::list(&*history::connection()?)?);
             return Ok(0);
@@ -229,6 +272,7 @@ fn run() -> anyhow::Result<u8> {
         }
     };
     let mut req = Request {
+        policy: Default::default(),
         project: a.project.or(a.root).unwrap_or_else(|| ".".into()),
         path: a.path,
         level: a.level,
@@ -287,7 +331,7 @@ fn main() -> ExitCode {
                 Action::Check(input) | Action::Explain(input) | Action::Doctor(input) => {
                     matches!(input.output.format, Format::Json | Format::Agent)
                 }
-                Action::Results { output, .. } => {
+                Action::Replay { output, .. } | Action::Results { output, .. } => {
                     matches!(output.format, Format::Json | Format::Agent)
                 }
                 Action::Capabilities { .. } => true,
