@@ -297,10 +297,12 @@ impl Workspace {
         self.browse(None, window, cx)
     }
     fn browse(&mut self, kind: Option<&'static str>, window: &mut Window, cx: &mut Cx) {
+        let targets = kind == Some("targets");
+        let project = self.project.clone();
         let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
+            files: targets,
             directories: true,
-            multiple: false,
+            multiple: targets,
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -310,6 +312,15 @@ impl Workspace {
                     return;
                 }
                 match picked {
+                    Ok(Some(paths)) if targets => {
+                        if this.desk.page == Page::Scope
+                            && this.project == project
+                            && this.desk.options["scope"] == "files"
+                        {
+                            this.add_paths(paths);
+                            cx.notify();
+                        }
+                    }
                     Ok(Some(paths)) => {
                         if let Some(path) = paths.into_iter().next() {
                             match kind {

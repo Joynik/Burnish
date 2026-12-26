@@ -114,13 +114,23 @@ impl Workspace {
                         .truncate(),
                     )
                     .child(
-                        act("home-files", l.t("Files", "Файлы"), c, |s, w, c| {
-                            if s.desk.options["scope"] == "all" {
-                                s.go(Page::Scope, w, c)
+                        act(
+                            "home-files",
+                            if self.git_scope() {
+                                l.t("Preview files", "Список файлов")
                             } else {
-                                s.preview("git_files", w, c)
-                            }
-                        })
+                                l.t("Choose files…", "Выбрать файлы…")
+                            },
+                            c,
+                            |s, w, c| {
+                                if !s.git_scope() {
+                                    s.desk.options["scope"] = "files".into();
+                                    s.go(Page::Scope, w, c)
+                                } else {
+                                    s.preview("git_files", w, c)
+                                }
+                            },
+                        )
                         .ghost()
                         .icon(I::FileText),
                     ),

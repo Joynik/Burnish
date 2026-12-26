@@ -2,6 +2,7 @@ use super::*;
 use gpui_kit::component::{IconName as I, switch::Switch};
 impl Workspace {
     pub fn init_options(&mut self, w: &mut Window, c: &mut Cx) {
+        self.desk.paths.clear();
         self.desk.options = json!({"scope":"all","gate":"off","lang":[],"profile":""});
         for (k, v) in [
             ("target", ""),
@@ -13,10 +14,120 @@ impl Workspace {
             self.put(k, v, w, c)
         }
     }
+    pub(super) fn add_paths(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        for path in paths {
+            let relative = self
+                .project
+                .as_ref()
+                .and_then(|root| path.strip_prefix(root).ok());
+            let target = match relative {
+                Some(p) if p.as_os_str().is_empty() => PathBuf::from("."),
+                Some(p) => p.to_owned(),
+                None => path,
+            };
+            if !self.desk.paths.contains(&target) {
+                self.desk.paths.push(target);
+            }
+        }
+    }
+    fn commit_paths(&mut self, w: &mut Window, c: &mut Cx) {
+        self.add_paths(csv(&self.read("target", c)).into_iter().map(PathBuf::from));
+        self.put("target", "", w, c)
+    }
+    pub(super) fn git_scope(&self) -> bool {
+        matches!(
+            self.desk.options["scope"].as_str(),
+            Some("changed" | "since" | "staged")
+        )
+    }
+    pub(super) fn needs_path(&self, c: &App) -> bool {
+        self.desk.options["scope"] == "files"
+            && self.desk.paths.is_empty()
+            && csv(&self.read("target", c)).is_empty()
+    }
+    fn paths_view(&self, c: &Cx) -> Div {
+        let l = self.locale;
+        let mut list = line();
+        for (i, path) in self.desk.paths.iter().enumerate() {
+            let label = path.display().to_string();
+            list = list.child(
+                h_flex()
+                    .gap_1()
+                    .px_2()
+                    .rounded_md()
+                    .bg(c.theme().background)
+                    .child(div().max_w_64().truncate().child(label.clone()))
+                    .child(named(
+                        act(format!("remove-target-{i}"), "×", c, move |s, _, _| {
+                            s.desk.paths.remove(i);
+                        })
+                        .ghost(),
+                        format!("{} {label}", l.t("Remove", "Убрать")),
+                    )),
+            );
+        }
+        list = list.child(
+            act(
+                "pick-target",
+                l.t("Add paths…", "Добавить пути…"),
+                c,
+                |s, w, c| s.browse(Some("targets"), w, c),
+            )
+            .icon(I::FolderOpen),
+        );
+        stack()
+            .child(list)
+            .child(
+                field_row()
+                    .child(self.field(
+                        "target",
+                        l.t("Paths separated by commas", "Пути через запятую"),
+                        c,
+                    ))
+                    .child(
+                        act(
+                            "add-target",
+                            l.t("Add", "Добавить"),
+                            c,
+                            |s, w, c| s.commit_paths(w, c),
+                        )
+                        .disabled(csv(&self.read("target", c)).is_empty()),
+                    ),
+            )
+            .when(self.needs_path(c), |v| {
+                v.child(hint(
+                    l.t(
+                        "Add a file or folder to start.",
+                        "Добавьте файл или папку для запуска.",
+                    ),
+                    c,
+                ))
+            })
+    }
     pub fn request(&self, c: &App) -> Result<Value> {
         let o = &self.desk.options;
         let scope = string(&o["scope"]);
-        let git = scope != "all";
+        let git = self.git_scope();
+        let mut paths = Vec::new();
+        if !git {
+            if scope == "files" {
+                paths.clone_from(&self.desk.paths);
+            }
+            // Include uncommitted manual input when running directly from the field.
+            for path in csv(&self.read("target", c)).into_iter().map(PathBuf::from) {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+            ensure!(
+                scope != "files" || !paths.is_empty(),
+                "{}",
+                self.locale.t(
+                    "Add a file or folder to start.",
+                    "Добавьте файл или папку для запуска."
+                )
+            );
+        }
         let gate = o["gate"] != "off";
         let profile = string(&o["profile"]);
         let lang = rows(&o["lang"])
@@ -38,7 +149,7 @@ impl Workspace {
         Ok(json!({
             "project": self.path(),
             "level": self.level,
-            "path": if git { vec![] } else { csv(&self.read("target",c)) },
+            "path": paths,
             "lang": (profile.is_empty() && !lang.is_empty()).then_some(lang),
             "profile": (!profile.is_empty()).then_some(profile),
             "incremental": o["incremental"] == true,
@@ -60,9 +171,8 @@ impl Workspace {
             Some("changed") => l.t("Git changes", "Изменения Git"),
             Some("staged") => l.t("Git index", "Индекс Git"),
             Some("since") => l.t("Since commit", "От коммита"),
-            _ if !self.read("target", c).trim().is_empty() => {
-                l.t("Selected files", "Выбранные файлы")
-            }
+            Some("files") if self.needs_path(c) => l.t("No paths selected", "Пути не выбраны"),
+            Some("files") => l.t("Selected files", "Выбранные файлы"),
             _ => "",
         };
         let profile = if o["profile"] == "" {
@@ -96,15 +206,19 @@ impl Workspace {
     }
     pub fn preview_buttons(&self, c: &Cx) -> Div {
         line()
-            .child(act(
-                "explain",
-                self.locale.t("View plan", "План проверки"),
-                c,
-                |s, w, c| s.preview("explain", w, c),
-            ))
-            .child(act("doctor", "Doctor", c, |s, w, c| {
-                s.preview("doctor", w, c)
-            }))
+            .child(
+                act(
+                    "explain",
+                    self.locale.t("View plan", "План проверки"),
+                    c,
+                    |s, w, c| s.preview("explain", w, c),
+                )
+                .disabled(self.needs_path(c)),
+            )
+            .child(
+                act("doctor", "Doctor", c, |s, w, c| s.preview("doctor", w, c))
+                    .disabled(self.needs_path(c)),
+            )
     }
     fn scope_switch(&self, k: &'static str, label: &'static str, c: &Cx) -> Switch {
         let o = &self.desk.options;
@@ -229,7 +343,7 @@ impl Workspace {
         let base = rgb(self.accents.get(c.theme().is_dark())).into();
         let toggle = |key, label| self.scope_switch(key, label, c);
         let divider = || div().h(px(1.)).bg(c.theme().border);
-        let git = o["scope"] != "all";
+        let git = self.git_scope();
         let modes = h_flex()
             .gap_0p5()
             .p_1()
@@ -238,13 +352,17 @@ impl Workspace {
             .children(
                 [
                     ("all", l.t("Entire project", "Весь проект")),
+                    ("files", l.t("Files and folders", "Файлы и папки")),
                     ("changed", l.t("Git changes", "Изменения Git")),
                     ("staged", l.t("Staged", "Индекс")),
                     ("since", l.t("Since commit", "От коммита")),
                 ]
                 .map(|(key, label)| {
                     let on = o["scope"] == key;
-                    act(key, label, c, move |s, _, _| {
+                    act(key, label, c, move |s, w, c| {
+                        if s.desk.options["scope"] == "files" {
+                            s.commit_paths(w, c);
+                        }
                         s.desk.options["scope"] = key.into()
                     })
                     .ghost()
@@ -254,35 +372,22 @@ impl Workspace {
                 }),
             );
         let mut source = card(c)
-            .child(
-                line()
-                    .gap_3()
-                    .child(div().w_24().child(l.t("Check", "Проверять")))
-                    .child(modes)
-                    .when(git, |row| {
-                        row.child(div().flex_1()).child(
-                            act(
-                                "git-files",
-                                l.t("Preview files", "Список файлов"),
-                                c,
-                                |s, w, c| s.preview("git_files", w, c),
-                            )
-                            .icon(I::Menu),
-                        )
-                    }),
-            )
+            .child(line().gap_3().child(modes).when(git, |row| {
+                row.child(div().flex_1()).child(
+                    act(
+                        "git-files",
+                        l.t("Preview files", "Список файлов"),
+                        c,
+                        |s, w, c| s.preview("git_files", w, c),
+                    )
+                    .icon(I::Menu),
+                )
+            }))
             .child(divider())
             .child(self.profile_row(c));
-        if !git {
-            source = source.child(divider()).child(self.field(
-                "target",
-                l.t(
-                    "Files or directories, separated by commas",
-                    "Файлы или папки через запятую",
-                ),
-                c,
-            ))
-        } else {
+        if o["scope"] == "files" {
+            source = source.child(divider()).child(self.paths_view(c))
+        } else if git {
             if o["scope"] == "since" {
                 source = source.child(self.field("revision", l.t("Revision", "Ревизия"), c))
             }
@@ -349,7 +454,7 @@ impl Workspace {
         if o["gate"] != "off" {
             policy = policy
                 .child(hint(
-                    if o["scope"] == "all" {
+                    if !git {
                         l.t(
                             "Requires a comparable saved check.",
                             "Нужна совместимая сохранённая проверка.",
@@ -521,6 +626,42 @@ mod tests {
     use super::{Page, Workspace};
     use gpui_kit::{AppContext, TestAppContext, WindowOptions, test::TestWindowExt};
 
+    #[gpui_kit::test]
+    async fn explicit_files_never_fall_back_to_the_entire_project(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (handle, workspace) = cx
+            .update(|c| {
+                gpui_kit::open_window(WindowOptions::default(), c, |w, c| {
+                    c.new(|c| Workspace::new(None, w, c))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(handle, |_, w, c| {
+            workspace.update(c, |s, c| {
+                s.go(Page::Scope, w, c);
+                s.desk.options["scope"] = "files".into();
+                assert!(s.request(c).is_err());
+                s.put("target", "a.rs, b.rs", w, c);
+            });
+            w.render_frame(c);
+            w.click("add-target", c);
+            w.click("remove-target-0", c);
+            assert_eq!(
+                workspace.read(c).request(c).unwrap()["path"],
+                serde_json::json!(["b.rs"])
+            );
+            w.click("all", c);
+            assert_eq!(
+                workspace.read(c).request(c).unwrap()["path"],
+                serde_json::json!([])
+            );
+            w.click("files", c);
+            w.click("remove-target-0", c);
+            assert!(workspace.read(c).request(c).is_err());
+        })
+        .unwrap();
+    }
     #[gpui_kit::test]
     async fn scope_switches_keep_their_values_and_respect_git_scope(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);

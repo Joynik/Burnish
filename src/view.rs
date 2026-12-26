@@ -274,7 +274,10 @@ impl Workspace {
                     .label(l.t("Run check", "Проверить"))
                     .tooltip("⌘↵")
                     .disabled(
-                        self.project.is_none() || self.desk.busy || self.desk.confirm.is_some(),
+                        self.project.is_none()
+                            || self.needs_path(cx)
+                            || self.desk.busy
+                            || self.desk.confirm.is_some(),
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.check(&RunCheck, w, cx)))
             })

@@ -428,6 +428,8 @@ impl Workspace {
             "since"
         } else if req.git.active() {
             "changed"
+        } else if !req.path.is_empty() {
+            "files"
         } else {
             "all"
         });
@@ -444,13 +446,7 @@ impl Workspace {
         if let Some(revision) = &req.git.since {
             self.put("revision", revision.clone(), w, c);
         }
-        let paths = req
-            .path
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.put("target", paths, w, c);
+        self.desk.paths = req.path.clone();
         self.launch(Value::Null, Some((preview, confirmed)), w, c);
     }
     pub fn replay_panel(&self, p: &Replay, c: &Cx) -> Div {

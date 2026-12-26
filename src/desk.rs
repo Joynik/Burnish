@@ -47,6 +47,7 @@ pub struct Desk {
     pub page: Page,
     pub trail: Vec<crate::navigation::Visit>,
     pub options: Value,
+    pub paths: Vec<PathBuf>,
     pub data: Value,
     pub meta: Value,
     pub inline: bool,
@@ -199,6 +200,11 @@ impl Workspace {
     }
     pub fn put(&mut self, key: &str, value: impl Into<SharedString>, w: &mut Window, c: &mut Cx) {
         let input = c.new(|c| InputState::new(w, c).default_value(value));
+        if key == "target" {
+            self.desk
+                .watchers
+                .insert(key.into(), c.observe(&input, |_, _, c| c.notify()));
+        }
         let command = key == "command" || key.starts_with("arg-");
         if key == "package-id" {
             self.desk.watchers.insert(
