@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[derive(PartialEq, Clone, Serialize, Deserialize, Debug, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Project {
     pub runners: Map<String, String>,
@@ -16,7 +16,7 @@ pub struct Project {
     pub variables: Map<String, String>,
     pub profiles: Map<String, Vec<String>>,
 }
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(PartialEq, Clone, Serialize, Deserialize, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preset {
     pub parent: String,
@@ -48,7 +48,7 @@ impl Default for Preset {
         }
     }
 }
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(PartialEq, Clone, Serialize, Deserialize, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub schema: u32,
@@ -204,7 +204,35 @@ impl Settings {
         }
         Ok(s)
     }
+    /// Never start a queued job with stale command, trust or project bindings.
+    pub(crate) fn after_queue(&self, root: &Path, project: &Path) -> Result<Self> {
+        let live = Self::load_locked(root)?;
+        let name = project.to_string_lossy();
+        ensure!(
+            live.database == self.database
+                && live.temporary == self.temporary
+                && live.cache == self.cache
+                && live.paths == self.paths
+                && live.tools == self.tools
+                && live.variables == self.variables
+                && live.levels == self.levels
+                && live.profiles == self.profiles
+                && live.presets == self.presets
+                && live.projects.get(name.as_ref()) == self.projects.get(name.as_ref()),
+            "check settings changed while queued; review and retry"
+        );
+        Ok(live)
+    }
+
     pub fn save(&self, root: &Path) -> Result<()> {
+        self.write(root, None)
+    }
+
+    pub(crate) fn save_checked(&self, root: &Path, expected: &Self) -> Result<()> {
+        self.write(root, Some(expected))
+    }
+
+    fn write(&self, root: &Path, expected: Option<&Self>) -> Result<()> {
         ensure!(
             self.schema == 1 && matches!(self.language.as_str(), "en" | "ru") && self.color < 4,
             "invalid settings"
@@ -216,7 +244,27 @@ impl Settings {
         let f = tempfile::NamedTempFile::new_in(root)?;
         fs::write(f.path(), toml::to_string_pretty(self)?)?;
         f.as_file().sync_all()?;
-        f.persist(root.join("settings.toml"))?;
+        let lock_path = root.join("settings.lock");
+        ensure!(!lock_path.is_symlink(), "invalid settings lock");
+        let writer = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock_path)?;
+        writer.lock()?;
+        let path = root.join("settings.toml");
+        if let Some(expected) = expected {
+            let current: Self = if path.try_exists()? {
+                parse_profiles(&fs::read_to_string(&path)?)?
+            } else {
+                Self::default()
+            };
+            ensure!(
+                current == *expected,
+                "settings changed on disk; reload before saving"
+            );
+        }
+        f.persist(path)?;
         Ok(())
     }
     pub fn preset(&self, key: &str) -> Result<Preset> {

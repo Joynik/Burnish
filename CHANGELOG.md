@@ -14,6 +14,13 @@
 - Speed up repeated desktop and CLI checks by reusing stable Doctor probes. Run Doctor manually to
   check tool versions and rule coverage again.
 
+### Fixed
+
+- Stop queued checks when command settings change. Prevent stale desktop edits from restoring
+  revoked trust. Refresh clean-file results after replacing the Ruff executable.
+- Preserve quality limits in replay history, respect CLI output budgets and resolve snapshot names
+  that start with a dash. Skip unrelated history pages when comparing checks.
+
 ## 0.3.0 — 2026-12-26
 
 ### Added

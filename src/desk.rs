@@ -305,6 +305,11 @@ impl Workspace {
         }
         self.desk.busy = true;
         self.error = None;
+        let data = if op == "save" {
+            json!({"expected":self.desk.settings,"next":data})
+        } else {
+            data
+        };
         c.spawn_in(w, async move |this, c| {
             let result = c.background_spawn(async move { dispatch(op, data) }).await;
             this.update_in(c, |s, w, c| {

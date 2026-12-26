@@ -13,6 +13,9 @@ pub struct Comparison {
     #[arg(long)]
     pub session: Option<String>,
 }
+fn numeric(name: &str) -> bool {
+    name.bytes().all(|c| c.is_ascii_digit())
+}
 impl Comparison {
     fn namespace(&self) -> &str {
         self.session.as_deref().unwrap_or("default")
@@ -35,10 +38,7 @@ impl Comparison {
             );
         }
         ensure!(
-            !self
-                .save_as
-                .as_ref()
-                .is_some_and(|s| s.bytes().all(|c| c.is_ascii_digit())),
+            !self.save_as.as_ref().is_some_and(|s| numeric(s)),
             "numeric snapshot names are reserved for run IDs"
         );
         Ok(())
@@ -47,12 +47,12 @@ impl Comparison {
         let Some(name) = &self.compare else {
             return Ok(None);
         };
-        let id = if let Ok(id) = name.parse::<i64>() {
-            id
+        let id = if numeric(name) {
+            name.parse::<i64>().context("invalid run ID")?
         } else {
             db.query_row("SELECT run FROM snapshots WHERE project=?1 AND session=?2 AND name=?3 AND expires>unixepoch()",params![run.project,self.namespace(),name],|r|r.get(0)).context("snapshot missing or expired")?
         };
-        let previous = crate::run_store::read(db, id, false)?;
+        let previous = crate::run_store::baseline(db, id)?;
         ensure!(
             previous.project == run.project
                 && history::pin_blocker(&previous).is_none()

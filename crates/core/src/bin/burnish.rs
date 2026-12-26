@@ -116,6 +116,15 @@ struct Input {
     #[command(flatten)]
     git: burnish::git_scope::GitOptions,
 }
+fn print_preview(value: &impl serde::Serialize, budget: Option<usize>) -> anyhow::Result<()> {
+    let body = serde_json::to_string_pretty(value)?;
+    anyhow::ensure!(
+        budget.is_none_or(|b| body.len() < b),
+        "increase --max-bytes"
+    );
+    println!("{body}");
+    Ok(())
+}
 fn run() -> anyhow::Result<u8> {
     let action = Cli::parse().command;
     let check = matches!(action, Action::Check(_));
@@ -216,9 +225,9 @@ fn run() -> anyhow::Result<u8> {
             accept_commands,
             mut output,
         } => {
-            let preview = burnish::replay::preview(id, saved)?;
+            let preview = burnish::replay::preview_with_policy(id, saved, &output.policy)?;
             if !run {
-                println!("{}", serde_json::to_string_pretty(&preview)?);
+                print_preview(&preview, output.max_bytes)?;
                 return Ok(0);
             }
             anyhow::ensure!(
@@ -302,7 +311,7 @@ fn run() -> anyhow::Result<u8> {
         if doctor {
             burnish::doctor::inspect(&mut steps, &settings, &req.project)?;
         }
-        println!("{}", serde_json::to_string_pretty(&steps)?);
+        print_preview(&steps, a.output.max_bytes)?;
         return Ok(if doctor && steps.iter().any(|s| !s.executable.is_file()) {
             2
         } else {
@@ -339,8 +348,8 @@ fn main() -> ExitCode {
                 _ => false,
             };
             let budget = match &cli.command {
-                Action::Check(a) => a.output.max_bytes,
-                Action::Results { output, .. } => output.max_bytes,
+                Action::Check(a) | Action::Explain(a) | Action::Doctor(a) => a.output.max_bytes,
+                Action::Replay { output, .. } | Action::Results { output, .. } => output.max_bytes,
                 _ => None,
             }
             .unwrap_or(usize::MAX);

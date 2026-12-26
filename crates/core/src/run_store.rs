@@ -147,9 +147,35 @@ pub(crate) fn metadata(db: &Connection, id: i64) -> Result<(Run, serde_json::Val
     Ok((run, serde_json::from_str(&body)?))
 }
 pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
+    load_pages(
+        db,
+        id,
+        if original {
+            Contents::Full
+        } else {
+            Contents::Findings
+        },
+    )
+}
+
+// A baseline needs only findings that were active in that run.
+pub(crate) fn baseline(db: &Connection, id: i64) -> Result<Run> {
+    load_pages(db, id, Contents::Baseline)
+}
+
+#[derive(PartialEq)]
+enum Contents {
+    Baseline,
+    Findings,
+    Full,
+}
+
+fn load_pages(db: &Connection, id: i64, contents: Contents) -> Result<Run> {
     let (mut run, summary) = metadata(db, id)?;
-    let mut stmt = db.prepare("SELECT step,body FROM run_pages WHERE run=? ORDER BY step,page")?;
-    let mut pages = stmt.query([id])?;
+    let include_resolved = contents != Contents::Baseline;
+    let mut stmt =
+        db.prepare("SELECT step,body FROM run_pages WHERE run=? AND step>=? ORDER BY step,page")?;
+    let mut pages = stmt.query(params![id, if include_resolved { -1 } else { 0 }])?;
     while let Some(page) = pages.next()? {
         let step: i64 = page.get(0)?;
         let findings: Vec<crate::diagnostics::Finding> =
@@ -165,7 +191,7 @@ pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
         }
     }
     ensure!(
-        summary["resolved_count"] == run.resolved.len(),
+        !include_resolved || summary["resolved_count"] == run.resolved.len(),
         "missing resolved diagnostics"
     );
     for (step, report) in run.reports.iter_mut().enumerate() {
@@ -173,9 +199,7 @@ pub fn read(db: &Connection, id: i64, original: bool) -> Result<Run> {
             summary["reports"][step]["count"] == report.findings.len(),
             "missing diagnostic page"
         );
-        if original
-            || (report.findings.is_empty() && report.status == crate::outcome::StepStatus::Findings)
-        {
+        if contents == Contents::Full {
             (report.original, report.stderr) = db.query_row(
                 "SELECT original,stderr FROM run_streams WHERE run=? AND step=?",
                 params![id, step as i64],

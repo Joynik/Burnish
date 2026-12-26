@@ -19,6 +19,26 @@ pub(crate) fn digest(bytes: &[u8]) -> String {
     }
     out
 }
+#[cfg(unix)]
+pub(crate) fn executable_stamp(path: &Path) -> Option<impl serde::Serialize + use<>> {
+    use std::os::unix::fs::MetadataExt;
+    let m = path.metadata().ok()?;
+    (m.is_file() && m.mode() & 0o111 != 0).then_some((
+        m.dev(),
+        m.ino(),
+        m.len(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn executable_stamp(_: &Path) -> Option<()> {
+    None
+}
+
 fn hash_file(path: &Path) -> Option<String> {
     if !path.is_file() || path.is_symlink() || path.metadata().ok()?.len() > 4 * 1024 * 1024 {
         return None;
@@ -82,7 +102,14 @@ pub fn run(c: &Context<'_>, reused: &mut usize, recorded: &mut Vec<String>) -> R
     }
     // The index is a sibling of the tool's writable cache.
     let index = c.cache.with_extension("clean");
-    let key = digest(&serde_json::to_vec(&(env!("CARGO_PKG_VERSION"), step))?);
+    let Some(executable) = executable_stamp(&step.executable) else {
+        return normal();
+    };
+    let key = digest(&serde_json::to_vec(&(
+        env!("CARGO_PKG_VERSION"),
+        step,
+        executable,
+    ))?);
     let old = load(&index, &key);
     let stamps: BTreeMap<_, _> = files
         .iter()

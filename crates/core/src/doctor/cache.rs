@@ -82,19 +82,8 @@ impl Entry {
 
 #[cfg(unix)]
 fn key(step: &Step, catalog: bool) -> Option<String> {
-    use std::{env, io::Read, os::unix::fs::MetadataExt};
-    fn stamp(path: &Path) -> Option<impl serde::Serialize + use<>> {
-        let m = path.metadata().ok()?;
-        (m.is_file() && m.mode() & 0o111 != 0).then_some((
-            m.dev(),
-            m.ino(),
-            m.len(),
-            m.mtime(),
-            m.mtime_nsec(),
-            m.ctime(),
-            m.ctime_nsec(),
-        ))
-    }
+    use crate::incremental::executable_stamp as stamp;
+    use std::{env, io::Read};
     let exe = step.executable.canonicalize().ok()?;
     let mut header = [0; 2];
     fs::File::open(&exe).ok()?.read_exact(&mut header).ok()?;

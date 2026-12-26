@@ -6,6 +6,31 @@ use crate::{
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::path::Path;
+fn saved_result(data: Value) -> Result<Value> {
+    let id = data
+        .as_i64()
+        .or_else(|| data["id"].as_i64())
+        .unwrap_or_default();
+    let db = history::connection()?;
+    let tx = db.unchecked_transaction()?;
+    let mut run = history::load(&tx, id, false)?;
+    for (step, r) in run.reports.iter_mut().enumerate() {
+        if r.status == crate::outcome::StepStatus::Findings && r.findings.is_empty() {
+            // The inspector previews text-only diagnostics. Full output has its own action.
+            r.original = tx.query_row(
+                "SELECT substr(original,1,8192) FROM run_streams WHERE run=? AND step=?",
+                rusqlite::params![id, step as i64],
+                |row| row.get(0),
+            )?;
+        }
+    }
+    drop(tx);
+    drop(db);
+    desktop_result(
+        run,
+        serde_json::from_value(data.get("policy").cloned().unwrap_or_else(|| json!({})))?,
+    )
+}
 fn desktop_result(mut run: engine::Run, policy: crate::quality::Policy) -> Result<Value> {
     let summary = policy.evaluate(&run);
     let blocker = history::pin_blocker(&run);
@@ -73,9 +98,9 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
             let action = data["action"].as_str().unwrap_or_default();
             let expected = data["expected"].as_str().unwrap_or_default();
             if action == "import" {
-                let mut s = settings;
+                let mut s = settings.clone();
                 crate::sync::import(&mut s, expected)?;
-                s.save(&root)?;
+                s.save_checked(&root, &settings)?;
                 Ok(json!(s))
             } else {
                 Ok(json!(crate::sync::action(&settings, action, expected)?))
@@ -151,12 +176,20 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
             Ok(json!(next))
         }
         "save" => {
-            let s: Settings = serde_json::from_value(data)?;
+            let (expected, next) = if let Some(previous) = data.get("expected") {
+                (
+                    serde_json::from_value(previous.clone())?,
+                    data["next"].clone(),
+                )
+            } else {
+                (settings, data)
+            };
+            let s: Settings = serde_json::from_value(next)?;
             anyhow::ensure!(
-                s.database == settings.database,
+                s.database == expected.database,
                 "use verified database relocation"
             );
-            s.save(&root)?;
+            s.save_checked(&root, &expected)?;
             Ok(json!(s))
         }
         "languages" => Ok(json!(plan::languages(Path::new(
@@ -220,16 +253,7 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
                 options
             )?))
         }
-        "results" => desktop_result(
-            history::load(
-                &*history::connection()?,
-                data.as_i64()
-                    .or_else(|| data["id"].as_i64())
-                    .unwrap_or_default(),
-                false,
-            )?,
-            serde_json::from_value(data.get("policy").cloned().unwrap_or_else(|| json!({})))?,
-        ),
+        "results" => saved_result(data),
         "page" => crate::output::page(
             &*history::connection()?,
             serde_json::from_value(data["id"].clone())?,

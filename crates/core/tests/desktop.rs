@@ -212,3 +212,36 @@ fn git_preview_rejects_overlapping_home_before_migration() {
         .is_err()
     );
 }
+
+#[test]
+fn stale_desktop_save_cannot_restore_revoked_trust() {
+    if std::env::var_os("BURNISH_STALE_SAVE").is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "stale_desktop_save_cannot_restore_revoked_trust",
+                "--nocapture",
+            ])
+            .env("BURNISH_STALE_SAVE", "1")
+            .env("BURNISH_HOME", dir.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        return;
+    }
+    let mut settings = dispatch("load", Value::Null).unwrap();
+    settings["tools"]["sample"] = json!({"executable":"/usr/bin/true","trusted":true});
+    let previous = dispatch("save", settings).unwrap();
+    let mut change = previous.clone();
+    change["dark"] = json!(true);
+    let mut revoked = previous.clone();
+    revoked["tools"]["sample"]["trusted"] = false.into();
+    let current = dispatch("save", revoked).unwrap();
+    assert!(dispatch("save", json!({"expected":previous,"next":change})).is_err());
+    assert_eq!(dispatch("load", Value::Null).unwrap(), current);
+    change["tools"] = current["tools"].clone();
+    let saved = dispatch("save", json!({"expected":current,"next":change})).unwrap();
+    assert_eq!(saved["tools"]["sample"]["trusted"], false);
+    assert_eq!(saved["dark"], true);
+}

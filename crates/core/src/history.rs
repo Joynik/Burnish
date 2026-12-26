@@ -213,7 +213,7 @@ pub fn record_with(
         let key = coverage(run)?.to_string();
         let found=tx.query_row("SELECT id,pinned FROM runs WHERE project=? AND coverage=? ORDER BY pinned DESC,id DESC LIMIT 1",params![run.project,key],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,bool>(1)?))).optional()?;
         if let Some((id, _)) = found {
-            let prev = crate::run_store::read(&tx, id, false)?;
+            let prev = crate::run_store::baseline(&tx, id)?;
             if pin_blocker(&prev).is_none() {
                 crate::fingerprint::compare(run, prev);
             } else {
@@ -253,7 +253,7 @@ pub fn record_with(
 }
 pub fn pin(db: &Connection, id: i64) -> Result<()> {
     let tx = writer(db)?;
-    let run = load(&tx, id, false)?;
+    let run = crate::run_store::baseline(&tx, id)?;
     if let Some(reason) = pin_blocker(&run) {
         anyhow::bail!("cannot pin baseline: {reason}");
     }

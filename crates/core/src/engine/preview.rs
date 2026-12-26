@@ -91,6 +91,11 @@ pub fn preview_preset(draft: Draft) -> Result<Value> {
     storage(&project, &temp)?;
     let db = store::open(&root, &project, &settings)?;
     let job = Job::start(&db, &root, &project, Source::Desktop)?;
+    let candidate = settings
+        .presets
+        .insert(name.clone(), old)
+        .context("missing draft")?;
+    settings = settings.after_queue(&root, &project)?;
     drop(guard);
     let profile = "__burnish_preview__".to_owned();
     settings
@@ -154,10 +159,6 @@ pub fn preview_preset(draft: Draft) -> Result<Value> {
         );
         Ok(run)
     };
-    let candidate = settings
-        .presets
-        .insert(name.clone(), old)
-        .context("missing draft")?;
     let mut before = trial(&settings)?;
     settings.presets.insert(name.clone(), candidate);
     let mut after = trial(&settings)?;

@@ -594,3 +594,176 @@ fn replay_reads_the_current_index_and_preserves_the_worktree() {
         "print(worktree_only)\n"
     );
 }
+
+#[test]
+fn queued_check_rejects_revoked_tool_trust() {
+    let r = Repo::new();
+    let mut settings = r.custom(serde_json::json!({
+        "executable":"/usr/bin/true", "trusted":true, "parser":{"format":"text"}
+    }));
+    let db = burnish::store::open(&r.home, &r.p, &settings).unwrap();
+    let running =
+        burnish::jobs::Job::start(&db, &r.home, &r.p, burnish::outcome::Source::Desktop).unwrap();
+    let child = r
+        .cmd()
+        .args(["check", "--profile", "demo", "--no-doctor"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let queued = loop {
+        let n: i64 = db
+            .query_row("SELECT count(*) FROM jobs", [], |row| row.get(0))
+            .unwrap();
+        if n == 2 || std::time::Instant::now() >= deadline {
+            break n == 2;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    settings.tools.get_mut("sample").unwrap()["trusted"] = false.into();
+    settings.save(&r.home).unwrap();
+    drop(running);
+    let result = child.wait_with_output().unwrap();
+    assert!(queued, "{result:?}");
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    assert!(
+        burnish::history::list(&db)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn incremental_ruff_rejects_clean_index_after_executable_replacement() {
+    let r = Repo::new();
+    r.write("demo.py", "print(1)\n");
+    let bin = r.home.with_file_name("ruff");
+    fs::copy(burnish::engine::resolve("ruff").unwrap(), &bin).unwrap();
+    let mut s = Settings::default();
+    s.paths.insert("ruff".into(), bin.display().to_string());
+    s.save(&r.home).unwrap();
+    let args = [
+        "check",
+        "--level",
+        "light",
+        "--incremental",
+        "--no-doctor",
+        "--path",
+        "demo.py",
+    ];
+    r.json(&args, 0);
+    let other = bin.with_extension("new");
+    fs::copy("/usr/bin/false", &other).unwrap();
+    fs::rename(other, bin).unwrap();
+    assert_eq!(r.cli(&args).status.code(), Some(2));
+}
+
+#[test]
+fn saved_name_with_a_leading_dash_can_be_compared() {
+    let r = Repo::new();
+    r.write("demo.py", "print(1)\n");
+    r.json(&["check", "--level", "light", "--save-as=-1"], 0);
+    r.json(&["check", "--level", "light", "--compare=-1"], 0);
+    let db = rusqlite::Connection::open(r.home.join("database/runs.sqlite")).unwrap();
+    assert_eq!(burnish::history::read(&db, 2).unwrap().compared_to, Some(1));
+}
+
+#[test]
+fn replay_uses_the_requested_policy_in_history() {
+    let r = Repo::new();
+    r.write("demo.py", "print(1)\n");
+    r.json(&["check", "--level", "light"], 0);
+    r.json(&["check", "--level", "light", "--gate", "standard"], 0);
+    r.json(&["replay", "2", "--run", "--gate", "strict"], 0);
+    let db = rusqlite::Connection::open(r.home.join("database/runs.sqlite")).unwrap();
+    let policy = burnish::history::read(&db, 3)
+        .unwrap()
+        .snapshot
+        .unwrap()
+        .request
+        .policy;
+    assert_eq!(policy.gate.as_deref(), Some("strict"));
+}
+
+#[test]
+fn replay_and_plan_outputs_respect_byte_budget() {
+    let r = Repo::new();
+    r.write("demo.py", "print(1)\n");
+    r.json(&["check", "--level", "light"], 0);
+    for args in [
+        vec!["replay", "999", "--run"],
+        vec!["replay", "1"],
+        vec!["explain", "--level", "light"],
+        vec!["doctor", "--level", "light"],
+    ] {
+        let out = r
+            .cmd()
+            .args(&args)
+            .args(["--format", "agent", "--max-bytes", "1"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(out.stdout, b"2", "{args:?}");
+        assert!(out.stderr.is_empty(), "{args:?}");
+    }
+}
+
+#[test]
+fn incremental_cache_detects_new_executable_with_same_size_and_timestamp() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Repo::new();
+    r.write("demo.py", "print(1)\n");
+    let bin = r.home.with_file_name("ruff");
+    let script = |exit| format!("#!/bin/sh\necho '[]'\nexit {exit}\n");
+    fs::write(&bin, script(0)).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut s = Settings::default();
+    s.paths.insert("ruff".into(), bin.display().to_string());
+    s.save(&r.home).unwrap();
+    let args = [
+        "check",
+        "--level",
+        "light",
+        "--incremental",
+        "--no-doctor",
+        "--path",
+        "demo.py",
+    ];
+    r.json(&args, 0);
+    let other = bin.with_extension("new");
+    fs::write(&other, script(2)).unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::File::open(&other)
+        .unwrap()
+        .set_modified(bin.metadata().unwrap().modified().unwrap())
+        .unwrap();
+    fs::rename(other, bin).unwrap();
+    assert_eq!(r.cli(&args).status.code(), Some(2));
+}
+
+#[test]
+fn baseline_does_not_read_older_resolved_pages() {
+    let r = Repo::new();
+    r.write("demo.py", "print(missing)\n");
+    let args = ["check", "--level", "light"];
+    r.json(&args, 1);
+    r.write("demo.py", "print(1)\n");
+    r.json(&args, 0);
+    let db = rusqlite::Connection::open(r.home.join("database/runs.sqlite")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE run_pages SET body='bad' WHERE run=2 AND step=-1",
+            []
+        )
+        .unwrap(),
+        1
+    );
+    assert!(burnish::history::read(&db, 2).is_err());
+    r.json(&args, 0);
+    let result = burnish::history::read(&db, 3).unwrap();
+    assert_eq!(result.compared_to, Some(2));
+    assert!(result.resolved.is_empty());
+}

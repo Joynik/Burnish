@@ -207,8 +207,19 @@ fn input(old: &Run, meta: &serde_json::Value, saved: bool) -> Result<Request> {
 }
 
 pub fn preview(id: i64, saved: bool) -> Result<Preview> {
+    preview_with_policy(id, saved, &crate::quality::Policy::default())
+}
+
+pub fn preview_with_policy(
+    id: i64,
+    saved: bool,
+    policy: &crate::quality::Policy,
+) -> Result<Preview> {
     let (previous, meta) = crate::run_store::metadata(&*history::connection()?, id)?;
-    let request = input(&previous, &meta, saved)?;
+    let mut request = input(&previous, &meta, saved)?;
+    if policy.enabled() {
+        policy.prepare(&mut request)?;
+    }
     let project = &request.project;
     let home = engine::home()?;
     engine::validate_storage(project, &home)?;

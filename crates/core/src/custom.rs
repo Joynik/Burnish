@@ -314,6 +314,7 @@ pub fn preview_output(s: &Settings, project: &Path, draft: Tool, target: &str) -
     engine::storage(&project, &temp)?;
     let db = crate::store::open(&root, &project, s)?;
     let job = crate::jobs::Job::start(&db, &root, &project, crate::outcome::Source::Desktop)?;
+    s.after_queue(&root, &project)?;
     job.step("preview")?;
     let work = Workspace::create(&temp)?;
     let cache = work.path().join("preview-cache");

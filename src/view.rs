@@ -61,10 +61,16 @@ impl Workspace {
         if self.desk.busy || self.pending || self.desk.confirm.is_some() {
             return;
         }
-        self.desk.settings["dark"] = json!(!c.theme().is_dark());
-        self.apply_theme(w, c);
+        let mut next = self.desk.settings.clone();
+        next["dark"] = json!(!c.theme().is_dark());
         if self.desk.persistent {
-            self.save(self.desk.settings.clone(), w, c)
+            self.call("save", next, w, c, |s, v, w, c| {
+                s.desk.settings = v;
+                s.apply_theme(w, c);
+            })
+        } else {
+            self.desk.settings = next;
+            self.apply_theme(w, c);
         }
         c.notify();
     }

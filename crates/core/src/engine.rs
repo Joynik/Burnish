@@ -263,7 +263,7 @@ pub(crate) fn execute_inner(
         );
         live
     } else {
-        settings
+        settings.after_queue(&root, &project)?
     };
     drop(guard);
     let git_start = Instant::now();
