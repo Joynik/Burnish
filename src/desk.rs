@@ -50,7 +50,7 @@ pub struct Desk {
     pub paths: Vec<PathBuf>,
     pub data: Value,
     pub meta: Value,
-    pub inline: bool,
+    pub inspector_override: [Option<bool>; 2],
     pub grid: bool,
     pub folded_projects: std::collections::HashSet<String>,
     pub editor: Value,
@@ -61,6 +61,10 @@ pub struct Desk {
     areas: HashMap<String, Entity<TextareaState>>,
 }
 impl Desk {
+    pub fn inspector_below(&self, compact: bool) -> bool {
+        self.inspector_override[usize::from(compact)].unwrap_or(compact)
+    }
+
     pub fn new() -> Self {
         Self {
             grid: true,

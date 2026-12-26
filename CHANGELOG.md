@@ -11,6 +11,8 @@
 
 ### Changed
 
+- Dock the resizable finding inspector below results in narrow windows. Remember manual
+  placement separately for narrow and wide windows during the session.
 - Run Doctor from the execution plan and inspect each step independently. An unavailable tool no
   longer hides diagnostics for the remaining steps.
 - Select files and folders explicitly, including paths with commas from the system picker. Empty

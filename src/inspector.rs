@@ -50,9 +50,13 @@ impl Workspace {
             }))
     }
 
-    pub(super) fn inspector(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn inspector(&self, below: bool, cx: &Context<Self>) -> impl IntoElement {
         let l = self.locale;
-        let mut body = v_flex().p_3().gap_2().min_w_0();
+        let mut body = v_flex()
+            .p_3()
+            .gap_2()
+            .min_w_0()
+            .when(below, |v| v.py_2().gap_1());
         if let Some((id, number, f)) = self.selected(cx) {
             let table = self.table.read(cx);
             let row = table.selected_row().unwrap_or_default();
@@ -145,14 +149,19 @@ impl Workspace {
                         .text_base()
                         .font_weight(FontWeight::MEDIUM)
                         .child(f.message.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{}:{}:{}", f.file, f.line, f.column)),
                 );
+            let path = || {
+                div()
+                    .text_xs()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{}:{}:{}", f.file, f.line, f.column))
+            };
+            let compact_actions =
+                below && matches!(&self.detail, Some(Ok(d)) if d["context"].is_array());
+            if !compact_actions {
+                body = body.child(path());
+            }
             match &self.detail {
                 None => body = body.child(gpui_kit::component::spinner::Spinner::new()),
                 Some(Err(e)) => body = body.child(e.clone()),
@@ -209,27 +218,32 @@ impl Workspace {
                         .into_iter()
                         .map(|(k, v)| (k, v.into(), k == preferred))
                         .collect();
-                        body = body.child(code.rounded_lg()).child(
-                            line()
-                                .child(choice_menu(
-                                    Button::new("editor")
-                                        .small()
-                                        .outline()
-                                        .label(l.t("Open in editor", "В редакторе"))
-                                        .icon(I::ChevronDown),
-                                    items,
-                                    cx,
-                                    move |s, name, w, c| {
-                                        if name == "custom" {
-                                            s.go(Page::Editor, w, c)
-                                        } else {
-                                            s.open_editor(id, number, name, c)
-                                        }
-                                    },
-                                ))
-                                .child(div().flex_1())
-                                .child(self.exclude_buttons(cx)),
-                        );
+                        let actions = line()
+                            .when(below, |r| r.child(path().flex_1().min_w_0().truncate()))
+                            .child(choice_menu(
+                                Button::new("editor")
+                                    .small()
+                                    .outline()
+                                    .label(l.t("Open in editor", "В редакторе"))
+                                    .icon(I::ChevronDown),
+                                items,
+                                cx,
+                                move |s, name, w, c| {
+                                    if name == "custom" {
+                                        s.go(Page::Editor, w, c)
+                                    } else {
+                                        s.open_editor(id, number, name, c)
+                                    }
+                                },
+                            ))
+                            .when(!below, |r| r.child(div().flex_1()))
+                            .child(self.exclude_buttons(cx));
+                        let code = code.rounded_lg();
+                        body = if below {
+                            body.child(actions).child(code)
+                        } else {
+                            body.child(code).child(actions)
+                        };
                     } else {
                         body =
                             body.child(div().text_color(cx.theme().muted_foreground).child(l.t(
@@ -351,6 +365,16 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::token;
+    #[test]
+    fn manual_inspector_position_only_affects_the_current_width_class() {
+        let mut desk = crate::desk::Desk::new();
+        assert!(desk.inspector_below(true));
+        assert!(!desk.inspector_below(false));
+        desk.inspector_override[1] = Some(false);
+        desk.inspector_override[0] = Some(true);
+        assert!(!desk.inspector_below(true));
+        assert!(desk.inspector_below(false));
+    }
     #[test]
     fn source_token_uses_character_columns_and_preserves_unicode() {
         let line = "    имя = delivery_fee + 3";

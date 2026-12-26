@@ -4,7 +4,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     h_flex, h_resizable, resizable_panel,
     table::DataTable,
-    v_flex,
+    v_flex, v_resizable,
 };
 use gpui_kit::prelude::FluentBuilder;
 
@@ -449,9 +449,10 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prepare_home(cx);
         let rem = cx.theme().font_size;
+        let compact = window.viewport_size().width < rem * 70.;
         v_flex()
             .size_full()
             .text_sm()
@@ -496,41 +497,51 @@ impl Render for Workspace {
                             v_flex()
                                 .flex_1()
                                 .min_h_0()
-                                .child(self.review_bar(cx))
-                                .child(div().flex_1().min_h_0().child(if self.desk.inline {
-                                    v_flex()
-                                        .size_full()
-                                        .child(div().flex_1().min_h_0().child(self.diagnostics(cx)))
-                                        .child(div().h(relative(0.45)).child(self.inspector(cx)))
-                                        .into_any_element()
-                                } else {
-                                    h_resizable(if self.desk.grid {
-                                        "grid-review"
-                                    } else {
-                                        "review"
-                                    })
-                                    .child(
-                                        resizable_panel()
-                                            .size_range(
-                                                rem * if self.desk.grid { 38. } else { 30. }
-                                                    ..rem * 400.0,
-                                            )
-                                            .child(self.diagnostics(cx)),
-                                    )
-                                    .child(
-                                        resizable_panel()
-                                            .size(rem * if self.desk.grid { 20. } else { 27. })
-                                            .size_range(rem * 17.0..rem * 55.0)
+                                .child(self.review_bar(compact, cx))
+                                .child(div().flex_1().min_h_0().child(
+                                    if self.desk.inspector_below(compact) {
+                                        v_resizable("review-bottom")
                                             .child(
-                                                div()
-                                                    .size_full()
-                                                    .pr_3()
-                                                    .py_3()
-                                                    .child(self.inspector(cx)),
-                                            ),
-                                    )
-                                    .into_any_element()
-                                }))
+                                                resizable_panel()
+                                                    .size_range(rem * 7.0..rem * 400.)
+                                                    .child(self.diagnostics(cx)),
+                                            )
+                                            .child(
+                                                resizable_panel()
+                                                    .size(rem * 13.)
+                                                    .size_range(rem * 6.0..rem * 400.)
+                                                    .child(self.inspector(true, cx)),
+                                            )
+                                            .into_any_element()
+                                    } else {
+                                        h_resizable(if self.desk.grid {
+                                            "grid-review"
+                                        } else {
+                                            "review"
+                                        })
+                                        .child(
+                                            resizable_panel()
+                                                .size_range(
+                                                    rem * if self.desk.grid { 38. } else { 30. }
+                                                        ..rem * 400.0,
+                                                )
+                                                .child(self.diagnostics(cx)),
+                                        )
+                                        .child(
+                                            resizable_panel()
+                                                .size(rem * if self.desk.grid { 20. } else { 27. })
+                                                .size_range(rem * 17.0..rem * 55.0)
+                                                .child(
+                                                    div()
+                                                        .size_full()
+                                                        .pr_3()
+                                                        .py_3()
+                                                        .child(self.inspector(false, cx)),
+                                                ),
+                                        )
+                                        .into_any_element()
+                                    },
+                                ))
                                 .into_any_element()
                         } else {
                             self.welcome(cx).into_any_element()

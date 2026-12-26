@@ -197,7 +197,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    pub fn review_bar(&self, c: &Cx) -> Div {
+    pub fn review_bar(&self, compact: bool, c: &Cx) -> Div {
         let l = self.locale;
         let d = self.table.read(c).delegate();
         let modes = review::review_modes(l, &self.desk.meta, d.mode)
@@ -284,7 +284,8 @@ impl Workspace {
                     c.notify()
                 }))
         };
-        let layout = if self.desk.inline {
+        let below = self.desk.inspector_below(compact);
+        let layout = if below {
             l.t("Inspector on the right", "Инспектор справа")
         } else {
             l.t("Inspector below", "Инспектор снизу")
@@ -320,15 +321,11 @@ impl Workspace {
                     .ghost()
                     .h_8()
                     .w_8()
-                    .icon(if self.desk.inline {
-                        I::PanelBottom
-                    } else {
-                        I::PanelRight
-                    })
+                    .icon(if below { I::PanelRight } else { I::PanelBottom })
                     .accessibility_label(layout)
                     .tooltip(layout)
-                    .on_click(c.listener(|s, _, _, c| {
-                        s.desk.inline = !s.desk.inline;
+                    .on_click(c.listener(move |s, _, _, c| {
+                        s.desk.inspector_override[usize::from(compact)] = Some(!below);
                         c.notify()
                     })),
             )
