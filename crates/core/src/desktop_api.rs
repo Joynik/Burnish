@@ -104,7 +104,7 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
             data["text"].as_str(),
         ),
         "preview_preset" => engine::preview_preset(serde_json::from_value(data)?),
-        "preview_tool" => Ok(json!(crate::custom::preview(
+        "preview_tool" => Ok(json!(crate::custom::preview_output(
             &settings,
             Path::new(data["project"].as_str().unwrap_or_default()),
             serde_json::from_value(data["definition"].clone())?,

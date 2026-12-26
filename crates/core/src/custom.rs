@@ -1,3 +1,4 @@
+use crate::cases::{Event, Sample};
 use crate::outcome::StepStatus;
 use crate::{engine::Report, parser::Parser, plan::Step, settings::Settings};
 use anyhow::{Context, Result, ensure};
@@ -154,27 +155,46 @@ impl crate::adapters::ToolAdapter for Tool {
         ctx: &crate::adapters::Context<'_>,
         out: std::process::Output,
     ) -> Result<Report> {
-        let (step, project, targets) = (ctx.step, ctx.project, ctx.targets);
+        self.interpret(
+            &ctx.step.tool,
+            ctx.project,
+            &ctx.step.directory,
+            ctx.targets,
+            Sample::from_output(out)?,
+        )
+    }
+}
+
+impl Tool {
+    pub(crate) fn interpret(
+        &self,
+        tool: &str,
+        project: &Path,
+        directory: &Path,
+        targets: &[String],
+        sample: Sample,
+    ) -> Result<Report> {
         let scope = self.scope_for(!targets.is_empty())?;
         let filter = scope == Scope::Filter && !targets.is_empty();
-        let code = out.status.code().context("terminated by signal")?;
         let mut report = Report {
-            tool: step.tool.clone(),
-            original: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            tool: tool.into(),
+            original: sample.stdout,
+            stderr: sample.stderr,
             status: StepStatus::Failed,
             findings: vec![],
         };
+        let Event::Exit(code) = sample.event else {
+            report.status = StepStatus::TimedOut;
+            return Ok(report);
+        };
+        let code = i32::from(code);
         if code == 0 || self.findings.contains(&code) {
             let raw = if self.stream == "stderr" {
                 &report.stderr
             } else {
                 &report.original
             };
-            match self
-                .parser
-                .parse_in(raw, &step.tool, project, &step.directory)
-            {
+            match self.parser.parse_in(raw, tool, project, directory) {
                 Ok((mut rows, n)) => {
                     let had_rows = !rows.is_empty();
                     if filter {
@@ -225,8 +245,35 @@ fn template_round_trip() {
     assert!(!parsed.trusted)
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct Preview {
+    #[serde(flatten)]
+    pub report: Report,
+    pub event: Event,
+    // The parser may append diagnostic text after the original stderr bytes.
+    pub stderr_bytes: usize,
+}
+
+impl Preview {
+    pub fn sample(&self) -> Result<Sample> {
+        Ok(Sample {
+            event: self.event,
+            stdout: self.report.original.clone(),
+            stderr: self
+                .report
+                .stderr
+                .get(..self.stderr_bytes)
+                .context("invalid preview stream")?
+                .to_owned(),
+        })
+    }
+}
+
 /// Execute a reviewed draft without persisting the command, its cache or its report.
 pub fn preview(s: &Settings, project: &Path, draft: Tool, target: &str) -> Result<Report> {
+    Ok(preview_output(s, project, draft, target)?.report)
+}
+pub fn preview_output(s: &Settings, project: &Path, draft: Tool, target: &str) -> Result<Preview> {
     use crate::{engine, plan, workspace::Workspace};
     ensure!(draft.trusted, "review and trust the command first");
     let project = project.canonicalize()?;
@@ -275,16 +322,36 @@ pub fn preview(s: &Settings, project: &Path, draft: Tool, target: &str) -> Resul
     preview
         .projects
         .insert(project.display().to_string(), local.clone());
-    crate::adapters::execute(
-        &draft,
-        &crate::adapters::Context {
-            step: &steps[0],
-            project: &project,
-            identity: &project,
-            work: work.path(),
-            targets: &targets,
-            settings: &preview,
-            cache: &cache,
+    let ctx = crate::adapters::Context {
+        step: &steps[0],
+        project: &project,
+        identity: &project,
+        work: work.path(),
+        targets: &targets,
+        settings: &preview,
+        cache: &cache,
+    };
+    let sample = match crate::adapters::invoke(&draft, &ctx, &mut vec![]) {
+        Ok(out) => Sample::from_output(out)?,
+        Err(error) if StepStatus::failure(&error) == StepStatus::TimedOut => Sample {
+            event: Event::Timeout,
+            stdout: String::new(),
+            stderr: String::new(),
         },
-    )
+        Err(error) => return Err(error),
+    };
+    let event = sample.event;
+    let stderr_bytes = sample.stderr.len();
+    let report = draft.interpret(
+        &ctx.step.tool,
+        ctx.project,
+        &ctx.step.directory,
+        ctx.targets,
+        sample,
+    )?;
+    Ok(Preview {
+        report,
+        event,
+        stderr_bytes,
+    })
 }

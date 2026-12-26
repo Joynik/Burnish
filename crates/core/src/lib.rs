@@ -3,6 +3,7 @@
 
 pub mod adapters;
 mod bun;
+pub mod cases;
 pub mod coverage;
 pub mod custom;
 pub mod desktop_api;
