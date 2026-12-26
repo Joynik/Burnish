@@ -20,7 +20,9 @@ pub(crate) fn digest(bytes: &[u8]) -> String {
     out
 }
 #[cfg(unix)]
-pub(crate) fn executable_stamp(path: &Path) -> Option<impl serde::Serialize + use<>> {
+pub(crate) fn executable_stamp(
+    path: &Path,
+) -> Option<impl serde::Serialize + std::hash::Hash + use<>> {
     use std::os::unix::fs::MetadataExt;
     let m = path.metadata().ok()?;
     (m.is_file() && m.mode() & 0o111 != 0).then_some((

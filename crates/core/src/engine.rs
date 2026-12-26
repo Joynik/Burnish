@@ -254,6 +254,21 @@ pub(crate) fn execute_inner(
     let queued = Instant::now();
     let job = crate::jobs::Job::start_notifying(&db, &root, &project, source, registered)?;
     timings.queue_ms = elapsed(queued);
+    ensure!(
+        req.project.canonicalize()? == project,
+        "project changed while queued"
+    );
+    // Resolve project overrides against the same identity as the job, even for aliases.
+    let canonical;
+    let req = if req.project == project {
+        req
+    } else {
+        canonical = Request {
+            project: project.clone(),
+            ..req.clone()
+        };
+        &canonical
+    };
     let settings = if let Some(preview) = replay {
         preview.validate_source(&db)?;
         let live = Settings::load_locked(&root)?;
@@ -375,8 +390,7 @@ pub(crate) fn execute_inner(
         base_times.total_ms = elapsed(start);
         timings.reference_ms = base_times.total_ms;
         for step in &mut base_plan {
-            step.directory = project.join(step.directory.strip_prefix(&before.root)?);
-            step.candidates.clear();
+            step.restore_project(&before.root, &project)?;
         }
         ensure!(
             reports.iter().all(|r| r.status.complete()
@@ -416,11 +430,8 @@ pub(crate) fn execute_inner(
         req.incremental,
         &mut timings,
     )?;
-    if check_root != project {
-        for step in &mut plan {
-            step.directory = project.join(step.directory.strip_prefix(check_root)?);
-            step.candidates.clear();
-        }
+    for step in &mut plan {
+        step.restore_project(check_root, &project)?;
     }
     timings.total_ms = elapsed(started);
     let mut run = Run {

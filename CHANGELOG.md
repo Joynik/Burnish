@@ -26,6 +26,10 @@
 
 ### Fixed
 
+- Keep replay previews from locking an active check's cache. Ask for review when a custom program or
+  launcher is replaced, even if its size and modification time match.
+- Stop queued checks if their project path now points elsewhere. Show only matching Git steps in the
+  desktop plan and Doctor, including staged checks.
 - Stop queued checks when command settings change. Prevent stale desktop edits from restoring
   revoked trust. Refresh clean-file results after replacing the Ruff executable.
 - Preserve quality limits in replay history, respect CLI output budgets and resolve snapshot names

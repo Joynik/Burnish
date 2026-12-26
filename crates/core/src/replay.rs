@@ -260,12 +260,8 @@ pub fn preview_with_policy(
     if request.no_doctor {
         plan::doctor(&plan, &settings)?;
     } else {
-        crate::doctor::preflight(
-            &mut plan,
-            &settings,
-            project,
-            (settings.cache_mb > 0).then_some(cache.as_path()),
-        )?;
+        // A preview runs outside the project queue. Never take a worker's cache lease.
+        crate::doctor::inspect(&mut plan, &settings, project)?;
     }
     let now = capture(
         &request,

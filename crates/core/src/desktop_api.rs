@@ -222,14 +222,24 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
             let policy: crate::quality::Policy =
                 serde_json::from_value(data.get("policy").cloned().unwrap_or_else(|| json!({})))?;
             let mut req: Request = serde_json::from_value(data)?;
+            policy.prepare(&mut req)?;
             if op == "check" {
-                policy.prepare(&mut req)?;
                 desktop_result(
                     engine::execute_from(&req, crate::outcome::Source::Desktop)?,
                     policy,
                 )
             } else {
-                let mut steps = plan::build(&req, &settings)?;
+                let project = req.project.canonicalize()?;
+                let selection = if req.git.active() {
+                    let temp = settings.directory(&root, "temporary")?;
+                    engine::storage(&project, &temp)?;
+                    engine::scope(&req, &project, &temp, &settings)?.0
+                } else {
+                    None
+                };
+                let check_root = selection.as_ref().map_or(project.as_path(), |s| &s.root);
+                let mut steps =
+                    engine::checked_plan(&req, &settings, check_root, selection.as_ref(), None)?;
                 if op == "plan_doctor" {
                     // Diagnostic rows are independent. The execution preflight remains strict.
                     let mut rows = Vec::with_capacity(steps.len());
@@ -239,6 +249,7 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
                             &settings,
                             &req.project,
                         );
+                        step.restore_project(check_root, &project)?;
                         let mut row = json!(step);
                         row["probe"] = match result {
                             Ok(()) if step.version.is_empty() => "validated",
@@ -259,6 +270,9 @@ pub fn dispatch(op: &str, data: Value) -> Result<Value> {
                 }
                 if op == "doctor" {
                     crate::doctor::inspect(&mut steps, &settings, &req.project)?;
+                }
+                for step in &mut steps {
+                    step.restore_project(check_root, &project)?;
                 }
                 Ok(json!(steps))
             }

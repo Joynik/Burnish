@@ -186,3 +186,58 @@ fn queued_replay_stops_if_the_profile_changes_after_preview() {
     );
     assert_eq!(history::list(&db).unwrap().as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn preview_leaves_the_execution_cache_available_to_the_worker() {
+    let f = Fixture::new();
+    f.run(&["check", "--level", "light"], 1);
+    let cache = f.home.join("cache");
+    burnish::maintenance::clean(&cache, 0, 0).unwrap();
+    f.run(&["replay", "1"], 0);
+    assert!(
+        !cache
+            .join("burnish-v1")
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|item| item
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "lease" || ext == "doctor")),
+        "A preview outside the queue must not acquire execution cache leases"
+    );
+}
+
+#[test]
+fn replacing_a_command_without_changing_size_or_mtime_requires_review() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let program = f.home.with_file_name("sample");
+    fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut s = Settings::default();
+    s.profiles
+        .insert("demo".into(), vec!["sample-light".into()]);
+    s.presets.insert("sample-light".into(), Default::default());
+    s.tools.insert(
+        "sample".into(),
+        json!({"trusted":true,"executable":program,"args":[],"parser":{"format":"text"}}),
+    );
+    s.save(&f.home).unwrap();
+    f.run(&["check", "--profile", "demo", "--no-doctor"], 0);
+    assert_eq!(f.run(&["replay", "1"], 0)["changed_commands"], json!([]));
+    let replacement = program.with_extension("new");
+    fs::write(&replacement, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&replacement, program.metadata().unwrap().permissions()).unwrap();
+    fs::File::open(&replacement)
+        .unwrap()
+        .set_modified(program.metadata().unwrap().modified().unwrap())
+        .unwrap();
+    fs::rename(replacement, &program).unwrap();
+    assert_eq!(
+        f.run(&["replay", "1"], 0)["changed_commands"],
+        json!(["sample"])
+    );
+    f.run(&["replay", "1", "--run", "--accept-changes"], 2);
+    assert_eq!(history::list(&f.db()).unwrap().as_array().unwrap().len(), 1);
+}

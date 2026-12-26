@@ -41,8 +41,9 @@ invocation. Isolation remains mandatory. Explain prints the resolved steps as JS
 
 Automatic checks in both clients reuse successful version and rule coverage probes for up to 24
 hours. Each project keeps one entry per tool. Changing the executable, environment or effective
-preset invalidates that entry. Clearing the tool cache removes it. Manual Doctor and preset previews
-always probe again. Launchers, script wrappers and installed catalog packs use fresh probes.
+preset invalidates that entry. Clearing the tool cache removes it. Manual Doctor, replay previews
+and preset previews always probe again. Launchers, script wrappers and installed catalog packs use
+fresh probes.
 
 Burnish still checks paths, trust and isolation on every run. Doctor caching does not reuse findings
 or enable incremental checks. Set the cache quota to zero to disable reuse.

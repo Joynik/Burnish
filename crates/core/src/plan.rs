@@ -59,6 +59,21 @@ pub struct Step {
     pub settings: Preset,
     pub directory: PathBuf,
 }
+impl Step {
+    /// A temporary Git checkout disappears before the client can use its paths.
+    pub(crate) fn restore_project(&mut self, checkout: &Path, project: &Path) -> Result<()> {
+        if checkout != project {
+            let relative = self.directory.strip_prefix(checkout)?;
+            self.directory = if relative.as_os_str().is_empty() {
+                project.to_owned()
+            } else {
+                project.join(relative)
+            };
+            self.candidates.clear();
+        }
+        Ok(())
+    }
+}
 pub fn languages(root: &Path) -> Vec<String> {
     let mut out = vec![];
     for (name, markers) in [
@@ -230,14 +245,14 @@ pub fn build_in(req: &Request, s: &Settings, root: &Path) -> Result<Vec<Step>> {
             // Compare only runs with matching executables and effective custom definitions.
             use std::hash::{DefaultHasher, Hash, Hasher};
             let mut revision = DefaultHasher::new();
-            if let Ok(m) = executable.metadata() {
-                m.len().hash(&mut revision);
-                m.modified().ok().hash(&mut revision);
-            }
             if let Some(definition) = s.tools.get(tool) {
+                crate::incremental::executable_stamp(&executable).hash(&mut revision);
                 definition.to_string().hash(&mut revision);
                 s.variables.hash(&mut revision);
                 local.variables.hash(&mut revision);
+            } else if let Ok(m) = executable.metadata() {
+                m.len().hash(&mut revision);
+                m.modified().ok().hash(&mut revision);
             }
             let candidates = crate::discovery::candidates(&directory, tool, program);
             let mut rule_sources = std::collections::BTreeMap::<String, Vec<String>>::new();
@@ -268,6 +283,9 @@ pub fn build_in(req: &Request, s: &Settings, root: &Path) -> Result<Vec<Step>> {
                 )?),
                 _ => anyhow::bail!("unknown runner {runner}"),
             };
+            if let Some(path) = &launcher {
+                crate::incremental::executable_stamp(path).hash(&mut revision);
+            }
             out.push(Step {
                 matched: None,
                 source_hashes: Default::default(),

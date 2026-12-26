@@ -38,7 +38,6 @@ pub(crate) fn preflight(
         if !capabilities.probe_version {
             continue;
         }
-        let work = crate::workspace::Workspace::create(&temp)?;
         // Resolve the active slot once. Installed data always goes through signature checks.
         let active = if capabilities.catalog {
             crate::signed::slot(&root, "rules", &step.tool)?.active
@@ -52,6 +51,7 @@ pub(crate) fn preflight(
             reused += 1;
             hit
         } else {
+            let work = crate::workspace::Workspace::create(&temp)?;
             let result = probe(
                 step,
                 work.path(),

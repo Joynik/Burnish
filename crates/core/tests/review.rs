@@ -767,3 +767,128 @@ fn baseline_does_not_read_older_resolved_pages() {
     assert_eq!(result.compared_to, Some(2));
     assert!(result.resolved.is_empty());
 }
+
+fn isolated_review(name: &str) -> Option<Repo> {
+    if std::env::var("BURNISH_REVIEW_CASE").as_deref() == Ok(name) {
+        return Some(Repo::new());
+    }
+    let root = tempfile::tempdir().unwrap();
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env("BURNISH_REVIEW_CASE", name)
+        .env("BURNISH_HOME", root.path().join("state"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    None
+}
+
+#[test]
+fn desktop_git_plan_only_probes_steps_that_will_run() {
+    use burnish::desktop_api::dispatch;
+    use serde_json::json;
+    let Some(r) = isolated_review("desktop_git_plan_only_probes_steps_that_will_run") else {
+        return;
+    };
+    r.write("a.py", "print(0)\n");
+    r.commit();
+    r.write("a.py", "print(1)\n");
+    r.git(&["add", "a.py"]);
+    let mut settings = dispatch("load", Value::Null).unwrap();
+    settings["paths"]["cargo"] = json!(r.p.join("missing"));
+    settings["presets"]["cargo-local"] = json!({});
+    settings["profiles"]["mixed"] = json!(["cargo-local", "ruff-light"]);
+    dispatch("save", settings).unwrap();
+    for git in [json!({"changed":true}), json!({"staged":true})] {
+        let req = json!({"project":r.p,"profile":"mixed","git":git});
+        let run = dispatch("check", req.clone()).unwrap();
+        assert_eq!(run["reports"].as_array().unwrap().len(), 1);
+        assert_eq!(run["reports"][0]["tool"], "ruff");
+        for op in ["plan_doctor", "explain"] {
+            let plan = dispatch(op, req.clone()).unwrap();
+            assert_eq!(plan.as_array().unwrap().len(), 1, "{op}");
+            assert_eq!(plan[0]["tool"], "ruff");
+            assert_eq!(plan[0]["directory"], json!(r.p));
+        }
+    }
+}
+
+#[test]
+fn queued_check_rejects_redirected_project_alias() {
+    use burnish::{engine, outcome::Source, plan::Request};
+    use std::os::unix::fs::symlink;
+    let Some(r) = isolated_review("queued_check_rejects_redirected_project_alias") else {
+        return;
+    };
+    let alias = r.p.with_file_name("alias");
+    let other = r.p.with_file_name("other");
+    fs::create_dir(&other).unwrap();
+    symlink(&r.p, &alias).unwrap();
+    r.write("a.py", "print(1)\n");
+    let req = Request {
+        project: alias.clone(),
+        level: "light".into(),
+        ..Default::default()
+    };
+    let result = engine::execute_tracked(
+        &req,
+        Source::Cli,
+        |_| {
+            fs::remove_file(&alias).unwrap();
+            symlink(&other, &alias).unwrap();
+        },
+        &|_| {},
+    );
+    assert!(result.is_err_and(|e| e.to_string().contains("project changed")));
+    assert!(
+        burnish::history::list(&burnish::history::connection().unwrap())
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn replay_rechecks_the_launcher_after_registration() {
+    use burnish::{engine, outcome::Source, plan::Request};
+    let Some(r) = isolated_review("replay_rechecks_the_launcher_after_registration") else {
+        return;
+    };
+    let launcher = r.p.with_file_name("mise");
+    fs::copy("/usr/bin/true", &launcher).unwrap();
+    let mut s = r.custom(
+        serde_json::json!({"trusted":true,"executable":"/usr/bin/true","parser":{"format":"text"}}),
+    );
+    s.paths
+        .insert("mise".into(), launcher.display().to_string());
+    s.projects
+        .entry(r.p.display().to_string())
+        .or_default()
+        .runners
+        .insert("sample".into(), "mise".into());
+    s.save(&engine::home().unwrap()).unwrap();
+    let run = engine::execute(&Request {
+        project: r.p,
+        profile: Some("demo".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let preview = burnish::replay::preview(run.id, false).unwrap();
+    assert!(preview.changed_commands().is_empty());
+    let result = preview.execute(
+        false,
+        Source::Cli,
+        |_| {
+            let next = launcher.with_extension("new");
+            fs::copy(&launcher, &next).unwrap();
+            fs::File::open(&next)
+                .unwrap()
+                .set_modified(launcher.metadata().unwrap().modified().unwrap())
+                .unwrap();
+            fs::rename(next, &launcher).unwrap();
+        },
+        &|_| {},
+    );
+    assert!(result.is_err_and(|e| e.to_string().contains("refresh replay")));
+}
