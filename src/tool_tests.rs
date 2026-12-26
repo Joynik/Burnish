@@ -473,18 +473,15 @@ impl Workspace {
         c: &mut Cx,
         done: impl FnOnce(&mut Self, &mut Window, &mut Cx) + 'static,
     ) {
-        self.ask(
-            self.locale.t(
-                "Discard unsaved test changes?",
-                "Отменить несохранённые изменения теста?",
-            ),
-            move |s, w, c| {
+        self.desk.confirm = Some((
+            Confirmation::DiscardTest,
+            Box::new(move |s, w, c| {
                 if let Some(e) = s.editor_mut() {
                     e.dirty = false;
                 }
                 done(s, w, c);
-            },
-        );
+            }),
+        ));
         c.notify();
     }
 
@@ -620,6 +617,50 @@ mod tests {
             assert!(s.desk.book.is_none());
             assert_eq!(s.read("tool-name", c), "draft");
             assert_eq!(s.read("sample", c), "my output");
+        })
+        .await;
+    }
+    #[gpui_kit::test]
+    async fn discard_buttons_name_their_outcome_and_keep_the_draft_until_confirmed(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_kit::test::TestWindowExt;
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            for l in crate::Locale::OPTIONS {
+                workspace.update(c, |s, c| {
+                    s.locale = l;
+                    s.go(Page::Tools, w, c);
+                    s.desk.book = Some(Book::new("example".into(), Tool::default(), vec![]));
+                    s.edit_case(None, clean("Draft".into(), true), false, w, c);
+                    s.case_changed(c);
+                    s.go(Page::Check, w, c);
+                });
+                w.render_frame(c);
+                assert_eq!(
+                    w.find("abort").label(),
+                    Some(l.t("Keep editing", "Продолжить правку"))
+                );
+                assert_eq!(
+                    w.find("confirm").label(),
+                    Some(l.t("Discard changes", "Сбросить изменения"))
+                );
+                w.click("abort", c);
+                let s = workspace.read(c);
+                assert!(s.desk.book.as_ref().unwrap().dirty());
+                assert_eq!(s.read("case-name", c), "Draft");
+                workspace.update(c, |s, c| s.go(Page::Check, w, c));
+                w.render_frame(c);
+                w.click("confirm", c);
+                assert!(workspace.read(c).desk.book.is_none());
+                workspace.update(c, |s, _| s.ask("Continue?", |_, _, _| {}));
+                w.render_frame(c);
+                assert_eq!(w.find("abort").label(), Some(l.t("Cancel", "Отмена")));
+                assert_eq!(
+                    w.find("confirm").label(),
+                    Some(l.t("Confirm", "Подтвердить"))
+                );
+                w.click("abort", c);
+            }
         })
         .await;
     }

@@ -11,6 +11,9 @@
 
 ### Changed
 
+- Keep the filename and coordinates visible when shortening long folder paths in the inspector.
+  Hover to read the full path. Give unsaved test changes explicit Keep editing and Discard changes
+  actions.
 - Synchronize the tool form and collapsible JSON editor. Keep incomplete JSON intact and block
   execution until it is valid. Edits never grant trust.
 - Show project data totals and agent exclusions. Require an explicit destructive action in a modal

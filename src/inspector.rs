@@ -151,11 +151,44 @@ impl Workspace {
                         .child(f.message.clone()),
                 );
             let path = || {
-                div()
+                // Shrink the directory first. A file wider than the whole inspector
+                // may also shorten, but the line and column stay visible.
+                let (folder, name) = f.file.split_at(f.file.rfind('/').unwrap_or(0));
+                let position = format!(":{}:{}", f.line, f.column);
+                let full = format!("{}{position}", f.file);
+                let segment = |text: &str| {
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .child(text.to_owned())
+                };
+                h_flex()
+                    .id("finding-location")
+                    .test_support()
+                    .role(Role::Label)
+                    .min_w_0()
                     .text_xs()
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!("{}:{}:{}", f.file, f.line, f.column))
+                    .aria_label(full.clone())
+                    .tooltip(move |w, c| {
+                        gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, c)
+                    })
+                    .when(!folder.is_empty(), |row| row.child(segment(folder)))
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .max_w_full()
+                            .child(segment(name))
+                            .child(
+                                div()
+                                    .id("finding-coordinates")
+                                    .test_support()
+                                    .flex_shrink_0()
+                                    .child(position),
+                            ),
+                    )
             };
             let compact_actions =
                 below && matches!(&self.detail, Some(Ok(d)) if d["context"].is_array());
@@ -219,7 +252,7 @@ impl Workspace {
                         .map(|(k, v)| (k, v.into(), k == preferred))
                         .collect();
                         let actions = line()
-                            .when(below, |r| r.child(path().flex_1().min_w_0().truncate()))
+                            .when(below, |r| r.child(path().flex_1()))
                             .child(choice_menu(
                                 Button::new("editor")
                                     .small()
@@ -384,5 +417,51 @@ mod tests {
         for col in [0, 1, 27, u64::MAX] {
             assert_eq!(token(line, col), None)
         }
+    }
+    #[gpui_kit::test]
+    async fn long_locations_keep_coordinates_inside_both_inspectors(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use burnish::outcome::{Change, Severity};
+        use gpui_kit::test::TestWindowExt;
+        crate::with_test_workspace(cx, |workspace, w, c| {
+            let file = format!("{}проверка.py", "folder/".repeat(35));
+            workspace.update(c, |s, c| {
+                s.desk.grid = false;
+                let result = crate::Results {
+                    id: 1,
+                    elapsed: 0,
+                    warning: String::new(),
+                    steps: vec![],
+                    findings: vec![burnish::diagnostics::Finding {
+                        file: file.clone(),
+                        line: 42,
+                        column: 7,
+                        code: "F821".into(),
+                        tool: "ruff".into(),
+                        message: "Undefined name".into(),
+                        severity: Severity::Error,
+                        fingerprint: None,
+                        excluded: false,
+                        change: Change::Unknown,
+                    }],
+                };
+                s.filter(|d| d.run = Some(result.into()), c);
+                s.detail = Some(Ok(serde_json::json!({"context":[]})));
+            });
+            for below in [false, true] {
+                workspace.update(c, |s, c| {
+                    s.desk.inspector_override = [Some(below); 2];
+                    c.notify();
+                });
+                w.render_frame(c);
+                let path = w.find("finding-location");
+                let coordinates = w.find("finding-coordinates");
+                assert_eq!(path.label(), Some(format!("{file}:42:7").as_str()));
+                assert!(coordinates.visible());
+                assert!(coordinates.bounds().right() <= path.bounds().right() + gpui_kit::px(1.));
+            }
+        })
+        .await;
     }
 }

@@ -31,6 +31,11 @@ pub enum Page {
     Repository,
     Settings,
 }
+pub enum Confirmation {
+    Message(String),
+    DiscardTest,
+}
+
 #[derive(Default)]
 pub struct Desk {
     pub book: Option<crate::tool_tests::Book>,
@@ -56,7 +61,7 @@ pub struct Desk {
     pub folded_projects: std::collections::HashSet<String>,
     pub editor: Value,
     pub notice: String,
-    pub confirm: Option<(String, Callback)>,
+    pub confirm: Option<(Confirmation, Callback)>,
     pub(super) watchers: HashMap<String, Subscription>,
     pub(super) inputs: HashMap<String, Entity<InputState>>,
     pub(super) areas: HashMap<String, Entity<TextareaState>>,
@@ -400,7 +405,7 @@ impl Workspace {
         msg: impl Into<String>,
         f: impl FnOnce(&mut Self, &mut Window, &mut Cx) + 'static,
     ) {
-        self.desk.confirm = Some((msg.into(), Box::new(f)))
+        self.desk.confirm = Some((Confirmation::Message(msg.into()), Box::new(f)))
     }
     pub fn call(
         &mut self,
@@ -570,41 +575,53 @@ impl Workspace {
     pub fn messages(&self, c: &Cx) -> Div {
         let l = self.locale;
         let mut bar = v_flex().flex_shrink_0();
-        if let Some((msg, _)) = &self.desk.confirm {
-            bar = bar.child(
-                line()
-                    .px_4()
-                    .py_3()
-                    .bg(c.theme().muted)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .max_h_24()
-                            .child(msg.clone())
-                            .overflow_y_scrollbar()
-                            .id("confirmation-message"),
+        if let Some((prompt, _)) = &self.desk.confirm {
+            let (msg, cancel, accept) = match prompt {
+                Confirmation::Message(text) => (
+                    text.clone(),
+                    l.t("Cancel", "Отмена"),
+                    l.t("Confirm", "Подтвердить"),
+                ),
+                Confirmation::DiscardTest => (
+                    l.t(
+                        "Discard unsaved test changes?",
+                        "Сбросить несохранённые изменения теста?",
                     )
-                    .child(
-                        Button::new("abort")
-                            .label(l.t("Cancel", "Отмена"))
-                            .on_click(c.listener(|s, _, _, c| {
+                    .to_owned(),
+                    l.t("Keep editing", "Продолжить правку"),
+                    l.t("Discard changes", "Сбросить изменения"),
+                ),
+            };
+            bar =
+                bar.child(
+                    line()
+                        .px_4()
+                        .py_3()
+                        .bg(c.theme().muted)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .max_h_24()
+                                .child(msg)
+                                .overflow_y_scrollbar()
+                                .id("confirmation-message"),
+                        )
+                        .child(Button::new("abort").label(cancel).on_click(c.listener(
+                            |s, _, _, c| {
                                 s.desk.confirm = None;
                                 c.notify()
-                            })),
-                    )
-                    .child(
-                        Button::new("confirm")
-                            .primary()
-                            .label(l.t("Confirm", "Подтвердить"))
-                            .on_click(c.listener(|s, _, w, c| {
+                            },
+                        )))
+                        .child(Button::new("confirm").primary().label(accept).on_click(
+                            c.listener(|s, _, w, c| {
                                 if let Some((_, f)) = s.desk.confirm.take() {
                                     f(s, w, c)
                                 }
                                 c.notify()
-                            })),
-                    ),
-            )
+                            }),
+                        )),
+                )
         } else if let Some(e) = &self.error {
             let cancelled = matches!(e.as_str(), "cancelled" | "cancelled while queued");
             bar = bar.child(
