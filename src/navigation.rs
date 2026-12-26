@@ -67,6 +67,15 @@ impl Workspace {
         if self.pending || self.desk.busy || self.desk.confirm.is_some() {
             return;
         }
+        if let Some(p) = self.desk.replay.as_mut() {
+            if p.details {
+                p.details = false;
+            } else {
+                self.desk.replay = None;
+            }
+            c.notify();
+            return;
+        }
         while let Some(v) = self.desk.trail.pop() {
             if !v.local.is_empty() && self.desk.settings["projects"][&v.local].is_null() {
                 continue;

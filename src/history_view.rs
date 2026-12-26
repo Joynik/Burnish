@@ -49,7 +49,8 @@ impl Workspace {
             .as_u64()
             .map_or_else(|| "—".into(), |ms| format!("{ms} {}", l.t("ms", "мс")));
         let pinned = row["pinned"] == true;
-        let mut counts = h_flex().gap_3();
+        let compact = self.desk.replay.is_some();
+        let mut counts = h_flex().gap(if compact { px(6.) } else { px(12.) });
         let mut description = format!("№{id} · {timestamp} · {mode} · {elapsed}");
         if pinned {
             description.push_str(l.t(" · Pinned", " · Закреплено"));
@@ -74,7 +75,7 @@ impl Workspace {
                 description.push_str(&format!(" · {name} {n}"));
                 counts = counts.child(
                     h_flex()
-                        .min_w_12()
+                        .when(!compact, |v| v.min_w_12())
                         .gap_1()
                         .child(Icon::new(icon).small().text_color(if n == 0 {
                             c.theme().muted_foreground
@@ -91,7 +92,7 @@ impl Workspace {
         if row["incomplete"] == true {
             let label = l.t("Incomplete", "Неполная");
             description.push_str(&format!(" · {label}"));
-            counts = counts.child(hint(label, c))
+            counts = counts.child(hint(if compact { "…" } else { label }, c))
         }
         Button::new(SharedString::from(format!("run-{id}")))
             .ghost()
@@ -99,37 +100,53 @@ impl Workspace {
             .w_full()
             .h_10()
             .px_4()
+            .when(compact, |b| b.px_1())
             .accessibility_label(description.clone())
             .tooltip(description)
             .child(
                 h_flex()
                     .w_full()
                     .gap_3()
+                    .when(compact, |v| v.gap_2())
                     .child(
                         h_flex()
                             .w_24()
+                            .when(compact, |v| v.w_16())
                             .gap_2()
                             .child(hint(format!("№{id}"), c))
                             .when(pinned, |v| {
                                 v.child(div().text_color(c.theme().primary).child("★"))
                             }),
                     )
-                    .child(div().w_48().child(timestamp))
+                    .child(
+                        div()
+                            .w_48()
+                            .when(compact, |v| v.w_24())
+                            .truncate()
+                            .child(if compact {
+                                timestamp.get(5..17).unwrap_or(&timestamp).to_owned()
+                            } else {
+                                timestamp
+                            }),
+                    )
                     .child(
                         div()
                             .w_32()
+                            .when(compact, |v| v.flex_1().min_w_0())
                             .truncate()
                             .text_color(c.theme().muted_foreground)
                             .child(mode),
                     )
                     .child(counts)
-                    .child(div().flex_1())
+                    .when(!compact, |v| v.child(div().flex_1()))
                     .child(hint(elapsed, c))
-                    .child(
-                        Icon::new(I::ChevronRight)
-                            .small()
-                            .text_color(c.theme().muted_foreground),
-                    ),
+                    .when(!compact, |v| {
+                        v.child(
+                            Icon::new(I::ChevronRight)
+                                .small()
+                                .text_color(c.theme().muted_foreground),
+                        )
+                    }),
             )
             .disabled(self.desk.busy || self.desk.confirm.is_some())
             .on_click(c.listener(move |s, _, w, c| s.load_run(id, level, w, c)))
@@ -229,11 +246,42 @@ impl Workspace {
                 .child(header);
             if !folded {
                 for row in runs {
+                    let run_id = row["id"].as_i64().unwrap_or_default();
+                    let selected = self.desk.replay.as_ref().is_some_and(|p| p.id == run_id);
+                    let label = format!("{} №{run_id}", l.t("Replay", "Повторить"));
+                    let button = Button::new(SharedString::from(format!("replay-{run_id}")))
+                        .ghost()
+                        .small()
+                        .icon(gpui_kit::assets::IconName::RotateCcw)
+                        .accessibility_label(label.clone())
+                        .tooltip(label)
+                        .when(self.desk.replay.is_none(), |b| {
+                            b.label(l.t("Replay…", "Повторить…"))
+                        })
+                        .when(selected, |b| b.text_color(c.theme().primary))
+                        .disabled(self.pending || self.desk.busy || self.desk.confirm.is_some())
+                        .on_click(c.listener(move |s, _, w, c| {
+                            if selected {
+                                s.desk.replay = None;
+                                c.notify()
+                            } else {
+                                s.open_replay(run_id, false, false, w, c)
+                            }
+                        }));
                     group = group.child(
-                        div()
+                        h_flex()
+                            .pr_1()
                             .border_t_1()
                             .border_color(c.theme().border)
-                            .child(self.history_row(row, c)),
+                            .when(selected, |v| v.bg(c.theme().primary.opacity(0.13)))
+                            .child(
+                                div()
+                                    .w(px(3.))
+                                    .h_10()
+                                    .when(selected, |v| v.bg(c.theme().primary)),
+                            )
+                            .child(div().flex_1().min_w_0().child(self.history_row(row, c)))
+                            .child(button),
                     )
                 }
             }

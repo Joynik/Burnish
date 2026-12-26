@@ -14,6 +14,7 @@ mod presentation;
 mod presets;
 mod project_list;
 mod projects;
+mod replay_view;
 mod report_bar;
 mod results;
 mod review;
@@ -62,6 +63,22 @@ gpui_kit::actions!(
     ]
 );
 
+gpui_kit::assets::icon_assets!(HistoryIcons, [RotateCcw, GitBranch, X]);
+struct BurnishAssets;
+
+impl AssetSource for BurnishAssets {
+    fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        match HistoryIcons.load(path)? {
+            Some(icon) => Ok(Some(icon)),
+            None => gpui_kit::assets::Assets.load(path),
+        }
+    }
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(HistoryIcons.list(path)?);
+        Ok(paths)
+    }
+}
 fn main() -> Result<()> {
     let root = engine::home()?;
     fs::create_dir_all(&root)?;
@@ -87,7 +104,7 @@ fn main() -> Result<()> {
     let legacy = accent::Accents::legacy(settings["color"].as_u64());
     let accents = accent::Accents::load(&root, legacy);
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(BurnishAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             cx.bind_keys([
@@ -379,6 +396,16 @@ impl Workspace {
                 return;
             }
         };
+        self.launch(data, None, window, cx)
+    }
+
+    fn launch(
+        &mut self,
+        data: Value,
+        replay: Option<(burnish::replay::Preview, bool)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.go(Page::Check, window, cx);
         self.reset(window, cx);
         self.pending = true;
@@ -387,20 +414,28 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let mut request: Request = serde_json::from_value(data.clone())?;
-                    let policy: Policy = serde_json::from_value(data["policy"].clone())?;
-                    policy.prepare(&mut request)?;
-                    let run = engine::execute_tracked(
-                        &request,
-                        Source::Desktop,
-                        |id| {
-                            let _ = send.send(CheckEvent::Queued(id));
-                        },
-                        &|snapshot| {
-                            let _ = send.send(CheckEvent::Step(status::Live::from(snapshot)));
-                        },
-                    )?;
-                    review::collect(run, policy)
+                    let registered = |id| {
+                        let _ = send.send(CheckEvent::Queued(id));
+                    };
+                    let progress = |snapshot: engine::Progress<'_>| {
+                        let _ = send.send(CheckEvent::Step(status::Live::from(snapshot)));
+                    };
+                    if let Some((preview, confirmed)) = replay {
+                        let run =
+                            preview.execute(confirmed, Source::Desktop, registered, &progress)?;
+                        review::collect(run, preview.request().policy.clone())
+                    } else {
+                        let mut request: Request = serde_json::from_value(data)?;
+                        let policy = request.policy.clone();
+                        policy.prepare(&mut request)?;
+                        let run = engine::execute_tracked(
+                            &request,
+                            Source::Desktop,
+                            registered,
+                            &progress,
+                        )?;
+                        review::collect(run, policy)
+                    }
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {

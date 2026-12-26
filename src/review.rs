@@ -26,7 +26,11 @@ impl Workspace {
             let result = c
                 .background_spawn(async move {
                     let run = history::load(&*history::connection()?, id, false)?;
-                    collect(run, serde_json::from_value(policy)?)
+                    let policy = match &run.snapshot {
+                        Some(snapshot) => snapshot.request.policy.clone(),
+                        None => serde_json::from_value(policy)?,
+                    };
+                    collect(run, policy)
                 })
                 .await;
             this.update_in(c, |s, w, c| {

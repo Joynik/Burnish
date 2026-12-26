@@ -93,7 +93,14 @@ impl Workspace {
             self.put(&format!("arg-{i}"), arg.clone(), w, c)
         }
     }
-    fn load_tool(&mut self, name: &str, mut d: Value, editing: bool, w: &mut Window, c: &mut Cx) {
+    pub(super) fn load_tool(
+        &mut self,
+        name: &str,
+        mut d: Value,
+        editing: bool,
+        w: &mut Window,
+        c: &mut Cx,
+    ) {
         if !d["executable"].is_string()
             || !d["args"]
                 .as_array()

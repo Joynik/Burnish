@@ -33,6 +33,7 @@ pub enum Page {
 }
 #[derive(Default)]
 pub struct Desk {
+    pub replay: Option<crate::replay_view::Replay>,
     pub settings: Value,
     pub local: String,
     pub draft: Value,
@@ -300,6 +301,7 @@ impl Workspace {
         self.desk.watch = None;
         self.desk.notice.clear();
         self.desk.page = page;
+        self.desk.replay = None;
         self.desk.local = local;
         self.desk.data = Value::Null;
         self.error = None;
@@ -367,7 +369,14 @@ impl Workspace {
             Page::Levels => (l.t("Levels", "Уровни"), self.levels(c)),
             Page::Tools => (l.t("Tool editor", "Конструктор"), self.tool_editor(c)),
             Page::Catalog => (l.t("Rule catalog", "Каталог правил"), self.catalog(c)),
-            Page::History => (l.t("History", "История"), self.history_view(c)),
+            Page::History => (
+                l.t("History", "История"),
+                if self.replay_details() {
+                    div()
+                } else {
+                    self.history_view(c)
+                },
+            ),
             Page::Settings => (l.t("Appearance", "Внешний вид"), self.preferences(c)),
             Page::Locations => (l.t("Executables", "Программы"), self.locations(c)),
             Page::Agents => (l.t("Agents", "Агенты"), self.agents(c)),
@@ -391,7 +400,10 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .children(self.sections(c))
-                    .child(body),
+                    .when(!self.replay_details(), |v| v.child(body))
+                    .when_some(self.desk.replay.as_ref(), |v, p| {
+                        v.child(self.replay_panel(p, c))
+                    }),
             )
             .into_any_element()
     }

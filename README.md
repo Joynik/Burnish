@@ -14,6 +14,8 @@ baseline, check your changes and see which problems you introduced or fixed.
 - Preview which tools will run for your project, languages and check level.
 - Check a whole project, Git changes, staged files or just the lines you changed.
 - Set limits on new errors and warnings. Inspect the affected code and open it in your editor.
+- [Replay a check](docs/DESKTOP.md#replay-a-check) with current or saved settings. Expand rule
+  changes to see which codes were added or removed.
 - Reopen past checks by project or share a filtered report with a coding agent.
 
 Burnish runs locally on macOS. It uses tools you already have, such as Ruff, ty and Clippy. It does

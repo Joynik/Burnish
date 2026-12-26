@@ -105,3 +105,23 @@ Total duration includes work outside individual tools, such as setup and storage
 **History** groups the latest 100 runs by project folder. Select a row to reopen the report. Counts
 include findings before exclusions. A dash means the saved run lacks that detail. The project menu
 clears the entire history of that project, including pins and older runs, after confirmation.
+
+## Replay a check
+
+1. In **History**, select the circular arrow beside a run. The row still opens the saved report.
+2. Choose **Current** or **Saved**. The inspector shows differences for the selected mode.
+3. Select **Details**. Expand a changed rules row to see added and removed codes.
+4. Select **Run** to create a separate report. The original report and settings stay intact.
+
+```text
+History → Replay → Details → Run
+```
+
+**Saved** uses the recorded profile and presets once. Older reports without a snapshot only support
+**Current**. Both modes check current files or the current Git selection. They use installed
+programs, current project configuration and current permissions. Review changed custom commands
+before confirming. Burnish never restores trust from history.
+
+Rule counts describe catalog matches when available. Without a catalog, the table compares
+selectors. A leading `!` marks an ignored selector. An asterisk beside a Git revision indicates
+local changes. Matching settings do not guarantee identical files or findings.

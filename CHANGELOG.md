@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Replay a check from History or the CLI with current settings or a one-time copy of its saved
+  presets. Review environment differences and expand rule changes before running.
+
 ### Changed
 
 - Speed up repeated desktop and CLI checks by reusing stable Doctor probes. Run Doctor manually to

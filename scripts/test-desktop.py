@@ -19,7 +19,7 @@ def wait_for(description, probe):
     raise TimeoutError(description)
 
 
-def journey(binaries, root, lang):
+def journey(binaries, root, lang, *, replay=False):
     ru = lang == "ru"
     home, project = root / "home", root / "project"
     home.mkdir()
@@ -161,6 +161,40 @@ parser = { format = "text" }
                 owner.wait(timeout=10)
             assert owner.returncode == 2 and not read("jobs")
 
+    def exercise_replay():
+        if ru:
+            click("language")
+            click("theme")
+        click("history")
+        click("replay-1")
+        element("replay-launch")
+        click("replay-2")
+        element("replay-launch")
+        click("replay-details")
+        click("replay-rule-0")
+        click("replay-unchanged")
+        click("replay-rule-0")
+        click("replay-saved")
+        element("replay-launch")
+        click("replay-details")
+        before = (home / "settings.toml").read_bytes()
+        click("replay-launch", "Запустить" if ru else "Run")
+        wait_for("replay recorded", lambda: len(read("history")) == 4)
+        assert read("results", "4", "--format", "json", code=1)["findings"][0]["code"] == "F821"
+        assert (home / "settings.toml").read_bytes() == before
+        click("history")
+        click("replay-2")
+        click("replay-launch")
+        wait_for("live replay recorded", lambda: len(read("history")) == 5)
+        assert read("results", "5", "--format", "json")["total"] == 0
+        assert source.read_text() == original
+
+    if replay:
+        for _ in range(3):
+            read("check", project, "--level", "light", "--format", "json", code=1)
+        (home / "settings.toml").write_text(
+            '[presets.ruff-light]\nrules = ["F401", "E501", "F841"]\n'
+        )
     size = "960x580" if ru else "1280x800"
     with subprocess.Popen(
         [binaries / "burnish-desktop", project],
@@ -170,7 +204,10 @@ parser = { format = "text" }
         text=True,
     ) as app:
         try:
-            exercise()
+            if replay:
+                exercise_replay()
+            else:
+                exercise()
             drive("quit")
             assert app.wait(timeout=10) == 0
         finally:
@@ -193,3 +230,6 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as directory:
             journey(binaries, Path(directory).resolve(), language)
             print(f"{language} desktop journey passed")
+        with tempfile.TemporaryDirectory() as directory:
+            journey(binaries, Path(directory).resolve(), language, replay=True)
+            print(f"{language} replay journey passed")
